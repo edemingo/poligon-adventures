@@ -8,8 +8,8 @@ Se elige en la portada, con LEVELS, o al arrancar:
 
     cargo run -- --plantilla levels/theHunt
 
-Se empieza solo con el Blaster. Para llegar con las armas recogidas antes, se juega detrás de los
-otros: `--plantilla levels/default,levels/theHunt`.
+Para compensar, se empieza con el Rapid fire (tecla 2) y 2000 disparos, que tienen que durar los seis
+niveles. Se cambian en [serie.conf](serie.conf), la configuración propia de esta serie.
 
 ## Objetivos
 

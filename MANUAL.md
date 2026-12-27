@@ -28,7 +28,7 @@ Hay once: diez con cada vez más enemigos, de 22 a 37, y el último, con el jefe
 empieza una cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con
 todas las vidas y las caras. Las armas recogidas se conservan. Al perder, o con RESTART en la pausa,
 se repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la
-partida, y PLAY AGAIN vuelve al primero, sin armas.
+partida, y PLAY AGAIN vuelve al primero, con las armas del principio.
 
 Están en `levels/default`, y su ficha, con los enemigos y las características de cada uno, en
 [levels/default/README.md](levels/default/README.md).
@@ -43,7 +43,9 @@ con el título de su fichero `.md` (la primera línea que empieza por `# `). Se 
 START. Para cambiar a mitad de partida, MENU en la pausa vuelve a la portada; lo que no se haya
 guardado se pierde.
 
-Al abrir el juego está elegida la que diga `plantilla` en `icosaedro.conf`.
+El juego recuerda la última que se eligió, en LEVELS o al cargar una partida, y la deja puesta al
+abrirlo de nuevo. La primera vez, o si después se cambia `plantilla` en `icosaedro.conf`, está la que
+diga `plantilla`. Lo que se pida con `--plantilla` al arrancar va siempre antes.
 
 ### Añadir niveles propios
 
@@ -52,6 +54,7 @@ Al abrir el juego está elegida la que diga `plantilla` en `icosaedro.conf`.
    número: `mapa1.txt`, `mapa2.txt`… `mapa10.txt`. Los que no acaban en `.txt` no cuentan.
 3. Se pone también un `README.md` cuya primera línea sea `# ` y el nombre de la serie: es el que sale
    en la portada. Sin él, sale el de la carpeta.
+4. Si hace falta, un `serie.conf` con lo que esa serie cambie de la configuración.
 
 Al abrir el juego, la serie ya sale en LEVELS. Si uno de sus mapas está mal, se avisa al elegirla, y
 en la terminal se dice qué línea falla.
@@ -60,6 +63,20 @@ en la terminal se dice qué línea falla.
 
     cargo run -- --plantilla levels/default,levels/mios
     cargo run -- --plantilla levels/default/mapa7.txt
+
+### Configuración de cada serie
+
+El fichero `serie.conf` de la carpeta de una serie manda sobre `icosaedro.conf`, pero solo en sus
+niveles. Se escribe igual, y basta con poner lo que cambia:
+
+    # Se empieza con el arma automática y 2000 disparos
+    inicio-rapida = 2000
+
+- Vale cualquier parámetro menos `plantilla`, `bloqueados`, `obstaculos`, `ancho`, `alto` y `volumen`,
+  que solo van en `icosaedro.conf`, y `jefe`, que solo va en un mapa.
+- `inicio-rapida`, `inicio-tridente` e `inicio-canon` son los disparos con los que se empieza. Se dan
+  una vez, en el primer nivel, y tienen que durar toda la serie, con los que se recojan.
+- theHunt lo usa para dar 2000 disparos de Rapid fire.
 
 ## Guardar la partida
 
@@ -287,5 +304,6 @@ solo vale dentro de un mapa:
 
     cargo run -- --plantilla ninguna --bloqueados 60 --dianas 12
 
-De menos a más prioridad: el fichero, el mapa y la línea de comandos. Los niveles
+De menos a más prioridad: `icosaedro.conf`, el `serie.conf` de los niveles, el mapa y la línea de
+comandos. Los niveles
 por defecto dicen cuántos enemigos tienen: para cambiarlos hay que hacerlo en su mapa.

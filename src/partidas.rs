@@ -10,6 +10,7 @@ pub const FICHERO: &str = "partidas.txt";
 const CABECERA: &str = "\
 # Partidas guardadas de ICO Adventures. Las escribe el juego.
 # hueco = nivel | disparos de las armas 2 a 4 | cuándo | mapa
+# serie = la última elegida | la plantilla que había entonces en icosaedro.conf
 ";
 
 /// Un nivel, que se juega desde el principio, y las armas con las que se entra en él.
@@ -34,6 +35,10 @@ pub enum Hueco {
 pub struct Partidas {
     fichero: PathBuf,
     huecos: Vec<Hueco>,
+    /// La última serie de niveles elegida, y la plantilla que había entonces en la configuración.
+    serie: Option<(String, String)>,
+    /// La plantilla que hay ahora.
+    pub plantilla: String,
 }
 
 fn ahora() -> u64 {
@@ -139,13 +144,17 @@ fn hace(segundos: u64) -> String {
 impl Partidas {
     /// Sin fichero, están todos vacíos.
     pub fn leer(fichero: PathBuf) -> Self {
-        let mut huecos = vec![Hueco::Vacio; HUECOS];
+        let (mut huecos, mut serie) = (vec![Hueco::Vacio; HUECOS], None);
         match std::fs::read_to_string(&fichero) {
             Ok(texto) => {
                 for linea in texto.lines().filter(|l| !l.trim_start().starts_with('#')) {
                     let Some((numero, resto)) = linea.split_once('=') else {
                         continue;
                     };
+                    if numero.trim() == "serie" {
+                        serie = (resto.split_once('|'))
+                            .map(|(a, b)| (a.trim().to_owned(), b.trim().to_owned()));
+                    }
                     if let Ok(n @ 1..=HUECOS) = numero.trim().parse::<usize>() {
                         let resto = resto.trim();
                         huecos[n - 1] = Partida::leer(resto)
@@ -156,7 +165,12 @@ impl Partidas {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => eprintln!("aviso: no se puede leer {}: {e}", fichero.display()),
         }
-        Self { fichero, huecos }
+        Self {
+            fichero,
+            huecos,
+            serie,
+            plantilla: String::new(),
+        }
     }
 
     pub fn huecos(&self) -> &[Hueco] {
@@ -167,7 +181,33 @@ impl Partidas {
     pub fn guardar(&mut self, hueco: usize, partida: Partida) -> Result<(), String> {
         let mut huecos = self.huecos.clone();
         huecos[hueco] = Hueco::Lleno(partida);
+        self.escribir(&huecos, &self.serie)?;
+        self.huecos = huecos;
+        Ok(())
+    }
+
+    /// La última serie elegida. Si después se ha cambiado la plantilla en la configuración, manda
+    /// la nueva.
+    pub fn ultima_serie(&self) -> Option<&str> {
+        let (serie, plantilla) = self.serie.as_ref()?;
+        (*plantilla == self.plantilla).then_some(serie)
+    }
+
+    /// Apunta la serie que se acaba de elegir, para la próxima vez.
+    pub fn recordar(&mut self, serie: &str) -> Result<(), String> {
+        let serie = Some((serie.to_owned(), self.plantilla.clone()));
+        if serie != self.serie {
+            self.escribir(&self.huecos, &serie)?;
+            self.serie = serie;
+        }
+        Ok(())
+    }
+
+    fn escribir(&self, huecos: &[Hueco], serie: &Option<(String, String)>) -> Result<(), String> {
         let mut texto = CABECERA.to_owned();
+        if let Some((serie, plantilla)) = serie {
+            texto += &format!("serie = {serie} | {plantilla}\n");
+        }
         for (i, h) in huecos.iter().enumerate() {
             match h {
                 Hueco::Vacio => {}
@@ -179,9 +219,7 @@ impl Partidas {
         let nuevo = self.fichero.with_extension("tmp");
         std::fs::write(&nuevo, texto)
             .and_then(|()| std::fs::rename(&nuevo, &self.fichero))
-            .map_err(|e| format!("no se puede guardar en {}: {e}", self.fichero.display()))?;
-        self.huecos = huecos;
-        Ok(())
+            .map_err(|e| format!("no se puede guardar en {}: {e}", self.fichero.display()))
     }
 }
 
@@ -231,6 +269,29 @@ pub mod tests {
         // Si no se puede escribir, se dice y no se cambia nada.
         let mut mala = Partidas::leer("/no/existe/partidas.txt".into());
         assert!(mala.guardar(0, una).is_err() && mala.huecos()[0] == Hueco::Vacio);
+    }
+
+    #[test]
+    fn recuerda_la_serie_hasta_que_se_cambia_la_plantilla() {
+        let fichero = fichero_de_prueba();
+        let leer = |plantilla: &str| {
+            let mut partidas = Partidas::leer(fichero.clone());
+            partidas.plantilla = plantilla.into();
+            partidas
+        };
+        let mut partidas = leer("levels/default");
+        assert_eq!(partidas.ultima_serie(), None);
+        partidas.recordar("levels/theHunt").unwrap();
+        // Guardar una partida no la olvida, ni al revés.
+        let partida = Partida::new(0, "a", &Arsenal::new());
+        partidas.guardar(4, partida.clone()).unwrap();
+        partidas.recordar("levels/mios").unwrap();
+        let igual = leer("levels/default");
+        let otra = leer("levels/otra");
+        std::fs::remove_file(&fichero).unwrap();
+        assert_eq!(igual.ultima_serie(), Some("levels/mios"));
+        assert_eq!(igual.huecos()[4], Hueco::Lleno(partida));
+        assert_eq!(otra.ultima_serie(), None);
     }
 
     #[test]

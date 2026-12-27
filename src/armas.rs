@@ -74,11 +74,20 @@ impl Arsenal {
         }
     }
 
-    /// Las del principio de la partida: solo la normal, o todas con el truco.
+    /// Las del principio de la partida: la normal y las que diga la configuración, o todas con el
+    /// truco.
     pub fn inicial(config: &Config) -> Self {
         let mut arsenal = Self::new();
+        arsenal.asegurar(config);
         arsenal.completar(config);
         arsenal
+    }
+
+    /// Al empezar una serie de niveles, no se tiene menos de lo que da al principio.
+    pub fn asegurar(&mut self, config: &Config) {
+        for (quedan, inicio) in self.municion[1..].iter_mut().zip(config.inicio) {
+            *quedan = inicio.max(*quedan);
+        }
     }
 
     /// Con el truco, añade las armas que falten.

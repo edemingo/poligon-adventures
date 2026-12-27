@@ -7,6 +7,8 @@ use std::ops::RangeInclusive;
 use std::str::FromStr;
 
 const FICHERO: &str = "icosaedro.conf";
+/// El de una serie de niveles, dentro de su carpeta.
+const FICHERO_SERIE: &str = "serie.conf";
 
 const USO: &str = "\
 Uso: icosaedro [--nombre valor]...
@@ -102,6 +104,8 @@ pub struct Config {
     pub municion_rapida: usize,
     pub municion_tridente: usize,
     pub municion_canon: usize,
+    /// Disparos de las armas 2 a 4 con los que se empieza la partida.
+    pub inicio: [usize; 3],
     pub cadencia_rapida: f32,
     pub cadencia_tridente: f32,
     pub cadencia_canon: f32,
@@ -180,6 +184,7 @@ impl Default for Config {
             municion_rapida: 100,
             municion_tridente: 50,
             municion_canon: 10,
+            inicio: [0; 3],
             cadencia_rapida: 10.0,
             cadencia_tridente: 3.0,
             cadencia_canon: 1.0,
@@ -273,6 +278,9 @@ impl Config {
             "ayudas-a-la-vez" => self.ayudas_a_la_vez = numero(nombre, valor, 1..=20)?,
             "espera-ayudas" => self.espera_ayudas = numero(nombre, valor, 1.0..=600.0)?,
             "caras-salud" => self.caras_salud = numero(nombre, valor, 1..=20)?,
+            "inicio-rapida" => self.inicio[0] = numero(nombre, valor, 0..=9999)?,
+            "inicio-tridente" => self.inicio[1] = numero(nombre, valor, 0..=9999)?,
+            "inicio-canon" => self.inicio[2] = numero(nombre, valor, 0..=9999)?,
             "municion-rapida" => self.municion_rapida = numero(nombre, valor, 1..=999)?,
             "municion-tridente" => self.municion_tridente = numero(nombre, valor, 1..=999)?,
             "municion-canon" => self.municion_canon = numero(nombre, valor, 1..=999)?,
@@ -345,6 +353,34 @@ impl Config {
     }
 
     fn aplicar_fichero(&mut self, texto: &str) -> Result<(), String> {
+        self.aplicar_lineas(texto, FICHERO, Self::aplicar_general)
+    }
+
+    /// Lo que solo vale para los niveles de una carpeta, si tiene su fichero.
+    fn aplicar_serie(&mut self) -> Result<(), String> {
+        let Some((carpeta, _)) = self.mapa.rsplit_once('/') else {
+            return Ok(());
+        };
+        let fichero = format!("{carpeta}/{FICHERO_SERIE}");
+        let texto = match std::fs::read_to_string(&fichero) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            otro => otro.map_err(|e| format!("no se puede leer {fichero}: {e}"))?,
+        };
+        self.aplicar_lineas(&texto, &fichero, |config, nombre, valor| match nombre {
+            // Unos eligen los mapas o los hacen al azar, y otros solo cuentan al abrir la ventana.
+            "plantilla" | "bloqueados" | "obstaculos" | "ancho" | "alto" | "volumen" => {
+                Err(format!("'{nombre}' solo se puede usar en {FICHERO}"))
+            }
+            _ => config.aplicar_general(nombre, valor),
+        })
+    }
+
+    fn aplicar_lineas(
+        &mut self,
+        texto: &str,
+        fichero: &str,
+        aplicar: impl Fn(&mut Self, &str, &str) -> Result<(), String>,
+    ) -> Result<(), String> {
         for (i, linea) in texto.lines().enumerate() {
             let linea = linea.trim();
             if linea.is_empty() || linea.starts_with('#') {
@@ -352,8 +388,8 @@ impl Config {
             }
             (linea.split_once('='))
                 .ok_or_else(|| format!("se esperaba 'nombre = valor': '{linea}'"))
-                .and_then(|(nombre, valor)| self.aplicar_general(nombre.trim(), valor.trim()))
-                .map_err(|e| format!("{FICHERO}, línea {}: {e}", i + 1))?;
+                .and_then(|(nombre, valor)| aplicar(self, nombre.trim(), valor.trim()))
+                .map_err(|e| format!("{fichero}, línea {}: {e}", i + 1))?;
         }
         Ok(())
     }
@@ -396,8 +432,15 @@ impl Config {
         Ok(())
     }
 
+    /// Lo que dice `plantilla` en el fichero.
+    pub fn plantilla_de(fichero: &str) -> Result<String, String> {
+        let mut config = Self::default();
+        config.aplicar_fichero(fichero)?;
+        Ok(config.mapas.join(","))
+    }
+
     /// Reúne la configuración y el texto del mapa, si lo hay, de cada nivel. De menos a más
-    /// prioridad: valores del programa, fichero, mapa y línea de comandos.
+    /// prioridad: valores del programa, fichero, el de la serie, mapa y línea de comandos.
     pub fn leer(
         fichero: &str,
         args: &[String],
@@ -414,6 +457,7 @@ impl Config {
             let texto = cargar(mapa)?;
             let mut config = config.clone();
             config.mapa = mapa.clone();
+            config.aplicar_serie()?;
             config.aplicar_mapa(&texto)?;
             config.aplicar_args(args)?;
             Ok((config, Some(texto)))
@@ -580,6 +624,34 @@ mod tests {
             String::new(),
         ];
         assert_eq!(niveles.unwrap(), esperados);
+    }
+
+    #[test]
+    fn cada_serie_tiene_su_configuracion() {
+        let carpeta = std::env::temp_dir().join(format!("ico-conf-{}", std::process::id()));
+        std::fs::create_dir_all(&carpeta).unwrap();
+        let ruta = carpeta.to_str().unwrap();
+        let con = |serie: &str| {
+            std::fs::write(carpeta.join(FICHERO_SERIE), serie).unwrap();
+            let fichero = format!("plantilla = {ruta}/a.txt,otro.txt\nvelocidad = 2\ndano = 2");
+            let mapa = |_: &str| Ok("cadencia = 9".to_owned());
+            Config::leer(&fichero, &["--dano=4".into()], mapa)
+        };
+        let niveles =
+            con("# Nada\nvelocidad = 3\ndano = 3\ncadencia = 3\ninicio-canon = 7").unwrap();
+        // Manda sobre el fichero, pero no sobre el mapa ni la línea de comandos.
+        let c = &niveles[0].0;
+        assert_eq!(
+            (c.velocidad, c.dano, c.cadencia, c.inicio),
+            (3.0, 4, 9.0, [0, 0, 7])
+        );
+        // Y solo en su carpeta.
+        let c = &niveles[1].0;
+        assert_eq!((c.velocidad, c.inicio), (2.0, [0; 3]));
+        let errores = ["volumen = 3", "jefe = 1", "velocidad = 99"].map(|s| con(s).unwrap_err());
+        std::fs::remove_dir_all(&carpeta).unwrap();
+        assert!(errores[0].contains("serie.conf, línea 1") && errores[0].contains("solo se puede"));
+        assert!(errores[1].contains("dentro de un mapa") && errores[2].contains("velocidad"));
     }
 
     #[test]

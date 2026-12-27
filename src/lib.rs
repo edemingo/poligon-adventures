@@ -19,6 +19,7 @@ mod tablero;
 
 use config::Config;
 use eframe::egui;
+use partidas::Partidas;
 use series::Series;
 use tablero::Tablero;
 
@@ -32,20 +33,34 @@ pub type Guion = Box<dyn FnMut(&egui::Context, &mut egui::RawInput)>;
 pub fn jugar(guion: Option<Guion>) -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let fichero = config::leer_fichero()?;
-    let niveles = leer_niveles(&fichero, &args)?;
+    let mut partidas = Partidas::leer(partidas::FICHERO.into());
+    partidas.plantilla = Config::plantilla_de(&fichero)?;
+    let niveles = match partidas.ultima_serie() {
+        // Lo que se pida en la línea de comandos va antes que lo de la última vez.
+        Some(serie) if !args.iter().any(|a| a.starts_with("--plantilla")) => {
+            leer_niveles(&fichero, &con_plantilla(&args, serie)).or_else(|e| {
+                eprintln!("aviso: no se puede abrir la última serie elegida: {e}");
+                leer_niveles(&fichero, &args)
+            })?
+        }
+        _ => leer_niveles(&fichero, &args)?,
+    };
     // Las demás se leen cuando se eligen: si una está mal, no estropea las otras.
     let series = Series::buscar(
         series::CARPETA,
-        Box::new(move |plantilla| {
-            let mut args = args.clone();
-            args.extend(["--plantilla".into(), plantilla.into()]);
-            leer_niveles(&fichero, &args)
-        }),
+        Box::new(move |plantilla| leer_niveles(&fichero, &con_plantilla(&args, plantilla))),
     );
     // El juego no escribe texto: sin método de entrada (ibus) las teclas no se retrasan.
     // SAFETY: todavía no hay más hilos que puedan leer el entorno.
     unsafe { std::env::set_var("XMODIFIERS", "@im=none") };
-    juego::abrir(niveles, series, guion)
+    juego::abrir(niveles, series, partidas, guion)
+}
+
+/// Los argumentos, con otra plantilla: manda la última.
+fn con_plantilla(args: &[String], plantilla: &str) -> Vec<String> {
+    let mut args = args.to_vec();
+    args.extend(["--plantilla".into(), plantilla.into()]);
+    args
 }
 
 /// Se leen todos al empezar: si uno está mal, se sabe antes de jugar.

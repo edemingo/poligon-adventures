@@ -172,7 +172,7 @@ impl Juego {
         }
         if self.cuenta.is_some_and(|falta| falta <= 0.0) {
             // Las armas pasan de un nivel a otro.
-            self.al_entrar = self.mundo.arsenal.clone();
+            self.al_entrar = self.para_el_siguiente();
             self.empezar(self.nivel + 1);
         }
     }
@@ -188,15 +188,27 @@ impl Juego {
         self.altavoz.sonar(&[suceso], sitio, 0.0);
     }
 
+    /// Las armas con las que se entra en el nivel siguiente: las de ahora. Si es de otra carpeta,
+    /// también las que dé al empezar.
+    fn para_el_siguiente(&self) -> Arsenal {
+        let carpeta = |mapa: &str| mapa.rsplit_once('/').map(|(c, _)| c.to_owned());
+        let siguiente = &self.niveles[self.nivel + 1].0;
+        let mut arsenal = self.mundo.arsenal.clone();
+        if carpeta(&siguiente.mapa) != carpeta(&self.config.mapa) {
+            arsenal.asegurar(siguiente);
+        }
+        arsenal
+    }
+
     /// Lo que se guardaría ahora: el nivel, desde el principio. Si ya se ha superado, el
     /// siguiente.
     fn por_guardar(&self) -> Partida {
         let (nivel, arsenal) = if self.cuenta.is_some() {
-            (self.nivel + 1, &self.mundo.arsenal)
+            (self.nivel + 1, self.para_el_siguiente())
         } else {
-            (self.nivel, &self.al_entrar)
+            (self.nivel, self.al_entrar.clone())
         };
-        Partida::new(nivel, &self.niveles[nivel].0.mapa, arsenal)
+        Partida::new(nivel, &self.niveles[nivel].0.mapa, &arsenal)
     }
 
     /// Cambia a otra serie de niveles y la deja en el primero. Si no se puede leer, sigue con la
@@ -205,6 +217,10 @@ impl Juego {
         match self.series.leer(serie) {
             Ok(niveles) => {
                 (self.niveles, self.serie) = (niveles, serie);
+                let plantilla = &self.series.lista()[serie].plantilla;
+                if let Err(e) = self.partidas.recordar(plantilla) {
+                    eprintln!("aviso: {e}");
+                }
                 self.al_principio();
                 Ok(())
             }
@@ -1170,7 +1186,12 @@ impl eframe::App for Juego {
     }
 }
 
-pub fn abrir(niveles: Niveles, series: Series, guion: Option<Guion>) -> Result<(), String> {
+pub fn abrir(
+    niveles: Niveles,
+    series: Series,
+    partidas: Partidas,
+    guion: Option<Guion>,
+) -> Result<(), String> {
     let config = &niveles[0].0;
     let opciones = eframe::NativeOptions {
         viewport: ViewportBuilder::default().with_inner_size([config.ancho, config.alto]),
@@ -1178,12 +1199,7 @@ pub fn abrir(niveles: Niveles, series: Series, guion: Option<Guion>) -> Result<(
         multisampling: 4,
         ..Default::default()
     };
-    let mut juego = Juego::new(
-        niveles,
-        series,
-        guion,
-        Partidas::leer(partidas::FICHERO.into()),
-    );
+    let mut juego = Juego::new(niveles, series, guion, partidas);
     eframe::run_native(
         NOMBRE,
         opciones,
@@ -1531,6 +1547,7 @@ mod tests {
         ranura(&ctx, &mut j, 1);
         assert!(j.eligiendo.is_none() && !j.empezada && j.serie == 1);
         assert_eq!((j.config.mapa.as_str(), j.niveles.len()), ("c", 2));
+        assert_eq!(j.partidas.ultima_serie(), Some("c,d"));
         // Se juega, se guarda en su segundo nivel y se vuelve a la portada.
         pulsar(&ctx, &mut j, &PORTADA, 0);
         pasar(&ctx, &mut j, 5, vec![]);
@@ -1550,6 +1567,37 @@ mod tests {
         ranura(&ctx, &mut j, 0);
         std::fs::remove_file(&fichero).unwrap();
         assert!(j.jugando && (j.serie, j.nivel) == (1, 1) && j.config.mapa == "d");
+    }
+
+    #[test]
+    fn cada_serie_da_sus_armas_al_empezar_y_solo_entonces() {
+        let nivel = |mapa: &str, rapida: usize| {
+            let (mut config, tablero) = nivel_de(mapa).unwrap();
+            config.inicio = [rapida, 0, 0];
+            (config, tablero)
+        };
+        let niveles = vec![
+            nivel("una/1", 0),
+            nivel("otra/1", 2000),
+            nivel("otra/2", 2000),
+        ];
+        let ctx = egui::Context::default();
+        let mut j = Juego::new(niveles, inventadas(&[]), None, sin_partidas());
+        pulsar(&ctx, &mut j, &PORTADA, 0);
+        for (nivel, quedan, gasta) in [(0, 0, 0), (1, 2000, 500), (2, 1500, 0)] {
+            assert_eq!(
+                (j.nivel, j.mundo.arsenal.quedan(Arma::Rapida)),
+                (nivel, quedan)
+            );
+            j.mundo.arsenal.elegir(Arma::Rapida);
+            (0..gasta).for_each(|_| j.mundo.arsenal.gastar());
+            j.mundo.enemigos.clear();
+            pasar(&ctx, &mut j, 330, vec![]);
+        }
+        // Al repetir el nivel se tienen las que había al entrar.
+        j.empezar(1);
+        assert_eq!(j.mundo.arsenal.quedan(Arma::Rapida), 1500);
+        assert_eq!(Arsenal::inicial(&j.niveles[1].0).quedan(Arma::Rapida), 2000);
     }
 
     #[test]

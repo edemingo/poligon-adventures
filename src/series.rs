@@ -16,7 +16,7 @@ pub type Lector = Box<dyn Fn(&str) -> Result<Niveles, String>>;
 pub struct Serie {
     pub nombre: String,
     /// Lo que habría que poner en `plantilla` para jugarla.
-    plantilla: String,
+    pub plantilla: String,
     pub mapas: Vec<String>,
 }
 
