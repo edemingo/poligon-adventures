@@ -654,8 +654,8 @@ void main() {
     }
     vec3 color = v_color.rgb;
     if (v_extra.x > 0.5) {
-        float finas = u_divisiones > 1.5 ? 0.35 * cuadricula(v_sitio.xz * u_divisiones, 0.02) : 0.0;
-        color = mix(color, u_lineas, max(finas, cuadricula(v_sitio.xz, 0.012)));
+        // Todas las lineas iguales: las de los huecos no se distinguen de las de los cuadros.
+        color = mix(color, u_lineas, 0.35 * cuadricula(v_sitio.xz * u_divisiones, 0.02));
     }
     float alto = 0.5 + 0.5 * dot(normal, normalize(vec3(0.35, 1.0, 0.55)));
     float luz = 0.30 + 0.55 * alto;
