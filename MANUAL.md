@@ -41,18 +41,20 @@ mira. Se gana eliminando a todos los enemigos y se pierde al quedarse sin vidas.
 - Quieto 5 segundos y sin recibir daño, se empieza a recuperar una cara cada 2 segundos, hasta
   tener las 20. Moverse, saltar o recibir un impacto pone la cuenta a cero; disparar, no. Los
   enemigos no se curan.
-- Con los enemigos pasa lo mismo: un disparo por cara y otro más para eliminarlos.
+- Con los enemigos pasa lo mismo, pero cada disparo tuyo les quita dos caras (`dano`). Para
+  eliminar a un tetraedro hacen falta 3 disparos; a un hexaedro, 4; a un octaedro, 5; y a un
+  dodecaedro, 7.
 
 ## Enemigos
 
 | Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
 |---|---|---|---|---|---|
-| Tetraedro | Azul | 4 | −25 % | 1 | No dispara. Persigue si te ve y levanta barreras |
-| Hexaedro | Naranja | 6 | −20 % | 1 | Vigila una zona y no sale de ella; si te ve, dispara |
-| Octaedro | Amarillo | 8 | −20 % | 1 | Patrulla todo el mapa y persigue hasta perderte de vista |
-| Dodecaedro | Rojo | 12 | −20 % | 2 | Como el octaedro |
-| Dodecaedro estrellado | Morado | 12 puntas | −15 % | 3 | Sabe dónde estás y va a por ti |
-| Gran dodecaedro estrellado | Morado | 20 puntas | −15 % | 3 | Lo mismo |
+| Tetraedro | Azul | 4 | −55 % | 1 | No dispara. Persigue si te ve y levanta barreras |
+| Hexaedro | Naranja | 6 | −52 % | 1 | Vigila una zona y no sale de ella; si te ve, dispara |
+| Octaedro | Amarillo | 8 | −52 % | 1 | Patrulla todo el mapa y persigue hasta perderte de vista |
+| Dodecaedro | Rojo | 12 | −52 % | 2 | Como el octaedro |
+| Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
+| Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
 
 - Los dos estrellados están desactivados: `estrellados` y `grandes-estrellados` valen 0.
 - Ven a 8 huecos si no hay un muro en medio, y disparan una vez cada 3 segundos. Cuanto más

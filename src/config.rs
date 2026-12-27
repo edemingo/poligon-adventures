@@ -51,6 +51,8 @@ pub struct Config {
     pub velocidad: f32,
     /// Disparos que caben en la barra de energía.
     pub disparos: usize,
+    /// Caras que quita a un enemigo cada disparo acertado.
+    pub dano: usize,
     /// Disparos por segundo mientras haya energía.
     pub cadencia: f32,
     /// Cuánto más lenta que la cadencia es la recarga, en tanto por ciento.
@@ -101,6 +103,7 @@ impl Default for Config {
             dianas: 0,
             velocidad: 4.0,
             disparos: 3,
+            dano: 2,
             cadencia: 3.0,
             recarga_lenta: 20.0,
             sensibilidad: 1.0,
@@ -121,11 +124,11 @@ impl Default for Config {
             ritmo_curacion: 2.0,
             clases: TIPOS.map(|tipo| {
                 let (cuantos, lentitud, dano, color) = match tipo {
-                    Tipo::Tetraedro => (3, 25.0, 1, 0x3D8BFF),
-                    Tipo::Hexaedro => (3, 20.0, 1, 0xFF8A2B),
-                    Tipo::Octaedro => (2, 20.0, 1, 0xFFD92E),
-                    Tipo::Dodecaedro => (1, 20.0, 2, 0xFF3B30),
-                    Tipo::Estrellado | Tipo::GranEstrellado => (0, 15.0, 3, 0xB04DFF),
+                    Tipo::Tetraedro => (3, 55.0, 1, 0x3D8BFF),
+                    Tipo::Hexaedro => (3, 52.0, 1, 0xFF8A2B),
+                    Tipo::Octaedro => (2, 52.0, 1, 0xFFD92E),
+                    Tipo::Dodecaedro => (1, 52.0, 2, 0xFF3B30),
+                    Tipo::Estrellado | Tipo::GranEstrellado => (0, 49.0, 3, 0xB04DFF),
                 };
                 Clase {
                     cuantos,
@@ -164,6 +167,7 @@ impl Config {
             "altura-obstaculos" => self.altura_obstaculos = numero(nombre, valor, 0.05..=0.4)?,
             "dianas" => self.dianas = numero(nombre, valor, 0..=100)?,
             "velocidad" => self.velocidad = numero(nombre, valor, 1.0..=15.0)?,
+            "dano" => self.dano = numero(nombre, valor, 1..=20)?,
             "disparos" => self.disparos = numero(nombre, valor, 1..=20)?,
             "cadencia" => self.cadencia = numero(nombre, valor, 0.5..=20.0)?,
             "recarga-lenta" => self.recarga_lenta = numero(nombre, valor, 0.0..=95.0)?,

@@ -213,6 +213,8 @@ pub struct Mundo {
     pub enemigos: Vec<Enemigo>,
     pub total_enemigos: usize,
     atacantes: usize,
+    /// Caras que quita cada disparo del jugador.
+    dano: usize,
     pub barreras: Vec<Barrera>,
     pub losas: Vec<Losa>,
     pub disparos: Vec<Disparo>,
@@ -266,6 +268,7 @@ impl Mundo {
             herido: f32::INFINITY,
             total_enemigos: enemigos.len(),
             atacantes: config.atacantes,
+            dano: config.dano,
             enemigos,
             barreras: Vec::new(),
             losas: Vec::new(),
@@ -656,12 +659,16 @@ impl Mundo {
     fn herir_enemigo(&mut self, i: usize, desde: V3) {
         let e = &mut self.enemigos[i];
         let (centro, color) = (e.cuerpo.centro(), e.color);
-        match e.cuerpo.solido.perder(desde) {
-            Some((sitio, normal)) => self.saltar_cara(suma(centro, sitio), normal, color),
-            None => {
-                self.enemigos.remove(i);
-                self.reventar(centro, color);
-            }
+        // Como al jugador: solo lo elimina un impacto cuando ya no le quedaban caras.
+        let caras: Vec<_> = (0..self.dano)
+            .map_while(|_| e.cuerpo.solido.perder(desde))
+            .collect();
+        if caras.is_empty() {
+            self.enemigos.remove(i);
+            self.reventar(centro, color);
+        }
+        for (sitio, normal) in caras {
+            self.saltar_cara(suma(centro, sitio), normal, color);
         }
     }
 
@@ -1024,13 +1031,13 @@ mod tests {
     }
 
     #[test]
-    fn un_enemigo_aguanta_un_disparo_por_cara_y_uno_mas() {
+    fn un_enemigo_pierde_dos_caras_por_disparo_y_cae_con_uno_mas() {
         for (tipo, caras) in TIPOS.into_iter().zip([4, 6, 8, 12, 12, 20]) {
             let mut m = con_enemigo("", tipo, [5.5, 2.5]);
             m.enemigos[0].cuerpo.solido.asentar(9.0);
-            for quedan in (0..caras).rev() {
+            for disparos in 1..=caras / 2 {
                 m.herir_enemigo(0, [0.0, 0.0, 1.0]);
-                assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), quedan);
+                assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), caras - 2 * disparos);
             }
             assert!(m.fin().is_none());
             m.herir_enemigo(0, [0.0, 0.0, 1.0]);
@@ -1050,7 +1057,15 @@ mod tests {
         };
         m.avanzar(DT, &dispara);
         pasar(&mut m, 0.3, Ordenes::default());
-        assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 5);
+        assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 4);
+        // Si solo le queda una, la pierde, pero no cae hasta el siguiente.
+        for _ in 0..3 {
+            m.enemigos[0].cuerpo.solido.perder([0.0, 0.0, 1.0]);
+        }
+        m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+        assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 0);
+        m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+        assert!(m.enemigos.is_empty());
     }
 
     #[test]
@@ -1123,7 +1138,7 @@ mod tests {
 
     #[test]
     fn cada_uno_va_a_su_velocidad() {
-        for (tipo, parte) in TIPOS.into_iter().zip([0.75, 0.8, 0.8, 0.8, 0.85, 0.85]) {
+        for (tipo, parte) in TIPOS.into_iter().zip([0.45, 0.48, 0.48, 0.48, 0.51, 0.51]) {
             let mut m = con_enemigo("", tipo, [5.5, 0.5]);
             pasar(&mut m, 0.1, Ordenes::default());
             let antes = m.enemigos[0].cuerpo.sitio;
@@ -1147,14 +1162,38 @@ mod tests {
         m.cuerpo.sitio = [10.5, 9.0];
         pasar(&mut m, 0.2, Ordenes::default());
         assert!(m.enemigos[0].ve);
-        m.cuerpo.sitio = [2.5, 9.5];
-        pasar(&mut m, 4.0, Ordenes::default());
+        m.cuerpo.sitio = [3.5, 9.5];
+        pasar(&mut m, 6.5, Ordenes::default());
         assert!(
             m.enemigos[0].ve,
             "lo encuentra: {:?}",
             m.enemigos[0].cuerpo.sitio
         );
         assert!(m.enemigos[0].cuerpo.sitio[1] > 6.0);
+    }
+
+    #[test]
+    fn todos_pasan_por_encima_de_los_obstaculos_a_su_velocidad() {
+        // Una fila de obstáculos de lado a lado: para llegar hay que subirse a ella.
+        let mapa = (1..=11).map(|c| format!("o{c},5 ")).collect::<String>();
+        for tipo in TIPOS {
+            let mut m = mundo(&mapa);
+            m.cuerpo.sitio = [5.5, 8.5];
+            // El hexaedro solo cruza si su zona llega al otro lado.
+            let config = Config {
+                zona_hexaedros: 20.0,
+                ..Config::default()
+            };
+            m.enemigos = vec![Enemigo::new(tipo, [5.5, 2.5], &config)];
+            let mut lejos: f32 = 0.0;
+            for _ in 0..(6.0 / DT) as usize {
+                m.avanzar(DT, &Ordenes::default());
+                m.cuerpo.solido.recuperar();
+                m.cuerpo.sitio = [5.5, 8.5];
+                lejos = lejos.max(m.enemigos[0].cuerpo.sitio[1]);
+            }
+            assert!(lejos > 5.4, "{tipo:?} {lejos}");
+        }
     }
 
     #[test]
