@@ -1,0 +1,3 @@
+horizontales = 17
+verticales = 5
+1-17,1 1-17,5 1,2-4 17,2-4

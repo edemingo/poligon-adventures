@@ -1,0 +1,4 @@
+horizontales = 5
+verticales = 3
+tamano-hueco = 4
+1-5,1 1-5,3 1,2 5,2

@@ -1,0 +1,4 @@
+- [Juego de laberinto](juego-laberinto.md) — estado, enlaces y lo que queda sin probar; leer al retomar
+- [Forma de trabajo en el juego](juego-forma-de-trabajo.md) — español, commits solo si se piden, ficheros intocables
+- [Herramientas del juego](juego-herramientas.md) — guiones de captura y comprobación, y sus trampas
+- [Icosaedro](icosaedro.md) — segundo juego: qué pidió, decisiones sin confirmar y cómo capturarlo
