@@ -10,5 +10,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # Para buscar la salida de audio al arrancar; eframe ya la usaba.
 libloading = "0.8"
 
+[profile.release]
+strip = true
+
 [profile.dev]
 opt-level = 2

@@ -1,5 +1,7 @@
 # Lo que genera cargo al compilar.
 target/
+# Lo que genera empaquetar.sh.
+dist/
 # Las partidas guardadas de cada uno.
 partidas.txt
 partidas.tmp

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ICO Adventures
+Comment=A glass icosahedron that rolls and shoots
+Comment[es]=Un icosaedro de cristal que rueda y dispara
+Exec=icosaedro
+Icon=icosaedro
+Terminal=false
+Categories=Game;ActionGame;

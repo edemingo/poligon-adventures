@@ -6,6 +6,8 @@ quedarse sin vidas.
 
     cargo run
 
+En la versión para repartir, se abre `ICO-Adventures.AppImage`.
+
 ## Controles
 
 | Control | Qué hace |
@@ -307,3 +309,23 @@ solo vale dentro de un mapa:
 De menos a más prioridad: `icosaedro.conf`, el `serie.conf` de los niveles, el mapa y la línea de
 comandos. Los niveles
 por defecto dicen cuántos enemigos tienen: para cambiarlos hay que hacerlo en su mapa.
+
+## Versión para repartir
+
+    ./empaquetar.sh
+
+Deja en `dist/` la carpeta `ICO-Adventures` y la misma carpeta comprimida, que es lo que se reparte:
+
+    ICO-Adventures.AppImage   el juego
+    icosaedro.conf            la configuración, con los trucos apagados
+    levels/                   las series de niveles
+    MANUAL.md
+
+- El juego busca `icosaedro.conf` y `levels` junto al `.AppImage`, se abra desde donde se abra, y deja
+  ahí `partidas.txt`. Hay que mover la carpeta entera: sin `levels` al lado, sale un laberinto al azar.
+- Las rutas de `--plantilla` cuentan también desde esa carpeta.
+- Vale para Linux de 64 bits con la glibc del equipo donde se compila o más nueva. Hecho en Ubuntu
+  26.04, pide la 2.43.
+- La primera vez descarga las herramientas oficiales de AppImage en `target/`.
+- Al repetirlo se actualizan los ficheros de `dist/ICO-Adventures`, sin tocar `partidas.txt` ni los
+  niveles que se hayan añadido. El número de versión sale de `Cargo.toml`.
