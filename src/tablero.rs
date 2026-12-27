@@ -98,9 +98,16 @@ impl Tablero {
         };
         match mapa {
             Some(texto) => tablero
-                .leer(texto)
+                .leer(texto, config.con_obstaculos)
                 .map_err(|e| format!("{}, {e}", config.mapa))?,
-            None => tablero.sortear(config.bloqueados, config.obstaculos),
+            None => {
+                let obstaculos = if config.con_obstaculos {
+                    config.obstaculos
+                } else {
+                    0
+                };
+                tablero.sortear(config.bloqueados, obstaculos)
+            }
         }
         if tablero.tope(tablero.inicio(), CUERPO) > 0.0 {
             let [x, z] = tablero.inicio();
@@ -204,8 +211,9 @@ impl Tablero {
         tope
     }
 
-    /// Lee las coordenadas de un mapa. Las líneas con '=' son parámetros de `Config`.
-    fn leer(&mut self, texto: &str) -> Result<(), String> {
+    /// Lee las coordenadas de un mapa. Las líneas con '=' son parámetros de `Config`. Los
+    /// obstáculos se comprueban siempre, aunque no se pongan.
+    fn leer(&mut self, texto: &str, con_obstaculos: bool) -> Result<(), String> {
         let d = self.divisiones;
         for (i, linea) in texto.lines().enumerate() {
             if linea.trim_start().starts_with('#') || linea.contains('=') {
@@ -258,7 +266,9 @@ impl Tablero {
                     cuadro = Cuadro::Rampa(self.rampas.len() as u16);
                     self.rampas.push(rampa);
                 }
-                self.poner(cols, fils, cuadro);
+                if cuadro != Cuadro::Obstaculo || con_obstaculos {
+                    self.poner(cols, fils, cuadro);
+                }
             }
         }
         Ok(())
@@ -530,6 +540,7 @@ mod tests {
         let config = Config {
             columnas: 9,
             filas: 7,
+            con_obstaculos: true,
             ..Config::default()
         };
         Tablero::new(&config, Some(mapa))
@@ -556,6 +567,27 @@ mod tests {
             assert!(con(mapa).is_err(), "{mapa}");
         }
         assert!(con("\n10,1").unwrap_err().contains("línea 2"));
+    }
+
+    #[test]
+    fn sin_activarlos_no_hay_obstaculos_ni_en_el_mapa_ni_al_azar() {
+        for mapa in [Some(include_str!("../mapa1.txt")), None] {
+            let cuantos = |con_obstaculos| {
+                let config = Config {
+                    columnas: 60,
+                    filas: 60,
+                    con_obstaculos,
+                    ..Config::default()
+                };
+                let t = Tablero::new(&config, mapa).unwrap();
+                assert!(!t.aislados());
+                let hay = |que| t.cuadros.iter().filter(|c| **c == que).count();
+                (hay(Cuadro::Obstaculo), hay(Cuadro::Muro))
+            };
+            let ((ninguno, muros), (varios, iguales)) = (cuantos(false), cuantos(true));
+            assert!(ninguno == 0 && varios > 0 && muros == iguales && muros > 0);
+        }
+        assert!(!Config::default().con_obstaculos);
     }
 
     #[test]
@@ -643,6 +675,7 @@ mod tests {
                 filas: 12,
                 bloqueados: 50,
                 obstaculos: 10,
+                con_obstaculos: true,
                 ..Config::default()
             };
             let t = Tablero::new(&config, None).unwrap();

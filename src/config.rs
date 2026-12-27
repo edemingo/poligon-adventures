@@ -44,6 +44,8 @@ pub struct Config {
     pub mapa: String,
     pub bloqueados: usize,
     pub obstaculos: usize,
+    /// Si se ponen los obstáculos bajos, los del mapa y los que salen al azar.
+    pub con_obstaculos: bool,
     pub altura_muros: f32,
     /// En veces lo que mide el icosaedro.
     pub altura_bloques: f32,
@@ -101,6 +103,7 @@ impl Default for Config {
             mapa: String::new(),
             bloqueados: 30,
             obstaculos: 15,
+            con_obstaculos: false,
             altura_muros: 2.4,
             altura_bloques: 4.0,
             altura_obstaculos: 0.25,
@@ -166,6 +169,7 @@ impl Config {
                 self.mapa = if valor == "ninguna" { "" } else { valor }.into();
             }
             "bloqueados" => self.bloqueados = numero(nombre, valor, 0..=2499)?,
+            "con-obstaculos" => self.con_obstaculos = numero(nombre, valor, 0..=1)? == 1,
             "obstaculos" => self.obstaculos = numero(nombre, valor, 0..=2499)?,
             // Un muro más bajo se podría saltar, y un obstáculo más alto, no.
             "altura-bloques" => self.altura_bloques = numero(nombre, valor, 1.5..=8.0)?,

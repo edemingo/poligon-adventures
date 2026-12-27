@@ -799,6 +799,7 @@ mod tests {
         let config = Config {
             columnas: 11,
             filas: 11,
+            con_obstaculos: true,
             // Las pruebas empiezan en la salida: con zona segura no pasaría nada.
             zona_segura: 0.0,
             ..Config::default()

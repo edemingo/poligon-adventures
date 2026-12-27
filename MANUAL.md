@@ -70,8 +70,10 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 
 ## Muros, obstáculos y bloques
 
-Los muros rosados paran al icosaedro y a los disparos. Los obstáculos bajos se saltan, o se
-puede uno subir a ellos.
+Los muros rosados paran al icosaedro y a los disparos.
+
+Los obstáculos bajos se saltan, o se puede uno subir a ellos. Están desactivados: siguen en los
+mapas, pero solo aparecen con `con-obstaculos = 1`.
 
 Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el icosaedro
 (`altura-bloques`). Se sube a ellos rodando por sus rampas, y se puede uno dejar caer desde
@@ -100,7 +102,7 @@ espacios o en líneas distintas:
 | `3-8,2` o `5,1-4` | Un tramo de muro |
 | `5.3,2` | Muro solo en el tercer cuadro, a lo ancho, del hueco 5 |
 | `5.2-6.1,2.4` | Muro del segundo cuadro del hueco 5 al primero del 6 |
-| `o5,2.3` | Con una `o` delante, un obstáculo que se puede saltar |
+| `o5,2.3` | Con una `o` delante, un obstáculo que se puede saltar, si están activados |
 | `b8-13,8-13` | Con una `b`, un bloque alto |
 | `>2-7,10-11` | Una rampa que sube hacia la derecha. También `<`, `^` (hacia arriba en el mapa) y `v` |
 

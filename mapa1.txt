@@ -5,7 +5,8 @@ verticales = 60
 # Muros: columna,fila contando desde 1,1, arriba a la izquierda. Un tramo como 3-8,2 ocupa
 # las columnas 3 a 8 de la fila 2. Con un punto se elige un cuadro dentro del hueco: 5.3,2
 # es el tercer cuadro del hueco 5.
-# Con una o delante, obstáculos que se pueden saltar. Con una b, bloques altos a los que se
+# Con una o delante, obstáculos que se pueden saltar; solo aparecen con con-obstaculos = 1 en
+# icosaedro.conf. Con una b, bloques altos a los que se
 # sube por rampas. Una rampa lleva delante la flecha de hacia dónde sube: > < ^ o v.
 #
 # Son nueve zonas de 20 x 20. El icosaedro empieza en el centro, en 31,31, que tiene que
