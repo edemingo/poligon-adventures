@@ -12,8 +12,13 @@ use eframe::egui_glow::{CallbackFn, ShaderVersion};
 use eframe::glow::{self, HasContext};
 use std::sync::{Arc, Mutex};
 
-/// Tangente de medio ángulo de visión en vertical (60 grados).
-const APERTURA: f32 = 0.577_350_3;
+/// Grados que se ven en vertical, como poco y como mucho. Con menos, la mira se saldría de la
+/// ventana; con más, los bordes se deforman demasiado.
+pub const APERTURA_MIN: f32 = 55.0;
+pub const APERTURA_MAX: f32 = 100.0;
+/// Grados que cambia con cada paso de la rueda, y rapidez con la que llega a ellos.
+const PASO_RUEDA: f32 = 5.0;
+const ABRIR: f32 = 12.0;
 /// Radianes que mira la cámara hacia abajo si no se apunta muy arriba, y huecos a los que sigue al icosaedro.
 const INCLINACION: f32 = 0.32;
 const DISTANCIA: f32 = 4.5;
@@ -47,11 +52,16 @@ pub struct Camara {
     giro: f32,
     distancia: f32,
     ojo: V3,
+    /// Grados que se ven en vertical, y los que se han pedido con la rueda.
+    apertura: f32,
+    pedida: f32,
 }
 
 impl Camara {
-    pub fn new() -> Self {
+    pub fn new(apertura: f32) -> Self {
         Self {
+            apertura,
+            pedida: apertura,
             frente: 0.0,
             alza: -0.15,
             giro: 0.0,
@@ -67,8 +77,24 @@ impl Camara {
         self.alza = (self.alza - giro.y).clamp(ALZA_MIN, ALZA_MAX);
     }
 
+    /// Abre o cierra lo que se ve, en pasos de la rueda: hacia arriba se cierra.
+    pub fn abrir(&mut self, pasos: f32) {
+        self.pedida = (self.pedida - pasos * PASO_RUEDA).clamp(APERTURA_MIN, APERTURA_MAX);
+    }
+
+    /// Grados que se ven en vertical, sin contar lo que falte por abrir o cerrar.
+    pub fn apertura_pedida(&self) -> f32 {
+        self.pedida
+    }
+
+    /// Tangente de medio ángulo de visión en vertical.
+    fn tangente(&self) -> f32 {
+        (self.apertura.to_radians() / 2.0).tan()
+    }
+
     /// Se coloca detrás del icosaedro sin meterse en los muros.
     pub fn seguir(&mut self, centro: V3, tablero: &Tablero, segundos: f32) {
+        self.apertura = self.pedida + (self.apertura - self.pedida) * (-ABRIR * segundos).exp();
         let falta = self.frente - self.giro;
         let queda = (falta * (-ALCANZAR * segundos).exp()).clamp(-SEPARACION, SEPARACION);
         self.giro = self.frente - queda;
@@ -142,7 +168,7 @@ impl Camara {
     pub fn proyectar(&self, zona: Rect, punto: V3) -> Pos2 {
         let v = resta(punto, self.ojo);
         let [x, y, z] = self.ejes().map(|eje| escalar(eje, v));
-        let escala = zona.height() / 2.0 / APERTURA / z;
+        let escala = zona.height() / 2.0 / self.tangente() / z;
         zona.center() + vec2(x, -y) * escala
     }
 
@@ -153,12 +179,13 @@ impl Camara {
     /// Matriz por columnas, como la espera OpenGL.
     fn matriz(&self, aspecto: f32) -> [f32; 16] {
         let [derecha, arriba, adelante] = self.ejes();
-        let cerca = 0.05;
+        // Con la vista muy abierta, las esquinas llegan casi a los muros de al lado.
+        let cerca = 0.03;
         let a = (LEJOS + cerca) / (LEJOS - cerca);
         let b = -2.0 * LEJOS * cerca / (LEJOS - cerca);
         let filas = [
-            (por(derecha, 1.0 / APERTURA / aspecto), 0.0),
-            (por(arriba, 1.0 / APERTURA), 0.0),
+            (por(derecha, 1.0 / self.tangente() / aspecto), 0.0),
+            (por(arriba, 1.0 / self.tangente()), 0.0),
             (por(adelante, a), b),
             (adelante, 0.0),
         ];
@@ -952,6 +979,33 @@ mod tests {
     }
 
     #[test]
+    fn la_rueda_abre_y_cierra_sin_perder_la_mira() {
+        let m = mundo("");
+        let mut c = Camara::new(75.0);
+        let ancho = |c: &Camara| {
+            let lado = suma(m.centro(), [1.0, 0.0, 0.0]);
+            (c.proyectar(ZONA, lado) - c.proyectar(ZONA, m.centro())).x
+        };
+        let quieta = |c: &mut Camara| (0..200).for_each(|_| c.seguir(m.centro(), &m.tablero, 0.02));
+        quieta(&mut c);
+        let normal = ancho(&c);
+        for (pasos, grados) in [(1.0, 70.0), (-2.0, 85.0), (50.0, 55.0), (-50.0, 100.0)] {
+            let mut c = Camara::new(75.0);
+            c.abrir(pasos);
+            assert_eq!(c.apertura_pedida(), grados);
+            quieta(&mut c);
+            // Cerrada, todo se ve más grande.
+            assert_eq!(ancho(&c) > normal, grados < 75.0);
+            // La mira se ve se apunte adonde se apunte.
+            for i in 0..80 {
+                c.apuntar(vec2(37.0, if i < 40 { 60.0 } else { -60.0 }), 1.0);
+                c.seguir(m.centro(), &m.tablero, 0.02);
+                assert!(ZONA.shrink(18.0).contains(c.mira(ZONA)), "{grados} {i}");
+            }
+        }
+    }
+
+    #[test]
     fn el_disparo_va_por_la_linea_de_la_mira() {
         for mapa in ["", "2,1-15 1-15,2 14,1-15", "1-15,6"] {
             for alto in [
@@ -960,7 +1014,7 @@ mod tests {
                 for lado in [0.0, 120.0, -700.0] {
                     let caso = format!("{mapa} {lado} {alto}");
                     let mut m = mundo(mapa);
-                    let mut c = Camara::new();
+                    let mut c = Camara::new(75.0);
                     c.apuntar(vec2(lado, alto), 1.0);
                     for _ in 0..200 {
                         c.seguir(m.centro(), &m.tablero, 0.02);
@@ -1012,7 +1066,7 @@ mod tests {
     #[test]
     fn el_frente_queda_en_linea_con_la_mira() {
         let m = mundo("");
-        let mut c = Camara::new();
+        let mut c = Camara::new(75.0);
         c.apuntar(vec2(2000.0, 0.0), 1.0);
         c.seguir(m.centro(), &m.tablero, 0.02);
         assert!(ZONA.contains(c.mira(ZONA)));
@@ -1027,7 +1081,7 @@ mod tests {
     #[test]
     fn la_matriz_coincide_con_la_proyeccion() {
         let m = mundo("");
-        let mut c = Camara::new();
+        let mut c = Camara::new(75.0);
         c.apuntar(vec2(300.0, 0.0), 1.0);
         c.seguir(m.centro(), &m.tablero, 0.02);
         let t = c.matriz(ZONA.aspect_ratio());
@@ -1040,7 +1094,7 @@ mod tests {
     #[test]
     fn la_camara_no_se_mete_en_los_muros() {
         let m = mundo("1-15,9.3");
-        let mut c = Camara::new();
+        let mut c = Camara::new(75.0);
         c.seguir(m.centro(), &m.tablero, 0.02);
         assert!(
             m.tablero
@@ -1054,7 +1108,7 @@ mod tests {
     fn un_muro_no_tapa_al_icosaedro() {
         for mapa in ["1-15,9", "1-15,10", "1-15,11"] {
             let m = mundo(mapa);
-            let mut c = Camara::new();
+            let mut c = Camara::new(75.0);
             for _ in 0..200 {
                 c.seguir(m.centro(), &m.tablero, 0.02);
             }

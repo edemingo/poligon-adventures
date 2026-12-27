@@ -1,6 +1,7 @@
 //! Parámetros del juego: del programa, del fichero, del mapa y de la línea de comandos.
 
 use crate::enemigos::{TIPOS, Tipo};
+use crate::escena::{APERTURA_MAX, APERTURA_MIN};
 use std::fmt::Display;
 use std::ops::RangeInclusive;
 use std::str::FromStr;
@@ -62,6 +63,8 @@ pub struct Config {
     /// Cuánto más lenta que la cadencia es la recarga, en tanto por ciento.
     pub recarga_lenta: f32,
     pub sensibilidad: f32,
+    /// Grados que se ven en vertical al empezar; la rueda los cambia.
+    pub apertura: f32,
     pub ancho: f32,
     pub alto: f32,
     pub color: u32,
@@ -116,6 +119,7 @@ impl Default for Config {
             cadencia: 3.0,
             recarga_lenta: 20.0,
             sensibilidad: 1.0,
+            apertura: 75.0,
             ancho: 1280.0,
             alto: 720.0,
             color: 0x35E07A,
@@ -184,6 +188,7 @@ impl Config {
             "disparos" => self.disparos = numero(nombre, valor, 1..=20)?,
             "cadencia" => self.cadencia = numero(nombre, valor, 0.5..=20.0)?,
             "recarga-lenta" => self.recarga_lenta = numero(nombre, valor, 0.0..=95.0)?,
+            "apertura" => self.apertura = numero(nombre, valor, APERTURA_MIN..=APERTURA_MAX)?,
             "sensibilidad" => self.sensibilidad = numero(nombre, valor, 0.1..=10.0)?,
             "ancho" => self.ancho = numero(nombre, valor, 480.0..=7680.0)?,
             "alto" => self.alto = numero(nombre, valor, 360.0..=4320.0)?,

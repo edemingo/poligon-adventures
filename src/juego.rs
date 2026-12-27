@@ -7,8 +7,8 @@ use crate::mundo::{self, Final, Mundo, Ordenes};
 use crate::tablero::Tablero;
 use eframe::egui::{
     self, Align2, CentralPanel, Color32, CursorGrab, CursorIcon, Event, FontId, Frame, Key,
-    PointerButton, Rect, Role, Sense, Stroke, TextureHandle, ViewportBuilder, ViewportCommand,
-    WidgetInfo, vec2,
+    MouseWheelUnit, PointerButton, Rect, Role, Sense, Stroke, TextureHandle, ViewportBuilder,
+    ViewportCommand, WidgetInfo, vec2,
 };
 
 struct Juego {
@@ -46,14 +46,14 @@ const LOGO: &[u8] = include_bytes!("../logo.png");
 const OBJETIVO: &str = "Objective: destroy all the enemies in the maze";
 
 const AYUDA: &str = "\
-Mouse: aim      Left button: shoot
+Mouse: aim      Left button: shoot      Wheel: zoom
 Arrows or W A S D: roll towards the crosshair, sideways or back
 Space: jump      Esc: pause";
 
 impl Juego {
     fn new(config: Config, tablero: Tablero, guion: Option<Guion>) -> Self {
         let mundo = Mundo::new(&config, tablero);
-        let mut camara = Camara::new();
+        let mut camara = Camara::new(config.apertura);
         camara.seguir(mundo.centro(), &mundo.tablero, 0.0);
         Self {
             config,
@@ -71,7 +71,8 @@ impl Juego {
 
     fn otra_partida(&mut self) {
         self.mundo = Mundo::new(&self.config, self.mundo.tablero.clone());
-        self.camara = Camara::new();
+        // La cámara se queda como la haya dejado la rueda.
+        self.camara = Camara::new(self.camara.apertura_pedida());
     }
 
     /// Atrapa o suelta el ratón.
@@ -92,7 +93,7 @@ impl Juego {
     }
 
     fn ordenes(&mut self, ui: &egui::Ui) -> Ordenes {
-        let (mover, saltar, raton, apretado, sigue) = ui.input(|i| {
+        let (mover, saltar, raton, rueda, apretado, sigue) = ui.input(|i| {
             let alguna = |teclas: [Key; 2]| teclas.iter().any(|t| i.key_down(*t)) as i8 as f32;
             let mover = [
                 alguna([Key::ArrowRight, Key::D]) - alguna([Key::ArrowLeft, Key::A]),
@@ -107,6 +108,16 @@ impl Juego {
                     }
                 })
                 .fold(vec2(0.0, 0.0), |a, b| a + b);
+            // Un paso de la rueda; un panel táctil la da en puntos.
+            let rueda = (i.events.iter())
+                .map(|e| match e {
+                    Event::MouseWheel { unit, delta, .. } => match unit {
+                        MouseWheelUnit::Point => delta.y / 50.0,
+                        _ => delta.y,
+                    },
+                    _ => 0.0,
+                })
+                .sum::<f32>();
             // Solo cuenta la primera pulsación, no las repeticiones de dejarla apretada.
             let saltar = i.events.iter().any(|e| {
                 matches!(
@@ -124,11 +135,13 @@ impl Juego {
                 mover,
                 saltar,
                 raton,
+                rueda,
                 i.pointer.button_pressed(izquierdo),
                 i.pointer.button_down(izquierdo),
             )
         });
         self.camara.apuntar(raton, self.config.sensibilidad);
+        self.camara.abrir(rueda);
         self.gatillo = apretado || (self.gatillo && sigue);
         Ordenes {
             mover,
@@ -592,6 +605,26 @@ mod tests {
         assert_eq!(j.mundo.disparos.len(), 1);
         pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
         assert!(!j.jugando);
+    }
+
+    #[test]
+    fn la_rueda_abre_la_camara_y_se_mantiene_en_otra_partida() {
+        let (ctx, mut j) = (egui::Context::default(), juego());
+        let rueda = |y| Event::MouseWheel {
+            unit: MouseWheelUnit::Line,
+            delta: vec2(0.0, y),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        };
+        pulsar(&ctx, &mut j, &PORTADA, 0);
+        pasar(&ctx, &mut j, 1, vec![rueda(-1.0), rueda(-1.0)]);
+        assert_eq!(j.camara.apertura_pedida(), 85.0);
+        pasar(&ctx, &mut j, 5, vec![rueda(1.0)]);
+        assert_eq!(j.camara.apertura_pedida(), 80.0);
+        pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
+        pulsar(&ctx, &mut j, &PAUSA, 1);
+        assert!(j.jugando && j.camara.apertura_pedida() == 80.0);
     }
 
     #[test]

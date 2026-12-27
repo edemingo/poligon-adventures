@@ -11,6 +11,7 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 |---|---|
 | Ratón | Mueve la mira, que marca el frente; arriba y abajo llega casi a la vertical |
 | Botón izquierdo | Dispara; apretado, sigue disparando |
+| Rueda del ratón | Hacia abajo abre la cámara y se ve más; hacia arriba la cierra |
 | ↑ o W | Rueda hacia la mira |
 | ↓ o S | Rueda hacia atrás |
 | ← → o A D | Rueda a los lados |
