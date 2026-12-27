@@ -126,6 +126,8 @@ pub struct Config {
     pub color_jefe: u32,
     /// Huecos a los que ve un enemigo.
     pub vision_enemigos: f32,
+    /// Segundos que siguen en alerta después de recibir un disparo sin ver quién ha sido.
+    pub alerta_enemigos: f32,
     /// Enemigos que pueden disparar al jugador a la vez. Los demás esperan su turno.
     pub atacantes: usize,
     /// Segundos entre dos disparos de un enemigo.
@@ -212,6 +214,7 @@ impl Default for Config {
             vision_jefe: 20.0,
             color_jefe: 0xFF5A1F,
             vision_enemigos: 8.0,
+            alerta_enemigos: 20.0,
             atacantes: 2,
             espera_enemigos: 3.0,
             zona_hexaedros: 3.0,
@@ -303,6 +306,7 @@ impl Config {
             "foco-jefe" => self.foco_jefe = numero(nombre, valor, 10.0..=90.0)?,
             "vision-jefe" => self.vision_jefe = numero(nombre, valor, 8.0..=60.0)?,
             "color-jefe" => self.color_jefe = color(valor)?,
+            "alerta-enemigos" => self.alerta_enemigos = numero(nombre, valor, 0.0..=120.0)?,
             "vision-enemigos" => self.vision_enemigos = numero(nombre, valor, 1.0..=50.0)?,
             "espera-enemigos" => self.espera_enemigos = numero(nombre, valor, 0.2..=60.0)?,
             "zona-hexaedros" => self.zona_hexaedros = numero(nombre, valor, 1.0..=20.0)?,

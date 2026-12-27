@@ -128,9 +128,16 @@ los digan.
 | Exclamación blanca | Te acaba de descubrir: da un saltito y suena una alarma corta, más grave cuanto mayor es |
 | Exclamación roja | Te ve y te ataca |
 | Dos interrogaciones azules, ¿? | Te ha perdido de vista. Durante 5 segundos va adonde te vio por última vez |
+| Exclamación amarilla | Le has dado y no ve de dónde vino el disparo. Se pone a cubierto y sigue en alerta 20 segundos |
 | Ninguna | No sabe nada de ti |
 
 - Si te encuentra mientras te busca, vuelve a la roja sin saltar ni dar la alarma.
+- Cuando le das, reacciona hacia donde salió el disparo. Si te ve, te devuelve el ataque enseguida:
+  mientras está en alerta ve a 20 huecos, no a 8. Quien acaba de recibir un disparo tiene
+  preferencia para responder, y otro le cede el turno.
+- Si no te ve, busca el sitio más cercano que lo tape y se queda ahí 20 segundos desde el último
+  disparo (`alerta-enemigos`). Si te asomas, te ataca; si te pierde, vuelve a cubrirse. Sin nada
+  detrás de lo que ponerse, se aleja. El hexaedro puede salir de su zona para cubrirse, y luego vuelve.
 - Solo dos pueden dispararte a la vez (`atacantes`). Los demás se acercan, pero esperan su turno
   casi apagados, hasta que uno de los dos cae o te pierde de vista. Los tetraedros no cuentan.
 - A los 5 segundos de perderte de vista se olvidan de ti y vuelven a su ronda.

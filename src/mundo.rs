@@ -877,6 +877,9 @@ impl Mundo {
             }
             Some(Blanco::Enemigo(i)) => {
                 let (habia, tono) = (self.enemigos.len(), self.enemigos[i].tipo.tono());
+                // De donde salió el disparo, aunque el jugador ya no esté ahí.
+                let origen = suma(d.origen, d.desvio);
+                self.enemigos[i].recibir(origen, self.config.alerta_enemigos);
                 for _ in 0..d.impactos {
                     self.herir_enemigo(i, por(d.rumbo, -1.0));
                     if self.enemigos.len() < habia {
@@ -1150,6 +1153,7 @@ mod tests {
     use crate::armas::ARMAS;
     use crate::atencion::Senal;
     use crate::enemigos::Tipo;
+    use crate::enemigos::se_ven;
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
     const DT: f32 = 1.0 / 60.0;
@@ -1524,6 +1528,125 @@ mod tests {
         nuevos.dedup();
         assert_eq!(nuevos.len(), 2, "{nuevos:?}");
         assert!(nuevos.contains(&vistos[1]) && !nuevos.contains(&fuera));
+    }
+
+    /// Le da un disparo al primer enemigo desde donde está el jugador.
+    fn acertar(m: &mut Mundo) {
+        let caras = m.enemigos[0].cuerpo.solido.quedan();
+        let mira = apunta(m, m.enemigos[0].cuerpo.centro());
+        m.espera = 0.0;
+        m.avanzar(
+            DT,
+            &Ordenes {
+                disparar: true,
+                mira,
+                ..Default::default()
+            },
+        );
+        for _ in 0..60 {
+            if m.enemigos[0].cuerpo.solido.quedan() < caras {
+                return;
+            }
+            m.avanzar(DT, &Ordenes::default());
+        }
+        panic!("no le ha dado");
+    }
+
+    fn con_vista(mapa: &str, tipo: Tipo, sitio: [f32; 2], vision: f32) -> Mundo {
+        let mut m = con_enemigo(mapa, tipo, sitio);
+        let config = Config {
+            vision_enemigos: vision,
+            ..Config::default()
+        };
+        m.enemigos = vec![Enemigo::new(tipo, sitio, &config)];
+        m
+    }
+
+    #[test]
+    fn al_recibir_un_disparo_de_lejos_ve_quien_ha_sido_y_contraataca() {
+        for tipo in [Tipo::Hexaedro, Tipo::Octaedro, Tipo::Dodecaedro] {
+            let mut m = con_vista("", tipo, [5.5, 1.5], 2.0);
+            pasar(&mut m, 0.1, Ordenes::default());
+            assert!(!m.enemigos[0].ve);
+            acertar(&mut m);
+            pasar(&mut m, 0.1, Ordenes::default());
+            let senal = |m: &Mundo| m.enemigos[0].atencion.senal().map(|s| s.0);
+            assert!(m.enemigos[0].ve);
+            assert_eq!(senal(&m), Some(Senal::Descubre));
+            m.sucesos.clear();
+            pasar(&mut m, 1.2, Ordenes::default());
+            assert_eq!(senal(&m), Some(Senal::Ataca));
+            assert!(m.sucesos.iter().any(|s| s.sonido == Sonido::TiroEnemigo));
+        }
+    }
+
+    #[test]
+    fn si_no_ve_quien_le_dispara_se_cubre_veinte_segundos() {
+        for tipo in [
+            Tipo::Tetraedro,
+            Tipo::Hexaedro,
+            Tipo::Octaedro,
+            Tipo::Dodecaedro,
+        ] {
+            let mut m = con_vista("2-3,3", tipo, [5.5, 1.5], 0.5);
+            acertar(&mut m);
+            let peligro = m.centro();
+            let senal = |m: &Mundo| m.enemigos[0].atencion.senal().map(|s| s.0);
+            pasar(&mut m, 0.1, Ordenes::default());
+            assert_eq!(senal(&m), Some(Senal::Alerta));
+            pasar(&mut m, 5.9, Ordenes::default());
+            // Ya está detrás del muro, y ahí se queda.
+            let sitio = m.enemigos[0].cuerpo.sitio;
+            assert!(!se_ven(&m.tablero, peligro, m.enemigos[0].cuerpo.centro()));
+            assert!(!m.enemigos[0].ve && sitio[1] < 2.0, "{tipo:?} {sitio:?}");
+            pasar(&mut m, 13.5, Ordenes::default());
+            assert_eq!(senal(&m), Some(Senal::Alerta));
+            assert_eq!(m.enemigos[0].cuerpo.sitio, sitio);
+            pasar(&mut m, 0.8, Ordenes::default());
+            assert_eq!(senal(&m), None);
+            // Después vuelve a su ronda.
+            pasar(&mut m, 4.0, Ordenes::default());
+            assert_ne!(m.enemigos[0].cuerpo.sitio, sitio, "{tipo:?}");
+        }
+        // Sin nada detrás de lo que ponerse, se aleja.
+        let mut m = con_vista("", Tipo::Octaedro, [5.5, 2.5], 0.5);
+        acertar(&mut m);
+        pasar(&mut m, 6.0, Ordenes::default());
+        assert!(separacion(m.enemigos[0].cuerpo.sitio, m.cuerpo.sitio) > 5.0);
+    }
+
+    #[test]
+    fn el_que_recibe_un_disparo_responde_aunque_otros_tengan_el_turno() {
+        let mut m = mundo("");
+        let config = Config::default();
+        for (i, sitio) in [[5.5, 1.5], [3.5, 5.5], [7.5, 5.5]].into_iter().enumerate() {
+            let mut e = Enemigo::new(Tipo::Hexaedro, sitio, &config);
+            e.color = i as u32;
+            m.enemigos.push(e);
+        }
+        m.total_enemigos = 3;
+        m.config.sin_dano = true;
+        let tiran = |m: &mut Mundo, segundos: f32| {
+            let mut quienes = Vec::new();
+            for _ in 0..(segundos / DT) as usize {
+                m.avanzar(DT, &Ordenes::default());
+                quienes.extend(
+                    m.disparos
+                        .iter()
+                        .filter(|d| d.dano.is_some())
+                        .map(|d| d.color),
+                );
+            }
+            quienes.sort();
+            quienes.dedup();
+            quienes
+        };
+        // El primero es el más lejano, y le toca esperar.
+        assert_eq!(tiran(&mut m, 2.0), [1, 2]);
+        acertar(&mut m);
+        m.disparos.clear();
+        let quienes = tiran(&mut m, 1.0);
+        assert!(quienes.contains(&0) && quienes.len() <= 2, "{quienes:?}");
     }
 
     #[test]

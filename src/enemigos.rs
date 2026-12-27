@@ -89,6 +89,12 @@ const BRINCO: f32 = 0.3;
 const INTENTOS: usize = 2;
 /// Segundos entre dos cálculos del camino en una persecución.
 const RECALCULAR: f32 = 0.5;
+/// En alerta, por cuánto se multiplica la distancia a la que ve, y huecos que recorre como mucho
+/// para ponerse a cubierto.
+const ATENTO: f32 = 2.5;
+const REFUGIO: f32 = 12.0;
+/// Segundos después de recibir un disparo en los que tiene preferencia para responder.
+const RESPUESTA: f32 = 5.0;
 /// Un tetraedro: distancias a las que lanza una losa y a las que levanta una barrera,
 /// segundos que avisa antes de lanzarla y los que espera después de cada cosa.
 const LANZAR: f32 = 2.3;
@@ -131,6 +137,10 @@ pub struct Enemigo {
     /// Dónde vio al jugador por última vez, y segundos que lo seguirá buscando.
     visto: Option<[f32; 2]>,
     olvido: f32,
+    /// De dónde le han disparado, si está en alerta.
+    peligro: Option<V3>,
+    /// Segundos que le quedan de preferencia para responder a un disparo.
+    agredido: f32,
     /// Segundos para el siguiente disparo o barrera.
     espera: f32,
     /// Segundos que faltan para lanzar la losa que está preparando.
@@ -154,7 +164,8 @@ fn separacion(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 /// Reparte los turnos de disparo entre los que ven al jugador. Quien tiene uno lo conserva
-/// mientras lo vea; los que quedan libres son para los más cercanos.
+/// mientras lo vea; los que quedan libres son para los más cercanos. Los que acaban de recibir un
+/// disparo van antes, aunque tengan que quitárselo a otro.
 pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: usize, jugador: Option<Jugador>) {
     let mut libres = atacantes;
     for e in enemigos.iter_mut() {
@@ -162,11 +173,23 @@ pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: usize, jugador: Opti
         libres -= e.turno as usize;
     }
     let Some(jugador) = jugador else { return };
+    let responde = |e: &Enemigo| e.agredido > 0.0;
+    let piden = (enemigos.iter())
+        .filter(|e| e.ve && !e.turno && e.tipo.dispara() && responde(e))
+        .count();
+    let ceden = (enemigos.iter_mut()).filter(|e| e.turno && !responde(e));
+    for e in ceden.take(piden.saturating_sub(libres)) {
+        e.turno = false;
+        libres += 1;
+    }
     let mut esperan: Vec<_> = (enemigos.iter_mut())
         .filter(|e| e.ve && !e.turno && e.tipo.dispara())
         .collect();
     let lejos = |e: &Enemigo| separacion(e.cuerpo.sitio, jugador.sitio);
-    esperan.sort_by(|a, b| lejos(a).total_cmp(&lejos(b)));
+    esperan.sort_by(|a, b| {
+        let antes = responde(b).cmp(&responde(a));
+        antes.then(lejos(a).total_cmp(&lejos(b)))
+    });
     for e in esperan.into_iter().take(libres) {
         e.turno = true;
         e.espera = e.espera.max(REACCION);
@@ -192,6 +215,8 @@ impl Enemigo {
             turno: false,
             visto: None,
             olvido: 0.0,
+            peligro: None,
+            agredido: 0.0,
             espera: 0.0,
             aviso: None,
             recalcular: 0.0,
@@ -219,6 +244,27 @@ impl Enemigo {
         1.0 - self.aviso.unwrap_or(0.0) / AVISO
     }
 
+    /// Le dan con un disparo que ha salido de un sitio. Si no ve quién ha sido, se queda un
+    /// tiempo en alerta.
+    pub fn recibir(&mut self, origen: V3, alerta: f32) {
+        if self.agredido == 0.0 {
+            // Responde enseguida, pero solo al primero: si no, dispararía más cuanto más le dan.
+            self.espera = self.espera.min(REACCION);
+        }
+        self.agredido = RESPUESTA;
+        if self.ve || self.tipo.caza() || alerta == 0.0 {
+            return;
+        }
+        let nuevo = !self.atencion.en_alerta()
+            || (self.peligro).is_none_or(|p| largo(resta(p, origen)) > 1.5);
+        if nuevo {
+            self.ruta.clear();
+            self.recalcular = 0.0;
+        }
+        self.atencion.alertar(alerta);
+        (self.peligro, self.visto) = (Some(origen), None);
+    }
+
     #[cfg(test)]
     pub fn ha_visto(&mut self, sitio: [f32; 2]) {
         (self.visto, self.olvido) = (Some(sitio), DUDA);
@@ -235,6 +281,7 @@ impl Enemigo {
     pub fn olvidar(&mut self) {
         self.soltar();
         self.atencion = Atencion::NINGUNA;
+        (self.peligro, self.agredido) = (None, 0.0);
     }
 
     fn soltar(&mut self) {
@@ -251,6 +298,7 @@ impl Enemigo {
         azar: &mut Azar,
     ) -> Option<Acto> {
         self.espera = (self.espera - segundos).max(0.0);
+        self.agredido = (self.agredido - segundos).max(0.0);
         self.mirar(segundos, tablero, jugador);
         self.sorprendido = self.atencion.avanzar(segundos, self.ve);
         if self.sorprendido {
@@ -287,16 +335,24 @@ impl Enemigo {
     fn mirar(&mut self, segundos: f32, tablero: &Tablero, jugador: Option<Jugador>) {
         let veia = self.ve;
         let centro = self.cuerpo.centro();
+        let alerta = self.atencion.en_alerta();
+        let vision = self.vision * if alerta { ATENTO } else { 1.0 };
         self.ve = jugador.is_some_and(|j| {
-            separacion(j.sitio, self.cuerpo.sitio) <= self.vision
-                && se_ven(tablero, centro, j.centro)
+            separacion(j.sitio, self.cuerpo.sitio) <= vision && se_ven(tablero, centro, j.centro)
         });
         if self.ve {
             self.visto = jugador.map(|j| j.sitio);
             self.olvido = DUDA;
+            self.peligro = jugador.map(|j| j.centro);
             if !veia {
                 self.espera = self.espera.max(REACCION);
                 self.ruta.clear();
+            }
+        } else if alerta {
+            // No va a buscarlo: se cubre de donde lo vio.
+            if self.visto.take().is_some() {
+                self.ruta.clear();
+                self.recalcular = 0.0;
             }
         } else if self.visto.is_some() {
             // Va adonde lo vio, y si no lo encuentra lo olvida.
@@ -317,6 +373,9 @@ impl Enemigo {
     ) -> Option<[f32; 2]> {
         let sitio = self.cuerpo.sitio;
         self.recalcular -= segundos;
+        if let (false, true, Some(peligro)) = (self.ve, self.atencion.en_alerta(), self.peligro) {
+            return self.cubrirse(tablero, peligro);
+        }
         if let Some((casa, radio)) = self.zona {
             // Vigila su zona. Si ve al jugador se acerca, pero sin salir de ella.
             if let (true, Some(j)) = (self.ve, jugador) {
@@ -363,9 +422,36 @@ impl Enemigo {
         self.siguiente(tablero)
     }
 
+    /// Va a donde no lo vean desde el peligro, y se queda ahí.
+    fn cubrirse(&mut self, tablero: &Tablero, peligro: V3) -> Option<[f32; 2]> {
+        let alto = self.cuerpo.solido.altura();
+        // El cuerpo entero: el centro y los dos lados.
+        let oculto = |[x, z]: [f32; 2], pies: f32| {
+            let (dx, dz) = (x - peligro[0], z - peligro[2]);
+            let lejos = dx.hypot(dz).max(1e-3);
+            [0.0, CUERPO, -CUERPO].into_iter().all(|lado| {
+                let punto = [x - dz / lejos * lado, pies + alto, z + dx / lejos * lado];
+                !se_ven(tablero, peligro, punto)
+            })
+        };
+        let sitio = self.cuerpo.sitio;
+        if oculto(sitio, self.cuerpo.pies) {
+            self.ruta.clear();
+            return None;
+        }
+        if self.ruta.is_empty() && self.recalcular <= 0.0 {
+            self.recalcular = RECALCULAR;
+            let de = [peligro[0], peligro[2]];
+            self.ruta = tablero.refugio(sitio, de, REFUGIO, |p| oculto(p, tablero.tope(p, CUERPO)));
+        }
+        self.siguiente(tablero)
+    }
+
     fn ronda(&self, tablero: &Tablero, azar: &mut Azar) -> Vec<[f32; 2]> {
         let dentro =
             |p: [f32; 2]| (self.zona).is_none_or(|(casa, radio)| separacion(p, casa) <= radio);
+        // Si salió de su zona para cubrirse, tiene que poder volver.
+        let fuera = !dentro(self.cuerpo.sitio);
         // Si no encuentra adónde ir, lo intenta otra vez al rato: buscar camino es lento.
         for _ in 0..INTENTOS {
             let destino = match self.zona {
@@ -373,7 +459,7 @@ impl Enemigo {
                 None => [tablero.columnas, tablero.filas].map(|total| azar.parte() * total as f32),
             };
             if dentro(destino) && tablero.cabe_en(destino) {
-                let ruta = tablero.camino(self.cuerpo.sitio, destino, dentro);
+                let ruta = tablero.camino(self.cuerpo.sitio, destino, |p| fuera || dentro(p));
                 if !ruta.is_empty() {
                     return ruta;
                 }

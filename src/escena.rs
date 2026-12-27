@@ -524,6 +524,7 @@ fn color_senal(senal: Senal) -> V3 {
         Senal::Descubre => [1.0; 3],
         Senal::Ataca => [1.0, 0.13, 0.10],
         Senal::Busca => [0.16, 0.52, 1.0],
+        Senal::Alerta => [1.0, 0.78, 0.05],
     }
 }
 

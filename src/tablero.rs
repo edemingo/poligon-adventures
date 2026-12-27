@@ -478,6 +478,76 @@ impl Tablero {
         Vec::new()
     }
 
+    /// El camino de un enemigo al sitio más cercano que lo oculte de un peligro, sin acercarse
+    /// mucho a él si puede evitarlo. Si no hay ninguno, al más alejado del peligro.
+    pub fn refugio(
+        &self,
+        desde: [f32; 2],
+        peligro: [f32; 2],
+        alcance: f32,
+        oculto: impl Fn([f32; 2]) -> bool,
+    ) -> Vec<[f32; 2]> {
+        let Some(desde) = self.cuadro_cerca(desde) else {
+            return Vec::new();
+        };
+        let (ancho, largo) = (self.ancho(), self.largo());
+        let indice = |(x, z): (usize, usize)| z * ancho + x;
+        let lejos = |(x, z): (usize, usize)| {
+            let [a, b] = self.centro_de(x, z);
+            (a - peligro[0]).hypot(b - peligro[1])
+        };
+        let alcance = (alcance * self.divisiones as f32) as usize;
+        let prudente = lejos(desde) * 0.6;
+        let mut anterior = vec![usize::MAX; ancho * largo];
+        anterior[indice(desde)] = indice(desde);
+        let mut pendientes = std::collections::VecDeque::from([(desde, 0)]);
+        let (mut elegido, mut expuesto, mut ultimo) = (None, None, desde);
+        while let Some(((x, z), pasos)) = pendientes.pop_front() {
+            // Mirar si se ve es lento: basta con uno de cada cuatro cuadros.
+            if x % 2 == 0 && z % 2 == 0 {
+                let cerca = lejos((x, z)) < prudente;
+                if !(cerca && expuesto.is_some()) && oculto(self.centro_de(x, z)) {
+                    if !cerca {
+                        elegido = Some((x, z));
+                        break;
+                    }
+                    expuesto = Some((x, z));
+                }
+            }
+            if lejos((x, z)) > lejos(ultimo) {
+                ultimo = (x, z);
+            }
+            if pasos == alcance {
+                continue;
+            }
+            for vecino in [
+                (x.wrapping_sub(1), z),
+                (x + 1, z),
+                (x, z.wrapping_sub(1)),
+                (x, z + 1),
+            ] {
+                let (c, f) = vecino;
+                if c < ancho
+                    && f < largo
+                    && anterior[indice(vecino)] == usize::MAX
+                    && self.cabe_enemigo(c, f)
+                    && self.sube((x, z), vecino)
+                {
+                    anterior[indice(vecino)] = indice((x, z));
+                    pendientes.push_back((vecino, pasos + 1));
+                }
+            }
+        }
+        let mut i = indice(elegido.or(expuesto).unwrap_or(ultimo));
+        let mut camino = Vec::new();
+        while i != indice(desde) {
+            camino.push(self.centro_de(i % ancho, i / ancho));
+            i = anterior[i];
+        }
+        camino.reverse();
+        camino
+    }
+
     /// Si hay sitios donde cabría el icosaedro pero a los que no puede llegar.
     pub fn aislados(&self) -> bool {
         let vistos = self.alcanzables();
