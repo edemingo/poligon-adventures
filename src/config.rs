@@ -114,7 +114,7 @@ impl Default for Config {
             altura_obstaculos: 0.25,
             dianas: 0,
             velocidad: 4.0,
-            disparos: 3,
+            disparos: 5,
             dano: 2,
             cadencia: 3.0,
             recarga_lenta: 20.0,

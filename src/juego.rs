@@ -164,6 +164,9 @@ impl Juego {
         } else {
             let ordenes = self.ordenes(ui);
             self.mundo.avanzar(segundos, &ordenes);
+            // Apretado dispara sin parar hasta quedarse sin energía. Para seguir hay que volver a
+            // apretar.
+            self.gatillo &= !self.mundo.agotado();
         }
         self.camara
             .seguir(self.mundo.centro(), &self.mundo.tablero, segundos);
@@ -605,6 +608,37 @@ mod tests {
         assert_eq!(j.mundo.disparos.len(), 1);
         pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
         assert!(!j.jugando);
+    }
+
+    #[test]
+    fn apretado_dispara_hasta_soltar_o_quedarse_sin_energia() {
+        let (ctx, mut j) = (egui::Context::default(), juego());
+        pulsar(&ctx, &mut j, &PORTADA, 0);
+        pasar(&ctx, &mut j, 5, vec![]);
+        // Cuenta los disparos que salen en unos fotogramas: cada uno gasta una parte de la barra.
+        let salen = |j: &mut Juego, veces: usize| {
+            let mut cuantos = 0;
+            for _ in 0..veces {
+                let antes = j.mundo.brillo();
+                pasar(&ctx, j, 1, vec![]);
+                cuantos += (j.mundo.brillo() < antes - 0.1) as usize;
+            }
+            cuantos
+        };
+        // Al soltar, para: en medio segundo le da tiempo a dos.
+        pasar(&ctx, &mut j, 1, vec![boton(true)]);
+        assert_eq!(salen(&mut j, 30), 1);
+        pasar(&ctx, &mut j, 1, vec![boton(false)]);
+        assert_eq!(salen(&mut j, 180), 0);
+        assert_eq!(j.mundo.brillo(), 1.0);
+        // Sin soltar, los cinco de la barra y ninguno más, aunque se recargue entera.
+        pasar(&ctx, &mut j, 1, vec![boton(true)]);
+        assert_eq!(salen(&mut j, 300), 4);
+        assert_eq!(j.mundo.brillo(), 1.0);
+        // Al volver a apretar, sigue.
+        pasar(&ctx, &mut j, 1, vec![boton(false)]);
+        pasar(&ctx, &mut j, 1, vec![boton(true)]);
+        assert_eq!(salen(&mut j, 90), 4);
     }
 
     #[test]

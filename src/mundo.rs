@@ -289,10 +289,15 @@ impl Mundo {
         self.energia / self.capacidad
     }
 
+    /// Si no le queda energía para un disparo.
+    pub fn agotado(&self) -> bool {
+        // El margen perdona los errores de redondeo de la recarga.
+        self.energia <= 0.999
+    }
+
     /// Con energía para un disparo, y fuera de la zona segura: desde ella no se dispara.
     pub fn puede_disparar(&self) -> bool {
-        // El margen perdona los errores de redondeo de la recarga.
-        self.energia > 0.999 && !self.a_salvo()
+        !self.agotado() && !self.a_salvo()
     }
 
     /// Cómo ha acabado la partida, si ha acabado y ya se ha visto la última explosión. Se gana
@@ -947,7 +952,7 @@ mod tests {
     }
 
     #[test]
-    fn la_barra_da_para_tres_disparos_y_se_recarga_un_20_por_ciento_mas_despacio() {
+    fn la_barra_da_para_cinco_disparos_y_se_recarga_un_20_por_ciento_mas_despacio() {
         let mut m = mundo("");
         let dispara = Ordenes {
             disparar: true,
@@ -962,18 +967,18 @@ mod tests {
                 veces.push((i as f32 * DT, m.brillo()));
             }
         }
-        // Tres seguidos, uno cada tercio de segundo, y el brillo baja en proporción.
-        for (n, (cuando, brillo)) in veces[..3].iter().enumerate() {
+        // Cinco seguidos, uno cada tercio de segundo, y el brillo baja en proporción.
+        for (n, (cuando, brillo)) in veces[..5].iter().enumerate() {
             assert!((cuando - n as f32 / 3.0).abs() < 0.04, "{veces:?}");
-            assert!((brillo - (2.0 - n as f32) / 3.0).abs() < 0.01, "{veces:?}");
+            assert!((brillo - (4.0 - n as f32) / 5.0).abs() < 0.01, "{veces:?}");
         }
-        // El cuarto espera a que se recargue uno entero: 1/3 y luego 1/(3 * 0.8) segundos.
-        assert!((veces[3].0 - veces[2].0 - 0.75).abs() < 0.05, "{veces:?}");
+        // El sexto espera a que se recargue uno entero: 1/3 y luego 1/(3 * 0.8) segundos.
+        assert!((veces[5].0 - veces[4].0 - 0.75).abs() < 0.05, "{veces:?}");
 
-        // Sin disparar, se llena en 3 / (3 * 0.8) segundos.
+        // Sin disparar, se llena en 5 / (3 * 0.8) segundos.
         let mut m = mundo("");
         m.energia = 0.0;
-        pasar(&mut m, 1.2, Ordenes::default());
+        pasar(&mut m, 2.0, Ordenes::default());
         assert!(m.brillo() < 0.98);
         pasar(&mut m, 0.1, Ordenes::default());
         assert_eq!(m.brillo(), 1.0);

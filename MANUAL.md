@@ -10,7 +10,7 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 | Control | Qué hace |
 |---|---|
 | Ratón | Mueve la mira, que marca el frente; arriba y abajo llega casi a la vertical |
-| Botón izquierdo | Dispara; apretado, sigue disparando |
+| Botón izquierdo | Dispara; apretado, dispara sin parar hasta soltarlo o quedarse sin energía |
 | Rueda del ratón | Hacia abajo abre la cámara y se ve más; hacia arriba la cierra |
 | ↑ o W | Rueda hacia la mira |
 | ↓ o S | Rueda hacia atrás |
@@ -21,10 +21,11 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 
 ## Energía y brillo
 
-- La barra da para tres disparos seguidos. La mira se pone roja si no queda para uno entero.
+- La barra da para cinco disparos seguidos. La mira se pone roja si no queda para uno entero.
+  Si se vacía con el botón apretado, hay que soltarlo y volver a apretar.
 - La recarga es automática y un 20 % más lenta que los disparos: se dispara a 3 por segundo
   y se recuperan 2,4 por segundo. Empieza en cuanto pasa el tiempo entre disparos.
-- El icosaedro brilla en proporción a la barra: con dos tercios de energía, dos tercios de
+- El icosaedro brilla en proporción a la barra: con la mitad de energía, la mitad de
   luz. Vacío, no ilumina nada.
 
 ## Caras y vidas
