@@ -28,6 +28,8 @@ struct Juego {
 const NOMBRE: &str = "ICO Adventures";
 const LOGO: &[u8] = include_bytes!("../logo.png");
 
+const OBJETIVO: &str = "Objetivo: eliminar a todos los enemigos del laberinto";
+
 const AYUDA: &str = "\
 Ratón: mover la mira      Botón izquierdo: disparar
 Flechas o W A S D: rodar hacia la mira, a los lados o atrás
@@ -223,7 +225,11 @@ impl Juego {
             format!("Caras: {} de {}", s.quedan(), s.total())
         }];
         if mundo.total_enemigos > 0 {
-            lineas.push(format!("Enemigos: {}", mundo.enemigos.len()));
+            lineas.push(format!(
+                "Enemigos: {} de {}",
+                mundo.enemigos.len(),
+                mundo.total_enemigos
+            ));
         }
         if mundo.total_dianas > 0 {
             lineas.push(format!("Dianas: {}", mundo.dianas.len()));
@@ -252,6 +258,10 @@ impl Juego {
             pintor.image(logo.id(), sitio, entero, Color32::WHITE);
         }
         let abajo = zona.center_bottom();
+        if self.mundo.total_enemigos > 0 {
+            let sitio = abajo - vec2(0.0, 180.0);
+            texto(&pintor, sitio, Align2::CENTER_CENTER, 18.0, OBJETIVO);
+        }
         let pie = "Clic - Empezar      2 - Cerrar programa";
         texto(
             &pintor,
@@ -282,6 +292,17 @@ impl Juego {
             ),
         };
         let centro = zona.center();
+        if self.mundo.total_enemigos > 0 {
+            let linea = match self.mundo.fin() {
+                Some(Final::Victoria) => "Has eliminado a todos los enemigos del laberinto".into(),
+                Some(Final::Derrota) => {
+                    format!("Enemigos sin eliminar: {}", self.mundo.enemigos.len())
+                }
+                None => OBJETIVO.to_owned(),
+            };
+            let sitio = centro - vec2(0.0, 20.0);
+            texto(pintor, sitio, Align2::CENTER_CENTER, 18.0, &linea);
+        }
         texto(
             pintor,
             centro - vec2(0.0, 120.0),

@@ -295,15 +295,19 @@ impl Mundo {
         self.energia > 0.999 && !self.a_salvo()
     }
 
-    /// Cómo ha acabado la partida, si ha acabado y ya se ha visto la última explosión.
+    /// Cómo ha acabado la partida, si ha acabado y ya se ha visto la última explosión. Se gana
+    /// al eliminar a todos los enemigos; las dianas solo cuentan si no había ninguno.
     pub fn fin(&self) -> Option<Final> {
         if self.vidas == 0 {
             return (self.eliminado == Some(0.0)).then_some(Final::Derrota);
         }
-        let habia = self.total_enemigos + self.total_dianas > 0;
-        let quedan = !self.enemigos.is_empty() || !self.dianas.is_empty();
+        let ganada = if self.total_enemigos > 0 {
+            self.enemigos.is_empty()
+        } else {
+            self.total_dianas > 0 && self.dianas.is_empty()
+        };
         let quieto = self.destellos.is_empty() && self.particulas.is_empty();
-        (habia && !quedan && quieto && self.vivo()).then_some(Final::Victoria)
+        (ganada && quieto && self.vivo()).then_some(Final::Victoria)
     }
 
     /// Si está en el tablero, y no esperando a volver.
@@ -1044,6 +1048,24 @@ mod tests {
             pasar(&mut m, 1.0, Ordenes::default());
             assert_eq!(m.fin(), Some(Final::Victoria));
         }
+    }
+
+    #[test]
+    fn se_gana_al_eliminar_al_ultimo_enemigo_aunque_queden_dianas() {
+        let config = Config {
+            dianas: 5,
+            ..Config::default()
+        };
+        let tablero = Tablero::new(&config, Some("")).unwrap();
+        let mut m = Mundo::new(&config, tablero);
+        assert_eq!((m.enemigos.len(), m.dianas.len()), (9, 5));
+        while !m.enemigos.is_empty() {
+            pasar(&mut m, 1.0, Ordenes::default());
+            assert!(m.fin().is_none());
+            m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+        }
+        pasar(&mut m, 2.0, Ordenes::default());
+        assert_eq!((m.fin(), m.dianas.len()), (Some(Final::Victoria), 5));
     }
 
     #[test]

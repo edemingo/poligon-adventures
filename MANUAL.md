@@ -1,7 +1,7 @@
 # ICO Adventures
 
 Diriges un icosaedro de cristal verde que rueda sobre sus caras y dispara hacia el punto de
-mira. Se gana eliminando a todos los enemigos y se pierde al quedarse sin vidas.
+mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al quedarse sin vidas.
 
     cargo run
 
@@ -102,6 +102,7 @@ sirven si solo llevan coordenadas: hay que quitarles los parámetros que este ju
 ## Configuración
 
 Hay unas dianas de práctica, desactivadas: con `dianas = 8` aparecen ocho.
+No hay que romperlas para ganar, salvo que se juegue sin enemigos.
 
 Todos los parámetros están explicados en `icosaedro.conf`, y valen también dentro de un
 mapa, salvo `plantilla`, `bloqueados` y `obstaculos`, y en la línea de comandos:
