@@ -23,8 +23,9 @@ class Mapa:
         for k,a,b,c,d in ps:
             if k=='#': s.muro|={(x+i,y+j) for i in range(a,b+1) for j in range(c,d+1)}
             else: s.piezas.append((k,x+a,x+b,y+c,y+d))
-    def texto(s,titulo,enem):
-        n=s.n; t=f"# {titulo}\nhorizontales = {n}\nverticales = {n}\n\n# Enemigos de este nivel\n"
+    def texto(s,titulo,enem,jefe=False):
+        n=s.n; t=f"# {titulo}\nhorizontales = {n}\nverticales = {n}\n\n"
+        t+="# En este nivel solo está el gran icosaedro estrellado\njefe = 1\n" if jefe else "# Enemigos de este nivel\n"
         for q,v in zip(("tetraedros","hexaedros","octaedros","dodecaedros"),enem): t+=f"{q} = {v}\n"
         t+=f"\n# El icosaedro empieza en {n//2+1},{n//2+1}, que tiene que quedar libre.\n\n# Bloques, cada uno con sus dos rampas\n"
         r=lambda a,b: str(a) if a==b else f"{a}-{b}"
@@ -128,10 +129,10 @@ N=[
  (8,"Laberinto profundo",laberinto(17,4,[(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.06,8),(8,9,8,4)),
  (9,"Metrópolis",ciudad(7,9,26),(9,9,8,5)),
  (10,"Fortalezas",laberinto(13,6,[(3,centro),(3,centro),(3,centro),(3,centro),(2,esquina),(2,esquina)],.12,10),(9,10,9,6)),
- (11,"El gran laberinto",laberinto(21,4,[(5,centro),(5,centro),(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.08,11),(10,10,10,8)),
+ (11,"El gran laberinto, con el jefe final",laberinto(21,4,[(5,centro),(5,centro),(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.08,11),(0,0,0,0)),
 ]
 for k,t,m,e in N:
-    open(f"mapa{k}.txt","w").write(m.texto(f"Nivel {k}: {t}. Se lee como mapa1.txt.",e))
+    open(f"mapa{k}.txt","w").write(m.texto(f"Nivel {k}: {t}. Se lee como mapa1.txt.",e,k==11))
     print(k,t,m.n,sum(e),sum(p[0]=='b' for p in m.piezas))
     if '-v' in sys.argv:
         g=[['.']*(m.n+1) for _ in range(m.n+1)]

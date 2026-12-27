@@ -5,13 +5,13 @@ metadata:
   type: project
 ---
 
-A 2026-12-27 todo lo pedido está hecho y subido (`9625a6e`, rama `main`, poligon-adventures); 57 pruebas pasan. No hay tareas a medias.
+A 2026-12-27 todo lo pedido está hecho y subido (rama `main`, poligon-adventures); 71 pruebas pasan. No hay tareas a medias.
 
-Hecho: seis tipos de enemigo (estrellados y dianas desactivados), caras como vida, 3 vidas, zona segura, curación, bloques con rampas, muros altos rosados, radar, rueda para abrir la cámara, 5 disparos y automático hasta vaciar la barra, botones y textos en inglés, once niveles con cuenta atrás. Obstáculos bajos desactivados con `con-obstaculos = 0`.
+Hecho: seis tipos de enemigo (estrellados y dianas desactivados), caras como vida, 3 vidas, zona segura, curación, bloques con rampas, muros altos rosados, radar, rueda para abrir la cámara, 5 disparos y automático hasta vaciar la barra, botones y textos en inglés, once niveles con cuenta atrás, ayudas en dianas (salud y armas 2 a 4, `src/armas.rs`) con cuatro huecos abajo, nivel 11 con jefe final volador que ve por un foco (`src/jefe.rs`), trucos `godMode`, `AllWeapons` y `noReload` en el `.conf`. Obstáculos bajos desactivados con `con-obstaculos = 0`.
 
-**Sin probar por mí:** ningún nivel jugado entero (dificultad de los niveles 2 a 11), ni ratón y rueda reales; solo entrada simulada y capturas.
+**Sin probar por mí:** ningún nivel jugado entero (dificultad de los niveles 2 a 11, y si las armas lo hacen demasiado fácil), ni ratón y rueda reales; solo entrada simulada y capturas.
 
-**Ofrecido y sin respuesta:** poner en inglés manual, parámetros y avisos de terminal; añadir a `claude-notes/` la frase omitida sobre licencias de texturas; confirmar que las vidas se reponen en cada nivel y que al perder se repite el nivel.
+**Ofrecido y sin respuesta:** poner en inglés manual, parámetros y avisos de terminal; añadir a `claude-notes/` la frase omitida sobre licencias de texturas; confirmar que las vidas se reponen en cada nivel y que al perder se repite el nivel; y de las armas: se conservan entre niveles, recogerlas no cambia a ellas, sale una de cada por nivel; y del jefe: aguanta 100 impactos, vuela a 2,8, tarda 0,9 s en disparar al verte, se vuelve al recibir un disparo.
 
 **Why:** la conversación es muy larga; esto permite seguir sin ella.
 **How to apply:** leer también [[icosaedro]] y `icosaedro/MANUAL.md`. En cada cambio: parámetro en `icosaedro.conf` con el mismo valor que en `config.rs` (hay una prueba que lo exige), manual al día, `cargo test --lib`, `cargo clippy --all-targets`, `cargo fmt --check`, ver capturas, informar y preguntar por el commit ([[juego-forma-de-trabajo]]). Para capturar una situación concreta (colocar al jugador, forzar victoria o derrota), hacerlo en una copia temporal del proyecto, no en el código. `FOTOS=n` en el ejemplo `captura` se queda quieto y hace n fotos, una cada medio segundo.
