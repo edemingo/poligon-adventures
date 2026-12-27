@@ -1,6 +1,7 @@
 //! Cámara y dibujo en 3D con OpenGL.
 
 use crate::armas::{Arma, Premio};
+use crate::atencion::{Atencion, Senal};
 use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
@@ -500,21 +501,127 @@ fn poner_premio(malla: &mut Malla, premio: Premio, color: V3, centro: V3, giro: 
         let color = if *vivo { color } else { [0.42, 0.45, 0.52] };
         let sitio = suma(centro, giro.girar(*sitio));
         let lados = [0, 1, 2].map(|i| por(giro.girar(ESQUINAS[i]), medios[i]));
-        for i in 0..3 {
-            for signo in [1.0, -1.0] {
-                let (u, v) = (por(lados[(i + 1) % 3], signo), lados[(i + 2) % 3]);
-                let fuera = suma(sitio, por(lados[i], signo));
-                let esquina = resta(resta(fuera, u), v);
-                // Un tono por cara: con luz propia, si no, no se distinguirían.
-                let tono = [0.72, 1.0, 0.86][i];
-                malla.cara(esquina, por(u, 2.0), por(v, 2.0), por(color, tono), PROPIA);
+        poner_caja(malla, sitio, lados, color);
+    }
+}
+
+/// Una caja dada por su centro y sus medios lados, con un tono en cada par de caras: con luz
+/// propia, si no, no se distinguirían.
+fn poner_caja(malla: &mut Malla, centro: V3, lados: [V3; 3], color: V3) {
+    for i in 0..3 {
+        for signo in [1.0, -1.0] {
+            let (u, v) = (por(lados[(i + 1) % 3], signo), lados[(i + 2) % 3]);
+            let fuera = suma(centro, por(lados[i], signo));
+            let esquina = resta(resta(fuera, u), v);
+            let tono = [0.72, 1.0, 0.86][i];
+            malla.cara(esquina, por(u, 2.0), por(v, 2.0), por(color, tono), PROPIA);
+        }
+    }
+}
+
+fn color_senal(senal: Senal) -> V3 {
+    match senal {
+        Senal::Descubre => [1.0; 3],
+        Senal::Ataca => [1.0, 0.13, 0.10],
+        Senal::Busca => [0.16, 0.52, 1.0],
+    }
+}
+
+/// La señal de un enemigo, de pie en un sitio. Aparece de golpe, crece un poco de más y vuelve
+/// a su tamaño, y se encoge al irse.
+fn poner_senal(malla: &mut Malla, atencion: &Atencion, base: V3, ojo: V3, tamano: f32) {
+    let Some((senal, hace, queda)) = atencion.senal() else {
+        return;
+    };
+    let entra = (hace / 0.12).min(1.0);
+    let rebote = 0.35 * (1.0 - ((hace - 0.12) / 0.15).clamp(0.0, 1.0));
+    let escala = tamano * entra * (1.0 + rebote * entra) * (queda / 0.15).min(1.0);
+    if escala <= 0.0 {
+        return;
+    }
+    let base = suma(base, [0.0, 0.05 * tamano * (hace * 3.0).sin(), 0.0]);
+    let color = color_senal(senal);
+    if senal == Senal::Busca {
+        // De cara a la cámara: girando no se leerían.
+        let [x, _, z] = resta(ojo, base);
+        let lejos = x.hypot(z).max(1e-3);
+        let frente = [x / lejos, 0.0, z / lejos];
+        let derecha = vectorial([0.0, 1.0, 0.0], frente);
+        let (cerca, medio) = (por(derecha, 0.19 * escala), [0.0, 0.31 * escala, 0.0]);
+        let ejes = [derecha, [0.0, 1.0, 0.0], frente].map(|e| por(e, escala));
+        // La de abrir es la misma, cabeza abajo.
+        let vuelta = [por(ejes[0], -1.0), por(ejes[1], -1.0), ejes[2]];
+        poner_interrogacion(malla, suma(resta(base, cerca), medio), vuelta, color);
+        poner_interrogacion(malla, suma(suma(base, cerca), medio), ejes, color);
+    } else {
+        poner_exclamacion(malla, base, hace * 3.0, escala, color);
+    }
+}
+
+/// Una cuña de seis lados y su punto.
+fn poner_exclamacion(malla: &mut Malla, base: V3, giro: f32, escala: f32, color: V3) {
+    const LADOS: usize = 6;
+    let punto = |alto: f32, radio: f32, i: usize| {
+        let angulo = i as f32 * std::f32::consts::TAU / LADOS as f32 + giro;
+        let (s, c) = angulo.sin_cos();
+        suma(base, por([c * radio, alto, s * radio], escala))
+    };
+    // De abajo arriba: altura y radio de cada anillo, del punto y de la cuña.
+    for anillos in [
+        [(0.0, 0.0), (0.075, 0.085), (0.15, 0.0)],
+        [(0.21, 0.045), (0.56, 0.11), (0.63, 0.0)],
+    ] {
+        for (n, par) in anillos.windows(2).enumerate() {
+            let [(y0, r0), (y1, r1)] = [par[0], par[1]];
+            for i in 0..LADOS {
+                let tono = por(color, [0.78, 0.92][(i + n) % 2]);
+                let [a, b] = [punto(y0, r0, i), punto(y0, r0, i + 1)];
+                let [c, d] = [punto(y1, r1, i), punto(y1, r1, i + 1)];
+                for (cara, vale) in [([a, c, b], r0 > 0.0), ([b, c, d], r1 > 0.0)] {
+                    if vale {
+                        malla.triangulo(cara, tono, 1.0, [PROPIA; 3]);
+                    }
+                }
             }
         }
     }
 }
 
+/// Un gancho hecho de barras y su punto, alrededor de un centro. Los ejes son su derecha, su
+/// arriba y hacia dónde mira.
+fn poner_interrogacion(malla: &mut Malla, centro: V3, ejes: [V3; 3], color: V3) {
+    const GRUESO: f32 = 0.038;
+    const TRAZO: [[f32; 2]; 7] = [
+        [-0.13, 0.13],
+        [-0.09, 0.24],
+        [0.02, 0.28],
+        [0.12, 0.21],
+        [0.12, 0.10],
+        [0.0, 0.0],
+        [0.0, -0.12],
+    ];
+    let en = |[x, y]: [f32; 2]| suma(centro, suma(por(ejes[0], x), por(ejes[1], y)));
+    for par in TRAZO.windows(2) {
+        let [[x0, y0], [x1, y1]] = [par[0], par[1]];
+        let largo = (x1 - x0).hypot(y1 - y0);
+        let (dx, dy) = ((x1 - x0) / largo, (y1 - y0) / largo);
+        let a_lo_largo = suma(por(ejes[0], dx), por(ejes[1], dy));
+        let a_lo_ancho = suma(por(ejes[0], -dy), por(ejes[1], dx));
+        // Un poco más larga, para tapar las esquinas.
+        let lados = [
+            por(a_lo_largo, largo / 2.0 + GRUESO * 0.6),
+            por(a_lo_ancho, GRUESO),
+            por(ejes[2], GRUESO),
+        ];
+        let medio = en([(x0 + x1) / 2.0, (y0 + y1) / 2.0]);
+        poner_caja(malla, medio, lados, color);
+    }
+    let lados = ejes.map(|e| por(e, GRUESO * 1.25));
+    poner_caja(malla, en([0.0, -0.25]), lados, color);
+}
+
 /// Las dianas de práctica y las ayudas, cerradas o abiertas.
-fn malla_dianas(mundo: &Mundo, color: V3) -> Malla {
+fn malla_dianas(mundo: &Mundo, ojo: V3, color: V3) -> Malla {
     let mut malla = Malla::default();
     for ayuda in mundo.ayudas.iter().filter(|a| a.abierta) {
         let [x, z] = ayuda.sitio;
@@ -527,6 +634,15 @@ fn malla_dianas(mundo: &Mundo, color: V3) -> Malla {
             [x, alto, z],
             giro,
         );
+    }
+    for e in &mundo.enemigos {
+        let [x, y, z] = e.cuerpo.centro();
+        poner_senal(&mut malla, &e.atencion, [x, y + 0.55, z], ojo, 1.0);
+    }
+    if let Some(jefe) = &mundo.jefe {
+        let [x, y, z] = jefe.centro;
+        // Vuela tan alto que encima se saldría de la pantalla: va por debajo de las puntas.
+        poner_senal(&mut malla, &jefe.atencion, [x, y - 3.3, z], ojo, 2.4);
     }
     let cerradas = mundo.ayudas.iter().filter(|a| !a.abierta);
     let practica = mundo.dianas.iter().map(|sitio| (sitio, color));
@@ -680,11 +796,25 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
     if mundo.vivo() {
         cuerpo(mundo.centro(), color, mundo.brillo(), 3.2);
     }
+    let mut senales = Vec::new();
     for e in &mundo.enemigos {
         // El resplandor se vería a través de los muros, y los delataría.
         if se_ven(&mundo.tablero, camara.ojo, e.cuerpo.centro()) {
             cuerpo(e.cuerpo.centro(), rgb(e.color), 0.7 * e.brillo(), 2.6);
+            senales.extend(e.atencion.senal().map(|s| (e.cuerpo.centro(), s)));
         }
+    }
+    for ([x, y, z], (senal, hace, queda)) in senales {
+        // Un fogonazo al salir, y después un resplandor.
+        let fuerza = 0.18 + 0.35 * (1.0 - hace).max(0.0);
+        let sitio = [x, y + 0.87, z];
+        malla.halo(
+            camara,
+            sitio,
+            0.55,
+            color_senal(senal),
+            fuerza * queda.min(1.0),
+        );
     }
     if let Some(jefe) = &mundo.jefe {
         let color = rgb(jefe.color);
@@ -1212,7 +1342,7 @@ impl Escena {
             foco_color,
             matriz: camara.matriz(zona.aspect_ratio()),
             ojo: camara.ojo,
-            dianas: malla_dianas(mundo, self.color_dianas),
+            dianas: malla_dianas(mundo, camara.ojo, self.color_dianas),
             cristal: malla_cristal(mundo, camara, self.color),
             luz: malla_luz(mundo, camara, self.color),
             luces,
@@ -1242,6 +1372,41 @@ mod tests {
         min: Pos2::ZERO,
         max: pos2(1280.0, 720.0),
     };
+
+    #[test]
+    fn las_senales_miran_hacia_fuera_y_se_van() {
+        // El volumen que encierra una malla: solo es positivo si sus caras miran hacia fuera.
+        let volumen = |malla: &Malla| {
+            let caras = malla.0.chunks_exact(POR_VERTICE * 3);
+            let trozo = |c: &[f32]| {
+                let [a, b, d] = [0, 1, 2].map(|i| {
+                    let v = &c[i * POR_VERTICE..];
+                    [v[0], v[1], v[2]]
+                });
+                escalar(a, vectorial(b, d)) / 6.0
+            };
+            caras.map(trozo).sum::<f32>()
+        };
+        let mut atencion = Atencion::NINGUNA;
+        for (segundos, ve, se_ve) in [
+            (0.5, true, true),
+            (2.0, true, true),
+            (1.0, false, true),
+            (3.0, false, true),
+            (1.1, false, false),
+        ] {
+            for _ in 0..(segundos * 60.0) as usize {
+                atencion.avanzar(1.0 / 60.0, ve);
+            }
+            for ojo in [[5.0, 2.0, 0.0], [-3.0, 1.0, 4.0]] {
+                let mut malla = Malla::default();
+                poner_senal(&mut malla, &atencion, [0.0; 3], ojo, 1.0);
+                assert_eq!(!malla.0.is_empty(), se_ve, "{segundos} {ve}");
+                assert!(!se_ve || volumen(&malla) > 1e-3, "{segundos} {ve}");
+                assert!(malla.0.iter().all(|n| n.is_finite()));
+            }
+        }
+    }
 
     fn mundo(mapa: &str) -> Mundo {
         let config = Config {
@@ -1406,7 +1571,10 @@ mod tests {
         }
         let mut m = mundo("");
         m.dianas = vec![[3.5, 3.5]];
-        for v in malla_dianas(&m, [1.0; 3]).0.chunks_exact(POR_VERTICE) {
+        for v in malla_dianas(&m, [0.0; 3], [1.0; 3])
+            .0
+            .chunks_exact(POR_VERTICE)
+        {
             let fuera = resta([v[0], v[1], v[2]], [3.5, ALTURA_DIANA, 3.5]);
             assert!(escalar(fuera, [v[3], v[4], v[5]]) > 0.1);
         }

@@ -1,5 +1,6 @@
 //! Los enemigos: qué tipos hay, qué ven y qué deciden hacer.
 
+use crate::atencion::{Atencion, DUDA};
 use crate::config::Config;
 use crate::cuerpo::{Cuerpo, ESCALON, Obstaculos};
 use crate::mates::*;
@@ -82,8 +83,8 @@ impl Tipo {
 
 /// Segundos que tarda en reaccionar al ver al jugador.
 const REACCION: f32 = 0.6;
-/// Segundos que sigue buscando donde lo vio por última vez.
-const OLVIDO: f32 = 2.0;
+/// Altura del saltito que da al descubrir al jugador.
+const BRINCO: f32 = 0.3;
 /// Sitios que prueba de una vez al elegir adónde va en su ronda.
 const INTENTOS: usize = 2;
 /// Segundos entre dos cálculos del camino en una persecución.
@@ -122,6 +123,9 @@ pub struct Enemigo {
     zona: Option<([f32; 2], f32)>,
     ruta: Vec<[f32; 2]>,
     pub ve: bool,
+    pub atencion: Atencion,
+    /// Si lo ha descubierto en este instante.
+    pub sorprendido: bool,
     /// Si es de los que pueden disparar ahora.
     turno: bool,
     /// Dónde vio al jugador por última vez, y segundos que lo seguirá buscando.
@@ -183,6 +187,8 @@ impl Enemigo {
             zona: (tipo == Tipo::Hexaedro).then_some((sitio, config.zona_hexaedros)),
             ruta: Vec::new(),
             ve: false,
+            atencion: Atencion::NINGUNA,
+            sorprendido: false,
             turno: false,
             visto: None,
             olvido: 0.0,
@@ -215,18 +221,23 @@ impl Enemigo {
 
     #[cfg(test)]
     pub fn ha_visto(&mut self, sitio: [f32; 2]) {
-        (self.visto, self.olvido) = (Some(sitio), OLVIDO);
+        (self.visto, self.olvido) = (Some(sitio), DUDA);
     }
 
-    /// Deja de buscar al jugador si lo estaba haciendo.
+    /// Deja de buscar al jugador si lo estaba haciendo, aunque se queda con la duda.
     pub fn perder_de_vista(&mut self) {
         if self.ve || self.visto.is_some() || self.aviso.is_some() {
-            self.olvidar();
+            self.soltar();
         }
     }
 
-    /// Deja de buscar al jugador.
+    /// Olvida al jugador del todo.
     pub fn olvidar(&mut self) {
+        self.soltar();
+        self.atencion = Atencion::NINGUNA;
+    }
+
+    fn soltar(&mut self) {
         (self.ve, self.visto, self.aviso) = (false, None, None);
         self.ruta.clear();
     }
@@ -241,6 +252,10 @@ impl Enemigo {
     ) -> Option<Acto> {
         self.espera = (self.espera - segundos).max(0.0);
         self.mirar(segundos, tablero, jugador);
+        self.sorprendido = self.atencion.avanzar(segundos, self.ve);
+        if self.sorprendido {
+            self.cuerpo.brincar(BRINCO);
+        }
         self.cuerpo
             .caer(segundos, tablero.tope(self.cuerpo.sitio, CUERPO));
 
@@ -278,20 +293,16 @@ impl Enemigo {
         });
         if self.ve {
             self.visto = jugador.map(|j| j.sitio);
-            self.olvido = OLVIDO;
+            self.olvido = DUDA;
             if !veia {
                 self.espera = self.espera.max(REACCION);
                 self.ruta.clear();
             }
-        } else if let Some(visto) = self.visto {
-            // Primero va adonde lo vio; el tiempo cuenta desde que llega.
-            if separacion(visto, self.cuerpo.sitio) < 0.5 || self.zona.is_some() {
-                self.olvido -= segundos;
-            } else {
-                self.olvido -= segundos * 0.2;
-            }
+        } else if self.visto.is_some() {
+            // Va adonde lo vio, y si no lo encuentra lo olvida.
+            self.olvido -= segundos;
             if self.olvido <= 0.0 {
-                self.olvidar();
+                self.soltar();
             }
         }
     }

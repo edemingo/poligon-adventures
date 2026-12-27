@@ -1,6 +1,7 @@
 //! El jefe final: vuela sobre el laberinto y busca al jugador con la mirada, que alumbra lo
 //! que ve como una linterna.
 
+use crate::atencion::Atencion;
 use crate::config::Config;
 use crate::enemigos::{Jugador, se_ven};
 use crate::mates::*;
@@ -36,6 +37,9 @@ pub struct Jefe {
     pub coseno: f32,
     pub vision: f32,
     pub ve: bool,
+    pub atencion: Atencion,
+    /// Si lo ha descubierto en este instante.
+    pub sorprendido: bool,
     /// Lo que vigila, y los segundos que le quedan.
     alerta: Option<(V3, f32)>,
     /// Impactos que aguanta todavía, y los del principio.
@@ -86,6 +90,8 @@ impl Jefe {
             coseno: (config.foco_jefe.to_radians() / 2.0).cos(),
             vision: config.vision_jefe,
             ve: false,
+            atencion: Atencion::NINGUNA,
+            sorprendido: false,
             alerta: None,
             vida: config.vida_jefe,
             total: config.vida_jefe,
@@ -169,6 +175,7 @@ impl Jefe {
                 self.olvidar();
             }
         }
+        self.sorprendido = self.atencion.avanzar(segundos, self.ve);
         self.volar(segundos, tablero, jugador, azar);
         self.mirar(segundos);
         self.solido.girar([0.3, 1.0, 0.1], 0.5 * segundos);

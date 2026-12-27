@@ -1,6 +1,7 @@
 //! Lo que pasa en la partida: el jugador, los disparos, los impactos y las vidas. Sin gráficos.
 
 use crate::armas::{Arma, Arsenal, Ayuda, PREMIOS, Premio};
+use crate::atencion::Atencion;
 use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
@@ -662,6 +663,9 @@ impl Mundo {
             }
             let e = &mut enemigos[i];
             let acto = e.avanzar(segundos, &self.tablero, jugador, &otros, &mut self.azar);
+            if e.sorprendido {
+                self.suena(Sonido::Alarma, e.cuerpo.centro(), e.tipo.tono());
+            }
             let (Some(acto), Some(jugador)) = (acto, jugador) else {
                 continue;
             };
@@ -721,6 +725,11 @@ impl Mundo {
             jefe.olvidar();
         }
         let dispara = jefe.avanzar(segundos, &self.tablero, jugador, &mut self.azar);
+        if jefe.sorprendido {
+            let sitio = jefe.centro;
+            self.suena(Sonido::Alarma, sitio, 0.5);
+        }
+        let Some(jefe) = &self.jefe else { return };
         if let (true, Some(jugador)) = (dispara, jugador) {
             let centro = jefe.centro;
             let mut disparo = Disparo::enemigo(centro, jugador.centro, jefe.color, jefe.dano);
@@ -937,6 +946,9 @@ impl Mundo {
             self.disparos.clear();
             self.losas.clear();
             self.enemigos.iter_mut().for_each(Enemigo::olvidar);
+            if let Some(jefe) = &mut self.jefe {
+                jefe.atencion = Atencion::NINGUNA;
+            }
             return;
         }
         // Cuanto más daño, más grave.
@@ -1106,6 +1118,7 @@ pub fn despejado(tablero: &Tablero, desde: V3, rumbo: V3, distancia: f32) -> f32
 mod tests {
     use super::*;
     use crate::armas::ARMAS;
+    use crate::atencion::Senal;
     use crate::enemigos::Tipo;
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
@@ -1693,6 +1706,8 @@ mod tests {
     fn al_jefe_se_le_gana_a_disparos_y_los_suyos_quitan_cinco_caras() {
         let mut m = mundo("");
         m.config.jefe = true;
+        // Despacio, para que no esquive ningún disparo por azar.
+        m.config.velocidad_jefe = 0.5;
         let mut jefe = Jefe::new(&m.config, &m.tablero, &mut m.azar);
         (jefe.centro[0], jefe.centro[2]) = (5.5, 1.5);
         jefe.foco = unitario(resta(m.centro(), jefe.centro));
@@ -1780,7 +1795,10 @@ mod tests {
 
     #[test]
     fn suenan_los_disparos_los_impactos_y_las_explosiones() {
-        let oido = |m: &mut Mundo| m.sucesos.drain(..).map(|s| s.sonido).collect::<Vec<_>>();
+        let oido = |m: &mut Mundo| {
+            let sonidos = m.sucesos.drain(..).map(|s| s.sonido);
+            sonidos.filter(|s| *s != Sonido::Alarma).collect::<Vec<_>>()
+        };
         // Cada arma, su disparo; el tridente, uno solo aunque salgan tres.
         for (arma, tiro) in [
             (Arma::Normal, Sonido::TiroNormal),
@@ -1804,6 +1822,7 @@ mod tests {
             m.arsenal.actual = Arma::Normal;
             for _ in 0..30 {
                 m.avanzar(DT, &Ordenes::default());
+                m.sucesos.retain(|s| s.sonido != Sonido::Alarma);
                 if !m.sucesos.is_empty() {
                     break;
                 }
@@ -1837,6 +1856,64 @@ mod tests {
         let mut m = con_enemigo("", Tipo::Hexaedro, [5.5, 2.5]);
         pasar(&mut m, 1.5, Ordenes::default());
         assert_eq!(oido(&mut m), [Sonido::TiroEnemigo, Sonido::HierePropio]);
+    }
+
+    #[test]
+    fn al_descubrir_al_jugador_salta_y_da_la_alarma_una_sola_vez() {
+        let alarmas = |m: &mut Mundo| {
+            let suenan = m.sucesos.drain(..).filter(|s| s.sonido == Sonido::Alarma);
+            suenan.count()
+        };
+        for tipo in TIPOS {
+            let mut m = con_enemigo("", tipo, [5.5, 1.5]);
+            m.config.sin_dano = true;
+            let mut alto = 0f32;
+            for _ in 0..60 {
+                m.avanzar(DT, &Ordenes::default());
+                alto = alto.max(m.enemigos[0].cuerpo.pies);
+            }
+            assert!((0.2..0.35).contains(&alto), "{tipo:?} {alto}");
+            assert_eq!(m.enemigos[0].cuerpo.pies, 0.0);
+            let senal = |m: &Mundo| m.enemigos[0].atencion.senal().map(|s| s.0);
+            assert_eq!(senal(&m), Some(Senal::Descubre));
+            assert_eq!(alarmas(&mut m), 1);
+            // Mientras lo ve, y si lo pierde un instante, no vuelve a hacerlo.
+            pasar(&mut m, 2.0, Ordenes::default());
+            m.enemigos[0].ve = false;
+            pasar(&mut m, 1.0, Ordenes::default());
+            assert_eq!(alarmas(&mut m), 0, "{tipo:?}");
+            assert_eq!(senal(&m), Some(Senal::Ataca));
+            // En la zona segura lo pierde: lo busca cinco segundos.
+            m.tablero.medio_seguro = 1.0;
+            pasar(&mut m, 1.0, Ordenes::default());
+            assert_eq!(senal(&m), Some(Senal::Busca));
+            pasar(&mut m, 3.9, Ordenes::default());
+            assert_eq!(senal(&m), Some(Senal::Busca));
+            pasar(&mut m, 0.3, Ordenes::default());
+            assert_eq!(senal(&m), None);
+            assert_eq!(alarmas(&mut m), 0);
+            m.tablero.medio_seguro = 0.0;
+            m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &m.config)];
+            pasar(&mut m, 0.5, Ordenes::default());
+            assert_eq!(alarmas(&mut m), 1);
+            // Si se olvida de él y lo encuentra otra vez, sí.
+            m.enemigos[0].olvidar();
+            pasar(&mut m, 0.5, Ordenes::default());
+            assert_eq!(alarmas(&mut m), 1, "{tipo:?}");
+        }
+        // Sin verlo, nada.
+        let mut m = con_enemigo("1-11,3", Tipo::Hexaedro, [5.5, 1.5]);
+        pasar(&mut m, 2.0, Ordenes::default());
+        assert!(alarmas(&mut m) == 0 && m.enemigos[0].atencion.senal().is_none());
+        // El jefe también avisa.
+        let mut m = mundo("");
+        m.config.jefe = true;
+        let mut jefe = Jefe::new(&m.config, &m.tablero, &mut m.azar);
+        (jefe.centro[0], jefe.centro[2]) = (5.5, 1.5);
+        jefe.foco = unitario(resta(m.centro(), jefe.centro));
+        m.jefe = Some(jefe);
+        pasar(&mut m, 3.0, Ordenes::default());
+        assert_eq!(alarmas(&mut m), 1);
     }
 
     /// Un bloque a la derecha con una rampa que sube hacia él.

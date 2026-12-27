@@ -103,9 +103,19 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 - Los dos estrellados están desactivados: `estrellados` y `grandes-estrellados` valen 0.
 - Ven a 8 huecos si no hay un muro en medio, y disparan una vez cada 3 segundos. Cuanto más
   brillan, menos les falta para el siguiente disparo.
+- Llevan encima una señal que dice lo que saben de ti:
+
+| Señal | Qué significa |
+|---|---|
+| Exclamación blanca | Te acaba de descubrir: da un saltito y suena una alarma corta, más grave cuanto mayor es |
+| Exclamación roja | Te ve y te ataca |
+| Dos interrogaciones azules, ¿? | Te ha perdido de vista. Durante 5 segundos va adonde te vio por última vez |
+| Ninguna | No sabe nada de ti |
+
+- Si te encuentra mientras te busca, vuelve a la roja sin saltar ni dar la alarma.
 - Solo dos pueden dispararte a la vez (`atacantes`). Los demás se acercan, pero esperan su turno
   casi apagados, hasta que uno de los dos cae o te pierde de vista. Los tetraedros no cuentan.
-- Al perderte de vista, van adonde te vieron por última vez y luego vuelven a su ronda.
+- A los 5 segundos de perderte de vista se olvidan de ti y vuelven a su ronda.
 - Las barreras del tetraedro salen delante de donde vas. No se pueden saltar, pero se rompen de
   un disparo y desaparecen solas a los 10 segundos. Solo te paran a ti: los enemigos y sus
   disparos las atraviesan.
@@ -119,9 +129,10 @@ bloques y te busca, dando vueltas cerca de donde estás.
 
 - Solo ve lo que alumbra su luz, a 20 huecos como mucho (`foco-jefe` y `vision-jefe`). Los muros
   hacen sombra: en lo oscuro no te ve, ni aunque pase por encima.
-- Si te alumbra, sale «IT SEES YOU!» y te sigue con la mirada. Dispara a los 0,9 segundos y luego
-  cada 2 (`espera-jefe`), y cada disparo quita 5 caras (`dano-jefe`). Los muros también paran sus
-  disparos.
+- Lleva las mismas señales que los demás, pero por debajo: encima se saldrían de la pantalla.
+- Si te alumbra, suena la alarma, aparece «IT SEES YOU!» y te sigue con la mirada. Dispara a los
+  0,9 segundos y luego cada 2 (`espera-jefe`), y cada disparo quita 5 caras (`dano-jefe`). Los
+  muros también paran sus disparos.
 - Al perderte de vista vigila ese sitio unos 5 segundos. Si le aciertas, se vuelve hacia donde
   estabas al darle: conviene disparar y cambiar de sitio.
 - Aguanta 100 disparos normales (`vida-jefe`), o 10 del cañón. Cada proyectil del tridente cuenta
@@ -186,7 +197,7 @@ sirven si solo llevan coordenadas: hay que quitarles los parámetros que este ju
 
 ## Sonido
 
-Suenan los disparos, los impactos y las explosiones. Cada arma tiene su disparo, de más agudo y
+Suenan los disparos, los impactos, las explosiones y la alarma de los enemigos al descubrirte. Cada arma tiene su disparo, de más agudo y
 corto a más grave y largo: Rapid fire, Blaster, Spread y Cannon. Los de los enemigos son más
 ásperos, y más graves cuanto mayor es el que dispara. Se oye más fuerte lo que está cerca, y por el
 lado por el que está.

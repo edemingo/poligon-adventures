@@ -52,6 +52,13 @@ impl Cuerpo {
         puede
     }
 
+    /// Un saltito de una altura, si está en el suelo.
+    pub fn brincar(&mut self, altura: f32) {
+        if self.saltar() {
+            self.subida = (2.0 * GRAVEDAD * altura).sqrt();
+        }
+    }
+
     /// Sube o cae hasta lo que tenga debajo.
     pub fn caer(&mut self, segundos: f32, suelo: f32) {
         if !self.en_el_aire && suelo < self.pies {
