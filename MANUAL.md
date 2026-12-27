@@ -100,6 +100,24 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
 
+Cuántos hay en cada nivel:
+
+| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Total |
+|---|---|---|---|---|---|
+| 1 | 7 | 7 | 5 | 3 | 22 |
+| 2 | 7 | 7 | 6 | 3 | 23 |
+| 3 | 7 | 8 | 6 | 4 | 25 |
+| 4 | 8 | 8 | 6 | 4 | 26 |
+| 5 | 8 | 9 | 7 | 4 | 28 |
+| 6 | 8 | 7 | 6 | 5 | 26 |
+| 7 | 8 | 6 | 7 | 6 | 27 |
+| 8 | 8 | 6 | 8 | 7 | 29 |
+| 9 | 9 | 5 | 8 | 9 | 31 |
+| 10 | 9 | 5 | 9 | 11 | 34 |
+
+Se cambian en el fichero de cada mapa. Los de `icosaedro.conf` solo valen para los mapas que no
+los digan.
+
 - Los dos estrellados están desactivados: `estrellados` y `grandes-estrellados` valen 0.
 - Ven a 8 huecos si no hay un muro en medio, y disparan una vez cada 3 segundos. Cuanto más
   brillan, menos les falta para el siguiente disparo.

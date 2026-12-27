@@ -2,6 +2,12 @@
 horizontales = 60
 verticales = 60
 
+# Enemigos de este nivel
+tetraedros = 7
+hexaedros = 7
+octaedros = 5
+dodecaedros = 3
+
 # Muros: columna,fila contando desde 1,1, arriba a la izquierda. Un tramo como 3-8,2 ocupa
 # las columnas 3 a 8 de la fila 2. Con un punto se elige un cuadro dentro del hueco: 5.3,2
 # es el tercer cuadro del hueco 5.

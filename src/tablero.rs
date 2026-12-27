@@ -635,15 +635,16 @@ mod tests {
             let (mapa, texto) = (&config.mapa, texto.unwrap());
             let t = Tablero::new(&config, Some(&texto)).unwrap();
             comprobar(mapa, &texto, &t);
-            // Cada nivel tiene más enemigos que el anterior, y caben todos. En el último solo
-            // está el jefe.
+            // Cada nivel tiene más enemigos que el anterior, y caben todos. El 6 tiene menos,
+            // pero más duros: desde él hay hexaedros que pasan a ser dodecaedros. En el último
+            // solo está el jefe.
             let cuantos = config.clases.iter().map(|c| c.cuantos).sum();
             assert_eq!(config.jefe, mapa == "mapa11.txt");
             assert!(
                 if config.jefe {
                     cuantos == 0
                 } else {
-                    cuantos > antes
+                    cuantos > antes || mapa == "mapa6.txt"
                 },
                 "{mapa}"
             );

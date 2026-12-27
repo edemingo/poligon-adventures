@@ -4,9 +4,9 @@ verticales = 77
 
 # Enemigos de este nivel
 tetraedros = 9
-hexaedros = 10
+hexaedros = 5
 octaedros = 9
-dodecaedros = 6
+dodecaedros = 11
 
 # El icosaedro empieza en 39,39, que tiene que quedar libre.
 
