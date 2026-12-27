@@ -93,7 +93,10 @@ impl Partida {
                 let cuando = hace(ahora().saturating_sub(self.cuando));
                 format!("Level {} of {}  ·  {cuando}", i + 1, niveles.len())
             }
-            None => format!("{} is not in this game", self.mapa),
+            None => {
+                let nombre = self.mapa.rsplit('/').next().unwrap_or_default();
+                format!("{nombre} is not in this game")
+            }
         };
         let arsenal = self.arsenal();
         let armas: Vec<_> = (ARMAS.iter())

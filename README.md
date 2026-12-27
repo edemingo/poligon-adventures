@@ -7,4 +7,5 @@ caras y dispara hacia el punto de mira.
 
     cargo run
 
-Controles, mapas y configuración: [MANUAL.md](MANUAL.md).
+Controles, mapas y configuración: [MANUAL.md](MANUAL.md). Los niveles:
+[levels/default](levels/default/README.md).

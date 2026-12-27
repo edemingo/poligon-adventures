@@ -418,8 +418,50 @@ impl Config {
             config.aplicar_args(args)?;
             Ok((config, Some(texto)))
         };
-        con_args.mapas.iter().map(nivel).collect()
+        expandir(&con_args.mapas)?.iter().map(nivel).collect()
     }
+}
+
+/// Cambia cada carpeta de la lista por los mapas que tiene dentro.
+fn expandir(mapas: &[String]) -> Result<Vec<String>, String> {
+    let mut todos = Vec::new();
+    for mapa in mapas {
+        if mapa.is_empty() || !std::path::Path::new(mapa).is_dir() {
+            todos.push(mapa.clone());
+            continue;
+        }
+        let carpeta = mapa.trim_end_matches('/');
+        let entradas = std::fs::read_dir(mapa)
+            .map_err(|e| format!("no se puede leer la carpeta {mapa}: {e}"))?;
+        let mut dentro: Vec<_> = entradas
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .filter(|n| n.ends_with(".txt") && !n.starts_with('.'))
+            .collect();
+        if dentro.is_empty() {
+            return Err(format!("en la carpeta {mapa} no hay ningún mapa (.txt)"));
+        }
+        dentro.sort_by_cached_key(|n| (por_numeros(n), n.clone()));
+        todos.extend(dentro.iter().map(|n| format!("{carpeta}/{n}")));
+    }
+    Ok(todos)
+}
+
+/// Un nombre partido en letras y números, para que mapa10 vaya después de mapa9.
+fn por_numeros(nombre: &str) -> Vec<(String, u64)> {
+    let mut trozos = vec![(String::new(), 0u64)];
+    let mut en_numero = false;
+    for c in nombre.chars() {
+        if en_numero && !c.is_ascii_digit() {
+            trozos.push((String::new(), 0));
+        }
+        en_numero = c.is_ascii_digit();
+        let (letras, numero) = trozos.last_mut().expect("nunca está vacío");
+        match c.to_digit(10) {
+            Some(cifra) => *numero = numero.saturating_mul(10).saturating_add(cifra as u64),
+            None => letras.push(c),
+        }
+    }
+    trozos
 }
 
 /// Lee el fichero de configuración; si no existe, es como si estuviera vacío.
@@ -503,6 +545,36 @@ mod tests {
         );
         let falla = |nombre: &str| Err(format!("no está {nombre}"));
         assert!(Config::leer("plantilla = a,b", &[], falla).is_err());
+    }
+
+    #[test]
+    fn de_una_carpeta_salen_todos_sus_mapas_por_orden() {
+        let carpeta = std::env::temp_dir().join(format!("ico-niveles-{}", std::process::id()));
+        std::fs::create_dir_all(&carpeta).unwrap();
+        let ruta = carpeta.to_str().unwrap();
+        let mapas = [format!("{ruta}/")];
+        assert!(expandir(&mapas).unwrap_err().contains("ningún mapa"));
+        for nombre in [
+            "mapa10.txt",
+            "mapa9.txt",
+            "mapa1.txt",
+            "02-a.txt",
+            "README.md",
+        ] {
+            std::fs::write(carpeta.join(nombre), "").unwrap();
+        }
+        let niveles = expandir(&["suelto.txt".into(), mapas[0].clone(), String::new()]);
+        std::fs::remove_dir_all(&carpeta).unwrap();
+        let dentro = |n: &str| format!("{ruta}/{n}");
+        let esperados = [
+            "suelto.txt".to_owned(),
+            dentro("02-a.txt"),
+            dentro("mapa1.txt"),
+            dentro("mapa9.txt"),
+            dentro("mapa10.txt"),
+            String::new(),
+        ];
+        assert_eq!(niveles.unwrap(), esperados);
     }
 
     #[test]

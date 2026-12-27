@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn sin_activarlos_no_hay_obstaculos_ni_en_el_mapa_ni_al_azar() {
-        for mapa in [Some(include_str!("../mapa1.txt")), None] {
+        for mapa in [Some(include_str!("../levels/default/mapa1.txt")), None] {
             let cuantos = |con_obstaculos| {
                 let config = Config {
                     columnas: 60,
@@ -699,22 +699,28 @@ mod tests {
             std::fs::read_to_string(mapa).map_err(|e| format!("{mapa}: {e}"))
         });
         let niveles = niveles.unwrap();
+        let ficha = include_str!("../levels/default/README.md");
         assert_eq!(niveles.len(), 11);
         let mut antes = 0;
-        for (config, texto) in niveles {
+        for (i, (config, texto)) in niveles.into_iter().enumerate() {
             let (mapa, texto) = (&config.mapa, texto.unwrap());
             let t = Tablero::new(&config, Some(&texto)).unwrap();
             comprobar(mapa, &texto, &t);
             // Cada nivel tiene más enemigos que el anterior, y caben todos. El 6 tiene menos,
             // pero más duros: desde él hay hexaedros que pasan a ser dodecaedros. En el último
             // solo está el jefe.
-            let cuantos = config.clases.iter().map(|c| c.cuantos).sum();
-            assert_eq!(config.jefe, mapa == "mapa11.txt");
+            let clases = config.clases.each_ref().map(|c| c.cuantos);
+            let cuantos = clases.iter().sum();
+            // La ficha de los niveles dice los mismos.
+            let [a, b, c, d, e, _] = clases;
+            let fila = format!("| {} | {a} | {b} | {c} | {d} | {e} | {cuantos} |", i + 1);
+            assert!(ficha.contains(&fila), "{fila}");
+            assert_eq!(config.jefe, mapa.ends_with("/mapa11.txt"));
             assert!(
                 if config.jefe {
                     cuantos == 0
                 } else {
-                    cuantos > antes || mapa == "mapa6.txt"
+                    cuantos > antes || mapa.ends_with("/mapa6.txt")
                 },
                 "{mapa}"
             );

@@ -30,10 +30,22 @@ todas las vidas y las caras. Las armas recogidas se conservan. Al perder, o con 
 se repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la
 partida, y PLAY AGAIN vuelve al primero, sin armas.
 
-Los mapas están en `plantilla`, en `icosaedro.conf`, separados por comas y en el orden en que se
-juegan. Para empezar por otro, o jugar solo uno:
+Están en `levels/default`, y su ficha, con los enemigos y las características de cada uno, en
+[levels/default/README.md](levels/default/README.md).
 
-    cargo run -- --plantilla mapa7.txt,mapa8.txt
+### Añadir niveles propios
+
+1. Se hace una carpeta dentro de `levels`, por ejemplo `levels/mios`.
+2. Se pone en ella un fichero `.txt` por nivel, escrito como explica «Mapas». Se juegan por orden de
+   número: `mapa1.txt`, `mapa2.txt`… `mapa10.txt`. Los que no acaban en `.txt` no cuentan.
+3. Se dice en `plantilla`, en `icosaedro.conf`, o al arrancar:
+
+       cargo run -- --plantilla levels/mios
+
+`plantilla` admite carpetas y mapas sueltos, separados por comas y en el orden en que se juegan:
+
+    cargo run -- --plantilla levels/default,levels/mios
+    cargo run -- --plantilla levels/default/mapa7.txt
 
 ## Guardar la partida
 
@@ -112,23 +124,8 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
 
-Cuántos hay en cada nivel:
-
-| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Total |
-|---|---|---|---|---|---|---|
-| 1 | 7 | 7 | 5 | 3 | 0 | 22 |
-| 2 | 7 | 7 | 6 | 3 | 0 | 23 |
-| 3 | 7 | 8 | 6 | 4 | 0 | 25 |
-| 4 | 8 | 8 | 6 | 4 | 0 | 26 |
-| 5 | 8 | 9 | 7 | 4 | 0 | 28 |
-| 6 | 8 | 7 | 6 | 5 | 0 | 26 |
-| 7 | 8 | 6 | 7 | 6 | 0 | 27 |
-| 8 | 8 | 6 | 8 | 7 | 1 | 30 |
-| 9 | 9 | 5 | 8 | 9 | 2 | 33 |
-| 10 | 9 | 5 | 9 | 11 | 3 | 37 |
-
-Se cambian en el fichero de cada mapa. Los de `icosaedro.conf` solo valen para los mapas que no
-los digan.
+Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
+cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 
 - Los dodecaedros estrellados solo salen en los niveles 8 a 10. El gran dodecaedro estrellado está
   desactivado: `grandes-estrellados` vale 0 en todos.
@@ -275,5 +272,5 @@ solo vale dentro de un mapa:
 
     cargo run -- --plantilla ninguna --bloqueados 60 --dianas 12
 
-De menos a más prioridad: el fichero, el mapa y la línea de comandos. Del `mapa2.txt` en
-adelante, cada mapa dice cuántos enemigos tiene: para cambiarlos hay que hacerlo en él.
+De menos a más prioridad: el fichero, el mapa y la línea de comandos. Los niveles
+por defecto dicen cuántos enemigos tienen: para cambiarlos hay que hacerlo en su mapa.

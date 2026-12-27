@@ -132,7 +132,7 @@ N=[
  (11,"El gran laberinto, con el jefe final",laberinto(21,4,[(5,centro),(5,centro),(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.08,11),(0,0,0,0)),
 ]
 for k,t,m,e in N:
-    open(f"mapa{k}.txt","w").write(m.texto(f"Nivel {k}: {t}. Se lee como mapa1.txt.",e,k==11))
+    open(f"levels/default/mapa{k}.txt","w").write(m.texto(f"Nivel {k}: {t}. Se lee como mapa1.txt.",e,k==11))
     print(k,t,m.n,sum(e),sum(p[0]=='b' for p in m.piezas))
     if '-v' in sys.argv:
         g=[['.']*(m.n+1) for _ in range(m.n+1)]

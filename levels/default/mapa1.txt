@@ -1,4 +1,4 @@
-# Mapa inicial. Aquí también valen los parámetros de icosaedro.conf (nombre = valor).
+# Nivel 1: Nueve zonas. Aquí también valen los parámetros de icosaedro.conf (nombre = valor).
 horizontales = 60
 verticales = 60
 
