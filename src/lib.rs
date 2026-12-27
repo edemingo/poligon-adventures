@@ -11,6 +11,7 @@ mod juego;
 mod mates;
 mod mundo;
 mod solido;
+mod sonido;
 mod tablero;
 
 use config::Config;

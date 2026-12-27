@@ -50,6 +50,18 @@ impl Tipo {
         Solido::new(forma, radio)
     }
 
+    /// Lo agudo que suena: los mayores, más graves.
+    pub fn tono(self) -> f32 {
+        match self {
+            Self::Tetraedro => 1.3,
+            Self::Hexaedro => 1.0,
+            Self::Octaedro => 1.18,
+            Self::Dodecaedro => 0.78,
+            Self::Estrellado => 0.7,
+            Self::GranEstrellado => 0.6,
+        }
+    }
+
     fn dispara(self) -> bool {
         self != Self::Tetraedro
     }

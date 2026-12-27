@@ -117,7 +117,7 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 En el nivel 11 no hay más enemigo que el gran icosaedro estrellado. Vuela por encima de muros y
 bloques y te busca, dando vueltas cerca de donde estás.
 
-- Solo ve lo que alumbra su ojo, a 20 huecos como mucho (`foco-jefe` y `vision-jefe`). Los muros
+- Solo ve lo que alumbra su luz, a 20 huecos como mucho (`foco-jefe` y `vision-jefe`). Los muros
   hacen sombra: en lo oscuro no te ve, ni aunque pase por encima.
 - Si te alumbra, sale «IT SEES YOU!» y te sigue con la mirada. Dispara a los 0,9 segundos y luego
   cada 2 (`espera-jefe`), y cada disparo quita 5 caras (`dano-jefe`). Los muros también paran sus
@@ -183,6 +183,16 @@ Si a algún sitio no se puede llegar, el juego avisa al empezar.
 El icosaedro sale del hueco central, que tiene que quedar libre: en uno de 60 x 60, el
 31,31. Ocupa tres cuadros, así que no cabe por pasos más estrechos. Los mapas de `cuadrado`
 sirven si solo llevan coordenadas: hay que quitarles los parámetros que este juego no tiene.
+
+## Sonido
+
+Suenan los disparos, los impactos y las explosiones. Cada arma tiene su disparo, de más agudo y
+corto a más grave y largo: Rapid fire, Blaster, Spread y Cannon. Los de los enemigos son más
+ásperos, y más graves cuanto mayor es el que dispara. Se oye más fuerte lo que está cerca, y por el
+lado por el que está.
+
+El volumen se cambia con `volumen` en `icosaedro.conf`, de 0 (mudo) a 100. Si el equipo no tiene
+salida de audio, el juego avisa en la terminal y se juega en silencio.
 
 ## Trucos
 

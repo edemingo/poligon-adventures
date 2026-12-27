@@ -4,6 +4,7 @@ use crate::armas::{ARMAS, Arma, Arsenal, Premio};
 use crate::config::Config;
 use crate::escena::{Camara, Escena};
 use crate::mundo::{self, Final, Mundo, Ordenes};
+use crate::sonido::Altavoz;
 use crate::{Guion, Niveles};
 use eframe::egui::{
     self, Align2, CentralPanel, Color32, CursorGrab, CursorIcon, Event, FontId, Frame, Key,
@@ -23,6 +24,7 @@ struct Juego {
     al_entrar: Arsenal,
     camara: Camara,
     escena: Option<Escena>,
+    altavoz: Altavoz,
     logo: Option<TextureHandle>,
     guion: Option<Guion>,
     empezada: bool,
@@ -78,6 +80,7 @@ impl Juego {
             mundo,
             camara,
             escena: None,
+            altavoz: Altavoz::mudo(),
             logo: None,
             guion,
             empezada: false,
@@ -231,6 +234,9 @@ impl Juego {
         } else {
             let ordenes = self.ordenes(ui);
             self.mundo.avanzar(segundos, &ordenes);
+            let sucesos = std::mem::take(&mut self.mundo.sucesos);
+            let yo = self.mundo.centro();
+            self.altavoz.sonar(&sucesos, yo, self.camara.frente);
             // Apretado dispara sin parar hasta quedarse sin energía. Para seguir hay que volver a
             // apretar.
             self.gatillo &= !self.mundo.agotado();
@@ -807,6 +813,7 @@ pub fn abrir(niveles: Niveles, guion: Option<Guion>) -> Result<(), String> {
         opciones,
         Box::new(move |cc| {
             let gl = cc.gl.as_ref().ok_or("no hay OpenGL")?;
+            juego.altavoz = Altavoz::new(juego.config.volumen / 100.0);
             juego.escena = Some(Escena::new(gl, &juego.config, &juego.mundo.tablero)?);
             let logo = image::load_from_memory(LOGO)?.into_rgba8();
             let tamano = [logo.width() as usize, logo.height() as usize];

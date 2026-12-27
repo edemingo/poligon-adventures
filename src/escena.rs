@@ -528,9 +528,6 @@ fn malla_dianas(mundo: &Mundo, color: V3) -> Malla {
             giro,
         );
     }
-    if let Some(jefe) = &mundo.jefe {
-        poner_ojo(&mut malla, jefe);
-    }
     let cerradas = mundo.ayudas.iter().filter(|a| !a.abierta);
     let practica = mundo.dianas.iter().map(|sitio| (sitio, color));
     let todas = practica.chain(cerradas.map(|a| (&a.sitio, por(rgb(a.color), 0.8))));
@@ -553,18 +550,6 @@ fn malla_dianas(mundo: &Mundo, color: V3) -> Malla {
     malla
 }
 
-/// Un círculo o una elipse que mira hacia un lado, dado por sus dos radios.
-fn poner_disco(malla: &mut Malla, centro: V3, u: V3, v: V3, color: V3) {
-    const LADOS: usize = 28;
-    let punto = |i: usize| {
-        let (s, c) = (i as f32 * std::f32::consts::TAU / LADOS as f32).sin_cos();
-        suma(centro, suma(por(u, c), por(v, s)))
-    };
-    for i in 0..LADOS {
-        malla.triangulo([centro, punto(i), punto(i + 1)], color, 1.0, [PROPIA; 3]);
-    }
-}
-
 /// Dos direcciones perpendiculares a otra, la segunda lo más vertical que se pueda.
 fn alrededor(rumbo: V3) -> [V3; 2] {
     let u = vectorial([0.0, 1.0, 0.0], rumbo);
@@ -576,44 +561,26 @@ fn alrededor(rumbo: V3) -> [V3; 2] {
     [u, vectorial(rumbo, u)]
 }
 
-/// El ojo del jefe: iris, fuego y una pupila rasgada. Brilla más cuanto más cerca está de
-/// disparar.
-fn poner_ojo(malla: &mut Malla, jefe: &Jefe) {
-    let [u, v] = alrededor(jefe.foco);
-    let carga = jefe.carga();
-    let color = rgb(jefe.color);
-    let fuego = suma(por([1.0, 0.8, 0.25], 0.9), por([0.1, 0.2, 0.75], carga));
-    for (lejos, ancho, alto, color) in [
-        (0.0, 0.62, 0.62, por(color, 0.35)),
-        (0.02, 0.54, 0.54, color),
-        (0.04, 0.38, 0.44, fuego),
-        (0.06, 0.09 + 0.05 * carga, 0.42, [0.02, 0.0, 0.0]),
-    ] {
-        let centro = suma(jefe.ojo(), por(jefe.foco, lejos));
-        poner_disco(malla, centro, por(u, ancho), por(v, alto), color);
-    }
-}
-
 /// El haz de la mirada en el aire, hasta donde llegue al suelo.
 fn poner_haz(malla: &mut Malla, jefe: &Jefe) {
     const LADOS: usize = 32;
     let [u, v] = alrededor(jefe.foco);
     let tangente = (1.0 - jefe.coseno * jefe.coseno).sqrt() / jefe.coseno;
-    let (ojo, color) = (jefe.ojo(), rgb(jefe.color));
+    let (desde, color) = (jefe.centro, rgb(jefe.color));
     let punta = |i: usize| {
         let (s, c) = (i as f32 * std::f32::consts::TAU / LADOS as f32).sin_cos();
         let lado = suma(por(u, c), por(v, s));
         let rumbo = unitario(suma(jefe.foco, por(lado, tangente)));
         let suelo = if rumbo[1] < -0.05 {
-            ojo[1] / -rumbo[1]
+            desde[1] / -rumbo[1]
         } else {
             f32::MAX
         };
-        suma(ojo, por(rumbo, suelo.min(jefe.vision)))
+        suma(desde, por(rumbo, suelo.min(jefe.vision)))
     };
     let fuerza = if jefe.ve { 0.34 } else { 0.22 };
     for i in 0..LADOS {
-        for (sitio, claro) in [(ojo, 0.0), (punta(i), 0.62), (punta(i + 1), 0.62)] {
+        for (sitio, claro) in [(desde, 0.0), (punta(i), 0.62), (punta(i + 1), 0.62)] {
             malla.vertice(sitio, jefe.foco, color, fuerza, [claro, 0.0, 0.0]);
         }
     }
@@ -723,7 +690,15 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
         let color = rgb(jefe.color);
         if se_ven(&mundo.tablero, camara.ojo, jefe.centro) {
             malla.halo(camara, jefe.centro, 2.8, color, 0.5);
-            malla.halo(camara, jefe.ojo(), 0.9 + 0.5 * jefe.carga(), color, 0.6);
+            // Por dentro se enciende según se acerca su disparo.
+            let dentro = suma(por(color, 0.7), por(blanco, 0.3));
+            malla.halo(
+                camara,
+                jefe.centro,
+                1.0 + 0.6 * jefe.carga(),
+                dentro,
+                0.5 + 0.5 * jefe.carga(),
+            );
         }
         poner_haz(&mut malla, jefe);
     }
@@ -810,7 +785,7 @@ uniform highp sampler2D u_alturas;
 uniform float u_alto;
 out vec4 f_color;
 
-// Si un punto se ve desde el ojo del jefe. Solo hay que mirar hasta donde acaban los muros.
+// Si un punto se ve desde el jefe. Solo hay que mirar hasta donde acaban los muros.
 bool alumbrado(vec3 desde, vec3 rumbo, float lejos) {
     float tramo = lejos;
     if (rumbo.y > 0.001) tramo = min(tramo, max(u_alto - desde.y, 0.0) / rumbo.y);
@@ -1226,7 +1201,7 @@ impl Escena {
         };
         let (mut foco, mut foco_rumbo, mut foco_color) = ([0.0; 4], [0.0; 4], [0.0; 3]);
         if let Some(jefe) = &mundo.jefe {
-            let ([x, y, z], [a, b, c]) = (jefe.ojo(), jefe.foco);
+            let ([x, y, z], [a, b, c]) = (jefe.centro, jefe.foco);
             foco = [x, y, z, jefe.coseno];
             foco_rumbo = [a, b, c, jefe.vision];
             foco_color = por(rgb(jefe.color), if jefe.ve { 0.7 } else { 0.55 });

@@ -105,11 +105,6 @@ impl Jefe {
         [self.centro[0], self.centro[2]]
     }
 
-    /// De donde salen su luz y sus disparos.
-    pub fn ojo(&self) -> V3 {
-        suma(self.centro, por(self.foco, RADIO_JEFE))
-    }
-
     /// Si está pendiente de un sitio, aunque no vea al jugador.
     pub fn alerta(&self) -> bool {
         self.alerta.is_some()
@@ -126,11 +121,11 @@ impl Jefe {
 
     /// Si un punto cae dentro de su mirada, sin nada en medio.
     pub fn alcanza(&self, tablero: &Tablero, punto: V3) -> bool {
-        let hasta = resta(punto, self.ojo());
+        let hasta = resta(punto, self.centro);
         let lejos = largo(hasta);
         lejos <= self.vision
             && escalar(hasta, self.foco) >= self.coseno * lejos
-            && se_ven(tablero, self.ojo(), punto)
+            && se_ven(tablero, self.centro, punto)
     }
 
     /// Pierde la pista del jugador.

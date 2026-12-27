@@ -8,6 +8,7 @@ use crate::enemigos::{Acto, Enemigo, Jugador, TIPOS, repartir_turnos};
 use crate::jefe::{IMPACTO_JEFE, Jefe};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
+use crate::sonido::{Sonido, Suceso};
 use crate::tablero::{CUERPO, Tablero};
 
 /// Distancia del centro del icosaedro a sus vértices, en huecos.
@@ -252,6 +253,8 @@ pub struct Mundo {
     color_dianas: u32,
     pub destellos: Vec<Destello>,
     pub particulas: Vec<Particula>,
+    /// Lo que ha sonado desde la última vez que se escuchó.
+    pub sucesos: Vec<Suceso>,
     pub reloj: f32,
     azar: Azar,
 }
@@ -315,6 +318,7 @@ impl Mundo {
             color_dianas: config.color_dianas,
             destellos: Vec::new(),
             particulas: Vec::new(),
+            sucesos: Vec::new(),
             reloj: 0.0,
             azar,
             tablero,
@@ -511,6 +515,13 @@ impl Mundo {
             // despacio de lo que dice su cadencia.
             let sobra = if arma == Arma::Normal { 0.0 } else { sobra };
             self.espera = 1.0 / arma.cadencia(&self.config) - sobra;
+            let tiro = match arma {
+                Arma::Normal => Sonido::TiroNormal,
+                Arma::Rapida => Sonido::TiroRapido,
+                Arma::Tridente => Sonido::TiroTridente,
+                Arma::Canon => Sonido::TiroCanon,
+            };
+            self.suena(tiro, self.centro(), 1.0);
             self.soltar(arma, &ordenes.mira);
             if !self.config.sin_gasto {
                 self.arsenal.gastar();
@@ -659,6 +670,7 @@ impl Mundo {
                 Acto::Disparar => {
                     let disparo = Disparo::enemigo(centro, jugador.centro, e.color, e.dano);
                     self.disparos.push(disparo);
+                    self.suena(Sonido::TiroEnemigo, centro, e.tipo.tono());
                 }
                 Acto::Levantar => {
                     // Delante de donde va; si está quieto, entre los dos.
@@ -710,12 +722,13 @@ impl Mundo {
         }
         let dispara = jefe.avanzar(segundos, &self.tablero, jugador, &mut self.azar);
         if let (true, Some(jugador)) = (dispara, jugador) {
-            let ojo = jefe.ojo();
-            let mut disparo = Disparo::enemigo(ojo, jugador.centro, jefe.color, jefe.dano);
+            let centro = jefe.centro;
+            let mut disparo = Disparo::enemigo(centro, jugador.centro, jefe.color, jefe.dano);
             disparo.tamano = 2.2;
             let color = jefe.color;
             self.disparos.push(disparo);
-            self.destello(ojo, color, 1.2);
+            self.destello(centro, color, 1.8);
+            self.suena(Sonido::TiroJefe, centro, 1.0);
         }
     }
 
@@ -731,6 +744,7 @@ impl Mundo {
             self.jefe = None;
             // Revienta a lo grande.
             self.destello(centro, color, 6.0);
+            self.suena(Sonido::EstallaJefe, self.centro(), 1.0);
             for _ in 0..7 {
                 let lado = [0; 3].map(|_| (self.azar.parte() - 0.5) * 2.4);
                 self.reventar(suma(centro, lado), color);
@@ -796,6 +810,7 @@ impl Mundo {
             // entran en la zona segura.
             if self.tablero.a_salvo([x, z], 0.0) {
                 self.destello(antes, d.color, 0.3);
+                self.suena(Sonido::Choque, antes, 1.0);
                 return true;
             }
             if self.vivo() && largo(resta(d.sitio, self.centro())) < IMPACTO + 0.05 {
@@ -805,24 +820,36 @@ impl Mundo {
             let choca = (self.tablero.altura(x, z)).is_some_and(|altura| y <= altura);
             if choca {
                 self.destello(antes, d.color, 0.5);
+                self.suena(Sonido::Choque, antes, 1.0);
             }
             return choca;
         }
         match self.que_hay(d.sitio, 0.06) {
             None => return false,
-            Some(Blanco::Tablero) => self.destello(antes, d.color, 0.5),
+            Some(Blanco::Tablero) => {
+                self.destello(antes, d.color, 0.5);
+                // Un disparo mayor da un golpe más grave.
+                self.suena(Sonido::Choque, antes, d.tamano.powf(-0.5));
+            }
             Some(Blanco::Jefe) => {
                 self.destello(antes, d.color, 0.7);
+                self.suena(Sonido::HiereJefe, antes, 1.0);
                 self.herir_jefe(d.impactos, d.rumbo);
             }
             Some(Blanco::Enemigo(i)) => {
-                let habia = self.enemigos.len();
+                let (habia, tono) = (self.enemigos.len(), self.enemigos[i].tipo.tono());
                 for _ in 0..d.impactos {
                     self.herir_enemigo(i, por(d.rumbo, -1.0));
                     if self.enemigos.len() < habia {
                         break;
                     }
                 }
+                let sonido = if self.enemigos.len() < habia {
+                    Sonido::EstallaEnemigo
+                } else {
+                    Sonido::HiereEnemigo
+                };
+                self.suena(sonido, antes, tono);
             }
             Some(Blanco::Ayuda(i)) => {
                 // Se rompe y queda lo que tenía dentro.
@@ -832,10 +859,12 @@ impl Mundo {
                 let sitio = [x, ALTURA_DIANA, z];
                 self.particulas(sitio, [0.0; 3], color, 30);
                 self.destello(sitio, color, 1.0);
+                self.suena(Sonido::Rompe, sitio, 1.0);
             }
             Some(Blanco::Barrera(i)) => {
                 let barrera = self.barreras.remove(i);
                 self.destello(antes, d.color, 0.5);
+                self.suena(Sonido::Rompe, antes, 0.8);
                 let (min, max, alto) = (barrera.min, barrera.max, barrera.altura());
                 let base = barrera.base;
                 for _ in 0..5 {
@@ -850,11 +879,13 @@ impl Mundo {
             Some(Blanco::Losa(i)) => {
                 let losa = self.losas.remove(i);
                 self.destello(losa.sitio, losa.color, 0.7);
+                self.suena(Sonido::Rompe, losa.sitio, 0.9);
                 self.particulas(losa.sitio, [0.0; 3], losa.color, 24);
             }
             Some(Blanco::Diana(i)) => {
                 let [x, z] = self.dianas.remove(i);
                 self.destello([x, ALTURA_DIANA, z], self.color_dianas, 1.4);
+                self.suena(Sonido::Rompe, [x, ALTURA_DIANA, z], 1.0);
             }
         }
         true
@@ -875,6 +906,9 @@ impl Mundo {
                 }
                 if da || muro || para || losa.acabada() {
                     self.particulas(losa.sitio, [0.0; 3], losa.color, 16);
+                    if muro {
+                        self.suena(Sonido::Rompe, losa.sitio, 0.9);
+                    }
                     return false;
                 }
             }
@@ -886,6 +920,10 @@ impl Mundo {
     /// El jugador recibe un impacto que viene de una dirección.
     fn herir(&mut self, dano: usize, desde: V3) {
         let centro = self.centro();
+        if self.config.sin_dano && !self.a_salvo() {
+            // Con el truco da, pero no hace nada.
+            self.suena(Sonido::Choque, centro, 1.0);
+        }
         // Lo que aún vuele al eliminar al último ya no hace daño.
         if dano == 0 || self.config.sin_dano || self.a_salvo() || self.ganada() {
             return;
@@ -893,6 +931,7 @@ impl Mundo {
         (self.herido, self.quieto) = (0.0, 0.0);
         if self.cuerpo.solido.quedan() == 0 {
             self.reventar(centro, self.color);
+            self.suena(Sonido::EstallaPropio, centro, 1.0);
             self.vidas -= 1;
             self.eliminado = Some(ELIMINADO);
             self.disparos.clear();
@@ -900,6 +939,8 @@ impl Mundo {
             self.enemigos.iter_mut().for_each(Enemigo::olvidar);
             return;
         }
+        // Cuanto más daño, más grave.
+        self.suena(Sonido::HierePropio, centro, 1.1 - 0.06 * dano.min(6) as f32);
         for _ in 0..dano {
             if let Some((sitio, normal)) = self.cuerpo.solido.perder(desde) {
                 self.saltar_cara(suma(centro, sitio), normal, self.color);
@@ -935,6 +976,14 @@ impl Mundo {
         self.particulas(sitio, [0.0; 3], FUEGO, 15);
         self.destello(sitio, color, 1.6);
         self.destello(sitio, FUEGO, 0.8);
+    }
+
+    fn suena(&mut self, sonido: Sonido, sitio: V3, tono: f32) {
+        self.sucesos.push(Suceso {
+            sonido,
+            sitio,
+            tono,
+        });
     }
 
     fn destello(&mut self, sitio: V3, color: u32, radio: f32) {
@@ -1727,6 +1776,67 @@ mod tests {
             assert_eq!(m.arsenal.quedan(arma), antes.quedan(arma));
             assert!(m.disparos.len() >= 3 && m.brillo() == 1.0, "{arma:?}");
         }
+    }
+
+    #[test]
+    fn suenan_los_disparos_los_impactos_y_las_explosiones() {
+        let oido = |m: &mut Mundo| m.sucesos.drain(..).map(|s| s.sonido).collect::<Vec<_>>();
+        // Cada arma, su disparo; el tridente, uno solo aunque salgan tres.
+        for (arma, tiro) in [
+            (Arma::Normal, Sonido::TiroNormal),
+            (Arma::Rapida, Sonido::TiroRapido),
+            (Arma::Tridente, Sonido::TiroTridente),
+            (Arma::Canon, Sonido::TiroCanon),
+        ] {
+            let mut m = con_enemigo("", Tipo::Dodecaedro, [5.5, 2.5]);
+            m.arsenal.recoger(arma, 1);
+            let mira = apunta(&m, m.enemigos[0].cuerpo.centro());
+            m.avanzar(
+                DT,
+                &Ordenes {
+                    arma: Some(arma),
+                    disparar: true,
+                    mira,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(oido(&mut m), [tiro]);
+            m.arsenal.actual = Arma::Normal;
+            for _ in 0..30 {
+                m.avanzar(DT, &Ordenes::default());
+                if !m.sucesos.is_empty() {
+                    break;
+                }
+            }
+            // El cañón lo elimina: suena la explosión, y no diez golpes.
+            let da = if arma == Arma::Canon {
+                Sonido::EstallaEnemigo
+            } else {
+                Sonido::HiereEnemigo
+            };
+            assert_eq!(oido(&mut m), [da], "{arma:?}");
+        }
+        // Un disparo contra un muro.
+        let mut m = mundo("1-11,3");
+        let mira = apunta(&m, [5.5, 0.5, 2.5]);
+        m.avanzar(
+            DT,
+            &Ordenes {
+                disparar: true,
+                mira,
+                ..Default::default()
+            },
+        );
+        pasar(&mut m, 0.5, Ordenes::default());
+        assert_eq!(oido(&mut m), [Sonido::TiroNormal, Sonido::Choque]);
+        // Los golpes propios, y el que elimina.
+        m.herir(20, [0.0, 1.0, 0.0]);
+        m.herir(1, [0.0, 1.0, 0.0]);
+        assert_eq!(oido(&mut m), [Sonido::HierePropio, Sonido::EstallaPropio]);
+        // Los de un enemigo.
+        let mut m = con_enemigo("", Tipo::Hexaedro, [5.5, 2.5]);
+        pasar(&mut m, 1.5, Ordenes::default());
+        assert_eq!(oido(&mut m), [Sonido::TiroEnemigo, Sonido::HierePropio]);
     }
 
     /// Un bloque a la derecha con una rampa que sube hacia él.
