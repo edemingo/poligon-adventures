@@ -266,6 +266,19 @@ impl Solido {
         por(self.giro.girar(self.forma.caras[cara].centro), self.radio)
     }
 
+    /// La cara sobre la que está. Si dos están casi igual de bajas, sigue siendo la de antes.
+    pub fn apoyo(&self, antes: usize) -> usize {
+        let abajo = |i: usize| -self.giro.girar(self.forma.apoyos[i])[1];
+        let nueva = (0..self.forma.apoyos.len())
+            .max_by(|a, b| abajo(*a).total_cmp(&abajo(*b)))
+            .expect("tiene caras");
+        if abajo(nueva) > abajo(antes) + 0.02 {
+            nueva
+        } else {
+            antes
+        }
+    }
+
     /// Da vueltas en el aire.
     pub fn girar(&mut self, eje: V3, angulo: f32) {
         self.giro = self.giro.luego(Giro::new(unitario(eje), angulo));

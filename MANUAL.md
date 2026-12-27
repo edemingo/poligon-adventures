@@ -197,7 +197,10 @@ sirven si solo llevan coordenadas: hay que quitarles los parámetros que este ju
 
 ## Sonido
 
-Suenan los disparos, los impactos, las explosiones y la alarma de los enemigos al descubrirte. Cada arma tiene su disparo, de más agudo y
+Suenan los disparos, los impactos, las explosiones y la alarma de los enemigos al descubrirte.
+Al rodar se oye un pasito cuando el icosaedro cambia de cara de apoyo, y otro al caer de un salto.
+
+Cada arma tiene su disparo, de más agudo y
 corto a más grave y largo: Rapid fire, Blaster, Spread y Cannon. Los de los enemigos son más
 ásperos, y más graves cuanto mayor es el que dispara. Se oye más fuerte lo que está cerca, y por el
 lado por el que está.

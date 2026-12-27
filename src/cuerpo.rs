@@ -42,6 +42,10 @@ impl Cuerpo {
         [x, self.pies + self.solido.altura(), z]
     }
 
+    pub fn en_el_aire(&self) -> bool {
+        self.en_el_aire
+    }
+
     /// Salta si está en el suelo.
     pub fn saltar(&mut self) -> bool {
         let puede = !self.en_el_aire;

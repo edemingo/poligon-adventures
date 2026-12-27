@@ -39,6 +39,11 @@ const AYUDA_CERCA: f32 = 6.0;
 const AYUDA_LEJOS: f32 = 28.0;
 /// Radianes que se abre cada punta del tridente.
 const ABANICO: f32 = 0.16;
+/// Segundos entre un pasito y otro como poco: rodando cambia de cara hasta 18 veces por segundo, y
+/// todas seguidas sonarían a carraca.
+const ENTRE_PASOS: f32 = 0.095;
+/// Segundos al empezar en los que colocarse no cuenta como un paso.
+const PRIMER_PASO: f32 = 0.1;
 /// Color de la combustión en el centro de una explosión.
 const FUEGO: u32 = 0xFF9A3C;
 
@@ -213,6 +218,11 @@ pub struct Mundo {
     color: u32,
     /// Desplazamiento por segundo, para saber hacia dónde va.
     marcha: [f32; 2],
+    /// La cara en la que se apoya, y si estaba en el aire.
+    apoyo: usize,
+    volaba: bool,
+    /// Cuándo sonó el último pasito.
+    paso: f32,
     quiere_saltar: f32,
     quiere_disparar: f32,
     velocidad: f32,
@@ -286,6 +296,9 @@ impl Mundo {
             cuerpo: icosaedro(tablero.inicio()),
             color: config.color,
             marcha: [0.0; 2],
+            apoyo: 0,
+            volaba: true,
+            paso: 0.0,
             quiere_saltar: 0.0,
             quiere_disparar: 0.0,
             velocidad: config.velocidad,
@@ -404,6 +417,7 @@ impl Mundo {
         } else {
             self.saltar(segundos, ordenes.saltar);
             self.mover(segundos, ordenes);
+            self.pisar();
             self.recoger();
             self.cambiar_arma(ordenes);
             self.disparar(segundos, ordenes);
@@ -480,6 +494,22 @@ impl Mundo {
         let tope = |sitio| Self::tope(&self.tablero, &self.barreras, sitio);
         self.cuerpo.mover(paso, segundos, tope, &otros);
         self.marcha = [0, 1].map(|i| (self.cuerpo.sitio[i] - antes[i]) / segundos.max(1e-6));
+    }
+
+    /// Suena un pasito cada vez que cambia la cara en la que se apoya, y al caer.
+    fn pisar(&mut self) {
+        let (vuela, apoyo) = (
+            self.cuerpo.en_el_aire(),
+            self.cuerpo.solido.apoyo(self.apoyo),
+        );
+        let cambia = !vuela && (self.volaba || apoyo != self.apoyo);
+        if cambia && self.reloj > PRIMER_PASO && self.reloj - self.paso >= ENTRE_PASOS {
+            self.paso = self.reloj;
+            // Cada cara suena algo distinta.
+            let tono = 0.88 + 0.06 * (apoyo % 5) as f32;
+            self.suena(Sonido::Paso, self.centro(), tono);
+        }
+        (self.volaba, self.apoyo) = (vuela, apoyo);
     }
 
     fn disparar(&mut self, segundos: f32, ordenes: &Ordenes) {
@@ -1914,6 +1944,45 @@ mod tests {
         m.jefe = Some(jefe);
         pasar(&mut m, 3.0, Ordenes::default());
         assert_eq!(alarmas(&mut m), 1);
+    }
+
+    #[test]
+    fn suena_un_pasito_al_cambiar_de_cara_y_al_caer() {
+        let pasos = |m: &mut Mundo| {
+            let suenan = m.sucesos.drain(..).filter(|s| s.sonido == Sonido::Paso);
+            suenan.count()
+        };
+        let mut m = mundo("");
+        // Quieto no suena.
+        pasar(&mut m, 2.0, Ordenes::default());
+        assert_eq!(pasos(&mut m), 0);
+        for frente in [0.0, 0.4, FRAC_PI_4, FRAC_PI_2] {
+            let mut m = mundo("");
+            pasar(&mut m, 0.2, Ordenes::default());
+            let rueda = Ordenes {
+                mover: [0.0, 1.0],
+                frente,
+                ..Default::default()
+            };
+            pasar(&mut m, 1.0, rueda);
+            let dados = pasos(&mut m);
+            assert!((6..=11).contains(&dados), "{frente} {dados}");
+            // Al parar, como mucho el de acabar de caer sobre una cara.
+            pasar(&mut m, 1.0, Ordenes::default());
+            assert!(pasos(&mut m) <= 1);
+        }
+        // En el aire, ninguno; al caer, uno.
+        m.avanzar(
+            DT,
+            &Ordenes {
+                saltar: true,
+                ..Default::default()
+            },
+        );
+        pasar(&mut m, 0.4, Ordenes::default());
+        assert_eq!(pasos(&mut m), 0);
+        pasar(&mut m, 0.4, Ordenes::default());
+        assert_eq!(pasos(&mut m), 1);
     }
 
     /// Un bloque a la derecha con una rampa que sube hacia él.
