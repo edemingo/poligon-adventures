@@ -202,6 +202,9 @@ impl Juego {
         let barra =
             Rect::from_center_size(zona.center_bottom() - vec2(0.0, 32.0), vec2(300.0, 14.0));
         pintor.rect_filled(barra.expand(3.0), 3.0, Color32::from_black_alpha(190));
+        // Sobre el cielo negro, sin borde no se vería lo que falta por llenar.
+        let borde = Stroke::new(1.0, Color32::from_gray(110));
+        pintor.rect_stroke(barra.expand(3.0), 3.0, borde, egui::StrokeKind::Outside);
         let ancho = barra.width() * self.mundo.brillo();
         pintor.rect_filled(
             Rect::from_min_size(barra.min, vec2(ancho, barra.height())),

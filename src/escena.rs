@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 /// Tangente de medio ángulo de visión en vertical (60 grados).
 const APERTURA: f32 = 0.577_350_3;
-/// Radianes que mira la cámara hacia abajo, y huecos a los que sigue al icosaedro.
+/// Radianes que mira la cámara hacia abajo si no se apunta muy arriba, y huecos a los que sigue al icosaedro.
 const INCLINACION: f32 = 0.32;
 const DISTANCIA: f32 = 4.5;
 /// Lo más que se acerca para que un muro no lo tape.
@@ -22,16 +22,21 @@ const ENCIMA: f32 = 0.55;
 /// Rapidez con la que la cámara se pone detrás de la mira, y lo más que se separa de ella.
 const ALCANZAR: f32 = 7.0;
 const SEPARACION: f32 = 0.35;
-/// Altura de la mira en la ventana: -1 es abajo y 1, arriba.
-const MIRA_MIN: f32 = -0.15;
-const MIRA_MAX: f32 = 0.9;
+/// Radianes sobre el horizonte hasta los que baja y sube la mira: arriba, casi en vertical.
+const ALZA_MIN: f32 = -0.41;
+const ALZA_MAX: f32 = 1.55;
+/// Lo que sube la mira sobre el centro de la ventana antes de que la cámara suba con ella.
+const HOLGURA: f32 = 0.4;
+/// Lo más que baja la cámara al mirar hacia arriba, para no meterse en el suelo.
+const ORBITA_MIN: f32 = -0.05;
 const LEJOS: f32 = 200.0;
 
 /// La mira y la cámara que la sigue por detrás del icosaedro.
 pub struct Camara {
     /// Hacia dónde apunta la mira, en horizontal: es el frente del icosaedro.
     pub frente: f32,
-    mira: f32,
+    /// Ángulo de la mira sobre el horizonte.
+    alza: f32,
     /// Hacia dónde mira la cámara, que llega un poco después.
     giro: f32,
     distancia: f32,
@@ -42,7 +47,7 @@ impl Camara {
     pub fn new() -> Self {
         Self {
             frente: 0.0,
-            mira: 0.3,
+            alza: -0.15,
             giro: 0.0,
             distancia: DISTANCIA,
             ojo: [0.0; 3],
@@ -53,7 +58,7 @@ impl Camara {
     pub fn apuntar(&mut self, raton: egui::Vec2, sensibilidad: f32) {
         let giro = raton * 0.0022 * sensibilidad;
         self.frente += giro.x;
-        self.mira = (self.mira - giro.y / APERTURA).clamp(MIRA_MIN, MIRA_MAX);
+        self.alza = (self.alza - giro.y).clamp(ALZA_MIN, ALZA_MAX);
     }
 
     /// Se coloca detrás del icosaedro sin meterse en los muros.
@@ -62,7 +67,7 @@ impl Camara {
         let queda = (falta * (-ALCANZAR * segundos).exp()).clamp(-SEPARACION, SEPARACION);
         self.giro = self.frente - queda;
         let objetivo = suma(centro, [0.0, ENCIMA, 0.0]);
-        let atras = por(self.ejes()[2], -1.0);
+        let atras = por(self.direccion(-self.inclinacion().max(ORBITA_MIN)), -1.0);
         // Nunca se mete en un muro. Si uno tapa al icosaedro, se acerca hasta que se vea, pero
         // sin saltos.
         let cabe = mundo::despejado(tablero, objetivo, atras, DISTANCIA);
@@ -79,21 +84,29 @@ impl Camara {
         self.ojo = suma(objetivo, por(atras, self.distancia));
     }
 
+    /// Radianes que mira hacia abajo: menos cuanto más arriba está la mira.
+    fn inclinacion(&self) -> f32 {
+        INCLINACION.min(HOLGURA - self.alza)
+    }
+
+    /// Hacia donde mira la cámara, con otro ángulo sobre el horizonte.
+    fn direccion(&self, alza: f32) -> V3 {
+        let ([x, z], (s, c)) = (mundo::hacia(self.giro), alza.sin_cos());
+        [x * c, s, z * c]
+    }
+
     /// Derecha, arriba y adelante.
     fn ejes(&self) -> [V3; 3] {
         let [x, z] = mundo::hacia(self.giro);
-        let (s, c) = INCLINACION.sin_cos();
-        [[-z, 0.0, x], [x * s, c, z * s], [x * c, -s, z * c]]
+        let adelante = self.direccion(-self.inclinacion());
+        let derecha = [-z, 0.0, x];
+        [derecha, vectorial(derecha, adelante), adelante]
     }
 
     /// Dirección de la mira.
     fn rayo(&self) -> V3 {
-        let [derecha, arriba, adelante] = self.ejes();
-        let y = self.mira * APERTURA;
-        // Lo que se abre a los lados para que en horizontal vaya justo hacia `frente`.
-        let (s, c) = INCLINACION.sin_cos();
-        let x = (c + y * s) * (self.frente - self.giro).tan();
-        unitario(suma(adelante, suma(por(derecha, x), por(arriba, y))))
+        let ([x, z], (s, c)) = (mundo::hacia(self.frente), self.alza.sin_cos());
+        [x * c, s, z * c]
     }
 
     /// Punto del tablero, o de una diana, en el que está la mira.
@@ -111,7 +124,8 @@ impl Camara {
             }
             d += 0.04;
         }
-        suma(self.ojo, por(rayo, d))
+        // Al cielo, en paralelo a la mira: a lo lejos el disparo y ella coinciden.
+        suma(mundo.centro(), por(rayo, 1e4))
     }
 
     /// Punto de la ventana donde se ve un punto de la escena que está delante.
@@ -713,6 +727,8 @@ mod tests {
             vec2(120.0, 60.0),
             vec2(-400.0, -30.0),
             vec2(2000.0, 90.0),
+            vec2(150.0, -400.0),
+            vec2(0.0, -5000.0),
         ] {
             let mut c = Camara::new();
             c.apuntar(raton, 1.0);
@@ -728,6 +744,30 @@ mod tests {
             let [a, b] = mundo::hacia(c.frente);
             assert!(x * a + z * b > 0.9999, "{raton:?}");
         }
+    }
+
+    #[test]
+    fn se_puede_disparar_hacia_el_cielo() {
+        let mut m = mundo("");
+        let mut c = Camara::new();
+        let mut antes = 0.0;
+        // Cuanto más sube el ratón, más alto llega el disparo, hasta ir casi en vertical.
+        for _ in 0..8 {
+            c.apuntar(vec2(0.0, -100.0), 1.0);
+            c.seguir(m.centro(), &m.tablero, 0.02);
+            assert!(ZONA.contains(c.mira(ZONA)) && c.ojo[1] > 0.3);
+            m = mundo("");
+            let ordenes = mundo::Ordenes {
+                disparar: true,
+                blanco: c.blanco(&m),
+                ..Default::default()
+            };
+            m.avanzar(1.0 / 60.0, &ordenes);
+            let subida = m.disparos[0].rumbo[1];
+            assert!(subida > antes, "{subida}");
+            antes = subida;
+        }
+        assert!(antes > 0.99, "{antes}");
     }
 
     #[test]

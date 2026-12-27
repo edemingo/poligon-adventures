@@ -35,9 +35,17 @@ fn main() {
         (4.5, Raton(500.0, -40.0)),
         (4.53, Foto("7-girando")),
         (5.5, Foto("8-girado")),
-        (5.6, Tecla(Key::Escape, true)),
-        (5.9, Foto("9-pausa")),
-        (6.4, Fin),
+        (5.6, Raton(0.0, -200.0)),
+        (5.7, Boton(true)),
+        (5.75, Boton(false)),
+        (5.9, Foto("91-hacia-arriba")),
+        (6.0, Raton(0.0, -500.0)),
+        (6.1, Boton(true)),
+        (6.15, Boton(false)),
+        (6.3, Foto("92-al-cielo")),
+        (6.4, Tecla(Key::Escape, true)),
+        (6.7, Foto("93-pausa")),
+        (7.2, Fin),
     ]
     .into_iter()
     .peekable();
