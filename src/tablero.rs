@@ -482,8 +482,8 @@ mod tests {
     #[test]
     fn los_enemigos_rodean_la_zona_segura() {
         let t = con("").unwrap();
-        // Mide lo que el icosaedro y la mitad más: 0,8 x 1,5.
-        assert!(t.a_salvo([5.09, 4.09], 0.0) && !t.a_salvo([5.11, 3.5], 0.0));
+        // Mide lo que el icosaedro y la mitad más, y un 30 % sobre eso: 0,8 x 1,5 x 1,3.
+        assert!(t.a_salvo([5.27, 4.27], 0.0) && !t.a_salvo([5.29, 3.5], 0.0));
         let (a, b) = ([1.5, 3.5], [7.5, 3.5]);
         assert!(!t.recto(a, b));
         let camino = t.camino(a, b, |_| true);

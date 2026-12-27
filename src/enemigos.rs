@@ -50,6 +50,10 @@ impl Tipo {
         Solido::new(forma, radio)
     }
 
+    fn dispara(self) -> bool {
+        self != Self::Tetraedro
+    }
+
     /// Los que buscan al jugador aunque no lo vean.
     fn caza(self) -> bool {
         matches!(self, Self::Estrellado | Self::GranEstrellado)
@@ -104,6 +108,8 @@ pub struct Enemigo {
     zona: Option<([f32; 2], f32)>,
     ruta: Vec<[f32; 2]>,
     pub ve: bool,
+    /// Si es de los que pueden disparar ahora.
+    turno: bool,
     /// Dónde vio al jugador por última vez, y segundos que lo seguirá buscando.
     visto: Option<[f32; 2]>,
     olvido: f32,
@@ -129,6 +135,26 @@ fn separacion(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
+/// Reparte los turnos de disparo entre los que ven al jugador. Quien tiene uno lo conserva
+/// mientras lo vea; los que quedan libres son para los más cercanos.
+pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: usize, jugador: Option<Jugador>) {
+    let mut libres = atacantes;
+    for e in enemigos.iter_mut() {
+        e.turno &= e.ve && libres > 0;
+        libres -= e.turno as usize;
+    }
+    let Some(jugador) = jugador else { return };
+    let mut esperan: Vec<_> = (enemigos.iter_mut())
+        .filter(|e| e.ve && !e.turno && e.tipo.dispara())
+        .collect();
+    let lejos = |e: &Enemigo| separacion(e.cuerpo.sitio, jugador.sitio);
+    esperan.sort_by(|a, b| lejos(a).total_cmp(&lejos(b)));
+    for e in esperan.into_iter().take(libres) {
+        e.turno = true;
+        e.espera = e.espera.max(REACCION);
+    }
+}
+
 impl Enemigo {
     pub fn new(tipo: Tipo, sitio: [f32; 2], config: &Config) -> Self {
         let clase = &config.clases[tipo as usize];
@@ -143,6 +169,7 @@ impl Enemigo {
             zona: (tipo == Tipo::Hexaedro).then_some((sitio, config.zona_hexaedros)),
             ruta: Vec::new(),
             ve: false,
+            turno: false,
             visto: None,
             olvido: 0.0,
             espera: 0.0,
@@ -153,8 +180,11 @@ impl Enemigo {
         }
     }
 
-    /// Lo cargado que está, de 0 a 1: es lo que brilla.
+    /// Lo cargado que está, de 0 a 1: es lo que brilla. Si espera su turno, poco.
     pub fn brillo(&self) -> f32 {
+        if self.ve && self.tipo.dispara() && !self.turno {
+            return 0.3;
+        }
         let total = if self.tipo == Tipo::Tetraedro {
             ENTRE_BARRERAS
         } else {
@@ -347,8 +377,8 @@ impl Enemigo {
 
     fn actuar(&mut self, segundos: f32, jugador: Option<Jugador>) -> Option<Acto> {
         let distancia = separacion(jugador?.sitio, self.cuerpo.sitio);
-        if self.tipo != Tipo::Tetraedro {
-            if self.ve && self.espera == 0.0 {
+        if self.tipo.dispara() {
+            if self.turno && self.ve && self.espera == 0.0 {
                 self.espera = self.cadencia;
                 return Some(Acto::Disparar);
             }

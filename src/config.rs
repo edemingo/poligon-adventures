@@ -66,6 +66,7 @@ pub struct Config {
     pub color_obstaculos: u32,
     pub color_dianas: u32,
     pub color_zona: u32,
+    pub color_zona_trazos: u32,
     /// Veces que se puede volver a empezar, contando la primera.
     pub vidas: usize,
     /// Lado de la zona segura de la salida, en veces lo que mide el icosaedro; 0, sin ella.
@@ -78,6 +79,8 @@ pub struct Config {
     pub clases: [Clase; 6],
     /// Huecos a los que ve un enemigo.
     pub vision_enemigos: f32,
+    /// Enemigos que pueden disparar al jugador a la vez. Los demás esperan su turno.
+    pub atacantes: usize,
     /// Segundos entre dos disparos de un enemigo.
     pub espera_enemigos: f32,
     /// Radio de la zona que vigila un hexaedro.
@@ -111,8 +114,9 @@ impl Default for Config {
             color_obstaculos: 0xC79A5B,
             color_dianas: 0xF38B47,
             color_zona: 0xFDD835,
+            color_zona_trazos: 0xE53935,
             vidas: 3,
-            zona_segura: 1.5,
+            zona_segura: 1.95,
             espera_curacion: 5.0,
             ritmo_curacion: 2.0,
             clases: TIPOS.map(|tipo| {
@@ -131,6 +135,7 @@ impl Default for Config {
                 }
             }),
             vision_enemigos: 8.0,
+            atacantes: 2,
             espera_enemigos: 3.0,
             zona_hexaedros: 3.0,
         }
@@ -176,7 +181,9 @@ impl Config {
             "espera-curacion" => self.espera_curacion = numero(nombre, valor, 0.0..=600.0)?,
             "ritmo-curacion" => self.ritmo_curacion = numero(nombre, valor, 0.1..=600.0)?,
             "color-zona" => self.color_zona = color(valor)?,
+            "color-zona-trazos" => self.color_zona_trazos = color(valor)?,
             "vidas" => self.vidas = numero(nombre, valor, 1..=99)?,
+            "atacantes" => self.atacantes = numero(nombre, valor, 0..=300)?,
             "vision-enemigos" => self.vision_enemigos = numero(nombre, valor, 1.0..=50.0)?,
             "espera-enemigos" => self.espera_enemigos = numero(nombre, valor, 0.2..=60.0)?,
             "zona-hexaedros" => self.zona_hexaedros = numero(nombre, valor, 1.0..=20.0)?,

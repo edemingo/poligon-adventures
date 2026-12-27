@@ -313,6 +313,7 @@ fn malla_tablero(config: &Config, tablero: &Tablero) -> Malla {
     let ([x, z], medio) = (tablero.inicio(), tablero.medio_seguro);
     if medio > 0.0 {
         const GROSOR: f32 = 0.05;
+        const TRAZOS: usize = 6;
         for (dx, dz, a, b) in [
             (-1.0, 0.0, 0.0, medio),
             (1.0, 0.0, 0.0, medio),
@@ -323,6 +324,21 @@ fn malla_tablero(config: &Config, tablero: &Tablero) -> Malla {
             let (a, b) = (a + GROSOR / 2.0, b + GROSOR / 2.0);
             let (min, max) = ([cx - a, 0.0, cz - b], [cx + a, 0.015, cz + b]);
             malla.caja(min, max, rgb(config.color_zona), Some(PROPIA));
+            // Encima, una línea discontinua igual de gruesa. Los trazos miden lo mismo que los
+            // huecos, y sobresalen una pizca para que no se mezclen los colores.
+            let largo = 2.0 * medio + GROSOR;
+            let trazo = largo / (2 * TRAZOS) as f32;
+            for i in 0..TRAZOS {
+                let desde = -largo / 2.0 + trazo * (2.0 * i as f32 + 0.5);
+                let (min, max) = if dx == 0.0 {
+                    let (min, max) = (min[2] - 0.001, max[2] + 0.001);
+                    ([x + desde, 0.0, min], [x + desde + trazo, 0.02, max])
+                } else {
+                    let (min, max) = (min[0] - 0.001, max[0] + 0.001);
+                    ([min, 0.0, z + desde], [max, 0.02, z + desde + trazo])
+                };
+                malla.caja(min, max, rgb(config.color_zona_trazos), Some(PROPIA));
+            }
         }
     }
 

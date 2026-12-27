@@ -35,7 +35,7 @@ mira. Se gana eliminando a todos los enemigos y se pierde al quedarse sin vidas.
   varias caras nunca elimina si quedaba alguna.
 - Hay tres vidas. Al perder una se vuelve entero al punto de partida, con los enemigos tal como
   estaban.
-- El cuadrado amarillo de la salida es una zona segura: dentro, los enemigos no te ven, no entran
+- El cuadrado amarillo y rojo de la salida es una zona segura: dentro, los enemigos no te ven, no entran
   y sus disparos se deshacen en el borde. Desde ella tampoco
   se puede disparar: la mira se pone roja.
 - Quieto 5 segundos y sin recibir daño, se empieza a recuperar una cara cada 2 segundos, hasta
@@ -57,6 +57,8 @@ mira. Se gana eliminando a todos los enemigos y se pierde al quedarse sin vidas.
 - Los dos estrellados están desactivados: `estrellados` y `grandes-estrellados` valen 0.
 - Ven a 8 huecos si no hay un muro en medio, y disparan una vez cada 3 segundos. Cuanto más
   brillan, menos les falta para el siguiente disparo.
+- Solo dos pueden dispararte a la vez (`atacantes`). Los demás se acercan, pero esperan su turno
+  casi apagados, hasta que uno de los dos cae o te pierde de vista. Los tetraedros no cuentan.
 - Al perderte de vista, van adonde te vieron por última vez y luego vuelven a su ronda.
 - Las barreras del tetraedro salen delante de donde vas. No se pueden saltar, pero se rompen de
   un disparo y desaparecen solas a los 10 segundos. Solo te paran a ti: los enemigos y sus

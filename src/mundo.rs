@@ -3,7 +3,7 @@
 use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
-use crate::enemigos::{Acto, Enemigo, Jugador, TIPOS};
+use crate::enemigos::{Acto, Enemigo, Jugador, TIPOS, repartir_turnos};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
 use crate::tablero::{CUERPO, Cuadro, Tablero};
@@ -212,6 +212,7 @@ pub struct Mundo {
     pub herido: f32,
     pub enemigos: Vec<Enemigo>,
     pub total_enemigos: usize,
+    atacantes: usize,
     pub barreras: Vec<Barrera>,
     pub losas: Vec<Losa>,
     pub disparos: Vec<Disparo>,
@@ -264,6 +265,7 @@ impl Mundo {
             ritmo_curacion: config.ritmo_curacion,
             herido: f32::INFINITY,
             total_enemigos: enemigos.len(),
+            atacantes: config.atacantes,
             enemigos,
             barreras: Vec::new(),
             losas: Vec::new(),
@@ -450,6 +452,7 @@ impl Mundo {
             sitio: self.cuerpo.sitio,
             centro: self.centro(),
         });
+        repartir_turnos(&mut self.enemigos, self.atacantes, jugador);
         let mut enemigos = std::mem::take(&mut self.enemigos);
         for i in 0..enemigos.len() {
             let mut otros: Vec<_> = (enemigos.iter().enumerate())
@@ -1073,6 +1076,52 @@ mod tests {
     }
 
     #[test]
+    fn solo_disparan_dos_a_la_vez_y_el_turno_pasa_a_otro() {
+        let quien = |m: &Mundo| -> Vec<u32> {
+            let mut colores: Vec<_> = m.disparos.iter().map(|d| d.color).collect();
+            colores.sort();
+            colores.dedup();
+            colores
+        };
+        let mut m = mundo("");
+        let config = Config::default();
+        // Cinco que disparan alrededor, y cada uno con su color para reconocerlo.
+        for (i, sitio) in [[5.5, 2.5], [2.5, 5.5], [8.5, 5.5], [5.5, 9.5], [1.5, 1.5]]
+            .into_iter()
+            .enumerate()
+        {
+            let mut e = Enemigo::new(Tipo::Hexaedro, sitio, &config);
+            e.color = i as u32;
+            m.enemigos.push(e);
+        }
+        m.enemigos
+            .push(Enemigo::new(Tipo::Tetraedro, [9.5, 9.5], &config));
+        let mut vistos = Vec::new();
+        for _ in 0..600 {
+            m.avanzar(DT, &Ordenes::default());
+            vistos.extend(quien(&m));
+        }
+        vistos.sort();
+        vistos.dedup();
+        assert_eq!(vistos.len(), 2, "{vistos:?}");
+        // El tetraedro no gasta turno, y sigue a lo suyo.
+        assert!(!m.barreras.is_empty() || m.cuerpo.solido.quedan() < 14);
+
+        // Al eliminar a uno de los dos, entra otro.
+        let fuera = vistos[0];
+        m.enemigos.retain(|e| e.color != fuera);
+        let mut nuevos = Vec::new();
+        for _ in 0..300 {
+            m.avanzar(DT, &Ordenes::default());
+            nuevos.extend(quien(&m));
+        }
+        nuevos.sort();
+        nuevos.dedup();
+        assert_eq!(nuevos.len(), 2, "{nuevos:?}");
+        assert!(nuevos.contains(&vistos[1]) && !nuevos.contains(&fuera));
+    }
+
+    #[test]
     fn cada_uno_va_a_su_velocidad() {
         for (tipo, parte) in TIPOS.into_iter().zip([0.75, 0.8, 0.8, 0.8, 0.85, 0.85]) {
             let mut m = con_enemigo("", tipo, [5.5, 0.5]);
@@ -1214,10 +1263,10 @@ mod tests {
             }
             // Fuera lo ven. Si vuelve a entrar, lo que ya venía se deshace en el borde.
             m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &config)];
-            m.cuerpo.sitio = [5.5, 4.8];
+            m.cuerpo.sitio = [5.5, 4.6];
             while m.disparos.is_empty() && m.losas.is_empty() && m.reloj < 30.0 {
                 m.avanzar(DT, &Ordenes::default());
-                m.cuerpo.sitio = [5.5, 4.8];
+                m.cuerpo.sitio = [5.5, 4.6];
             }
             assert!(m.enemigos[0].ve, "{tipo:?}");
             assert!(m.reloj < 30.0, "{tipo:?}");
