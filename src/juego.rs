@@ -43,12 +43,12 @@ const SIN_QUERER: f32 = 0.6;
 const NOMBRE: &str = "ICO Adventures";
 const LOGO: &[u8] = include_bytes!("../logo.png");
 
-const OBJETIVO: &str = "Objetivo: eliminar a todos los enemigos del laberinto";
+const OBJETIVO: &str = "Objective: destroy all the enemies in the maze";
 
 const AYUDA: &str = "\
-Ratón: mover la mira      Botón izquierdo: disparar
-Flechas o W A S D: rodar hacia la mira, a los lados o atrás
-Espacio: saltar      Esc: pausa";
+Mouse: aim      Left button: shoot
+Arrows or W A S D: roll towards the crosshair, sideways or back
+Space: jump      Esc: pause";
 
 impl Juego {
     fn new(config: Config, tablero: Tablero, guion: Option<Guion>) -> Self {
@@ -236,19 +236,19 @@ impl Juego {
             );
         }
         let mundo = &self.mundo;
-        let mut lineas = vec![format!("Vidas: {}", mundo.vidas), {
+        let mut lineas = vec![format!("Lives: {}", mundo.vidas), {
             let s = &mundo.cuerpo.solido;
-            format!("Caras: {} de {}", s.quedan(), s.total())
+            format!("Faces: {} of {}", s.quedan(), s.total())
         }];
         if mundo.total_enemigos > 0 {
             lineas.push(format!(
-                "Enemigos: {} de {}",
+                "Enemies: {} of {}",
                 mundo.enemigos.len(),
                 mundo.total_enemigos
             ));
         }
         if mundo.total_dianas > 0 {
-            lineas.push(format!("Dianas: {}", mundo.dianas.len()));
+            lineas.push(format!("Targets: {}", mundo.dianas.len()));
         }
         let esquina = zona.left_top() + vec2(16.0, 14.0);
         texto(pintor, esquina, Align2::LEFT_TOP, 20.0, &lineas.join("\n"));
@@ -364,16 +364,16 @@ impl Juego {
         let pintor = ui.painter();
         pintor.rect_filled(zona, 0.0, Color32::from_black_alpha(130));
         let (titulo, fila) = match self.mundo.fin() {
-            Some(Final::Victoria) => ("¡Victoria!", FINAL),
-            Some(Final::Derrota) => ("Fin de la partida", FINAL),
-            None => ("Pausa", PAUSA),
+            Some(Final::Victoria) => ("Victory!", FINAL),
+            Some(Final::Derrota) => ("Game over", FINAL),
+            None => ("Paused", PAUSA),
         };
         let centro = zona.center();
         if self.mundo.total_enemigos > 0 {
             let linea = match self.mundo.fin() {
-                Some(Final::Victoria) => "Has eliminado a todos los enemigos del laberinto".into(),
+                Some(Final::Victoria) => "You destroyed all the enemies in the maze".into(),
                 Some(Final::Derrota) => {
-                    format!("Enemigos sin eliminar: {}", self.mundo.enemigos.len())
+                    format!("Enemies left: {}", self.mundo.enemigos.len())
                 }
                 None => OBJETIVO.to_owned(),
             };
