@@ -70,12 +70,13 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 
 ## Muros, obstáculos y bloques
 
-Los muros grises paran al icosaedro y a los disparos. Los obstáculos bajos se saltan, o se
+Los muros rosados paran al icosaedro y a los disparos. Los obstáculos bajos se saltan, o se
 puede uno subir a ellos.
 
-Los bloques rosados son cuatro veces más altos que el icosaedro (`altura-bloques`). Se sube a
-ellos rodando por sus rampas, y se puede uno dejar caer desde arriba sin hacerse daño. Los
-enemigos también suben, bajan y se dejan caer, salvo que vigilen una zona que no llegue.
+Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el icosaedro
+(`altura-bloques`). Se sube a ellos rodando por sus rampas, y se puede uno dejar caer desde
+arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
+una zona que no llegue.
 
 El mapa inicial, `mapa1.txt`, mide 60 x 60 huecos y tiene ocho bloques con dos rampas cada uno.
 
