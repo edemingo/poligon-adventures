@@ -1,7 +1,8 @@
 # ICO Adventures
 
 Diriges un icosaedro de cristal verde que rueda sobre sus caras y dispara hacia el punto de
-mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al quedarse sin vidas.
+mira. El objetivo de cada nivel es eliminar a todos los enemigos del laberinto; se pierde al
+quedarse sin vidas.
 
     cargo run
 
@@ -18,6 +19,18 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 | Dos direcciones a la vez | Rueda en diagonal, a la misma velocidad |
 | Espacio | Salta |
 | Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo o se cierra |
+
+## Niveles
+
+Hay once, cada uno con más enemigos que el anterior: de 18 a 38. Al superar uno empieza una
+cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con todas las
+vidas y las caras. Al perder, o con RESTART en la pausa, se repite el nivel. Después del último
+se gana la partida, y PLAY AGAIN vuelve al primero.
+
+Los mapas están en `plantilla`, en `icosaedro.conf`, separados por comas y en el orden en que se
+juegan. Para empezar por otro, o jugar solo uno:
+
+    cargo run -- --plantilla mapa7.txt,mapa8.txt
 
 ## Energía y brillo
 
@@ -88,11 +101,11 @@ Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el ic
 arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
 una zona que no llegue.
 
-El mapa inicial, `mapa1.txt`, mide 60 x 60 huecos y tiene ocho bloques con dos rampas cada uno.
+En los mapas del juego, cada bloque tiene dos rampas.
 
 ## Mapas
 
-Un mapa es un fichero de texto que se elige con `plantilla` en `icosaedro.conf`:
+Un mapa es un fichero de texto que se añade a la lista de `plantilla` en `icosaedro.conf`:
 
 ```text
 # Un comentario
@@ -131,4 +144,5 @@ mapa, salvo `plantilla`, `bloqueados` y `obstaculos`, y en la línea de comandos
 
     cargo run -- --plantilla ninguna --bloqueados 60 --dianas 12
 
-De menos a más prioridad: el fichero, el mapa y la línea de comandos.
+De menos a más prioridad: el fichero, el mapa y la línea de comandos. Del `mapa2.txt` en
+adelante, cada mapa dice cuántos enemigos tiene: para cambiarlos hay que hacerlo en él.

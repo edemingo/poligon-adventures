@@ -72,6 +72,8 @@ impl Tipo {
 const REACCION: f32 = 0.6;
 /// Segundos que sigue buscando donde lo vio por última vez.
 const OLVIDO: f32 = 2.0;
+/// Sitios que prueba de una vez al elegir adónde va en su ronda.
+const INTENTOS: usize = 2;
 /// Segundos entre dos cálculos del camino en una persecución.
 const RECALCULAR: f32 = 0.5;
 /// Un tetraedro: distancias a las que lanza una losa y a las que levanta una barrera,
@@ -175,7 +177,8 @@ impl Enemigo {
             espera: 0.0,
             aviso: None,
             recalcular: 0.0,
-            descanso: 0.0,
+            // Cada uno empieza su ronda en un momento, para no calcularlas todas a la vez.
+            descanso: (sitio[0] * 0.37 + sitio[1] * 0.61).fract(),
             atascado: 0.0,
         }
     }
@@ -329,6 +332,9 @@ impl Enemigo {
             if self.descanso <= 0.0 {
                 self.descanso = 0.4 + azar.parte();
                 self.ruta = self.ronda(tablero, azar);
+                if self.ruta.is_empty() {
+                    self.descanso = 0.1;
+                }
             }
         }
         self.siguiente(tablero)
@@ -337,7 +343,8 @@ impl Enemigo {
     fn ronda(&self, tablero: &Tablero, azar: &mut Azar) -> Vec<[f32; 2]> {
         let dentro =
             |p: [f32; 2]| (self.zona).is_none_or(|(casa, radio)| separacion(p, casa) <= radio);
-        for _ in 0..30 {
+        // Si no encuentra adónde ir, lo intenta otra vez al rato: buscar camino es lento.
+        for _ in 0..INTENTOS {
             let destino = match self.zona {
                 Some((casa, radio)) => casa.map(|c| c + (azar.parte() * 2.0 - 1.0) * radio),
                 None => [tablero.columnas, tablero.filas].map(|total| azar.parte() * total as f32),

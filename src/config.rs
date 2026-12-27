@@ -41,7 +41,9 @@ pub struct Config {
     pub columnas: usize,
     pub filas: usize,
     pub divisiones: usize,
-    /// Fichero del mapa; vacío para hacerlo al azar.
+    /// Fichero del mapa de cada nivel, por orden; vacío para hacerlo al azar.
+    pub mapas: Vec<String>,
+    /// El del nivel de esta configuración.
     pub mapa: String,
     pub bloqueados: usize,
     pub obstaculos: usize,
@@ -105,6 +107,7 @@ impl Default for Config {
             columnas: 20,
             filas: 20,
             divisiones: 5,
+            mapas: vec![String::new()],
             mapa: String::new(),
             bloqueados: 30,
             obstaculos: 15,
@@ -173,7 +176,12 @@ impl Config {
             "verticales" => self.filas = numero(nombre, valor, 3..=100)?,
             "divisiones" => self.divisiones = numero(nombre, valor, 1..=10)?,
             "plantilla" => {
-                self.mapa = if valor == "ninguna" { "" } else { valor }.into();
+                let mapas = valor.split(',').map(|m| match m.trim() {
+                    "" => Err(format!("falta el nombre de un mapa en '{valor}'")),
+                    "ninguna" => Ok(String::new()),
+                    m => Ok(m.to_owned()),
+                });
+                self.mapas = mapas.collect::<Result<_, _>>()?;
             }
             "bloqueados" => self.bloqueados = numero(nombre, valor, 0..=2499)?,
             "con-obstaculos" => self.con_obstaculos = numero(nombre, valor, 0..=1)? == 1,
@@ -287,25 +295,29 @@ impl Config {
         Ok(())
     }
 
-    /// Reúne la configuración y el texto del mapa, si lo hay. De menos a más prioridad:
-    /// valores del programa, fichero, mapa y línea de comandos.
+    /// Reúne la configuración y el texto del mapa, si lo hay, de cada nivel. De menos a más
+    /// prioridad: valores del programa, fichero, mapa y línea de comandos.
     pub fn leer(
         fichero: &str,
         args: &[String],
         cargar: impl Fn(&str) -> Result<String, String>,
-    ) -> Result<(Self, Option<String>), String> {
+    ) -> Result<Vec<(Self, Option<String>)>, String> {
         let mut config = Self::default();
         config.aplicar_fichero(fichero)?;
         let mut con_args = config.clone();
         con_args.aplicar_args(args)?;
-        if con_args.mapa.is_empty() {
-            return Ok((con_args, None));
-        }
-        let texto = cargar(&con_args.mapa)?;
-        config.mapa = con_args.mapa;
-        config.aplicar_mapa(&texto)?;
-        config.aplicar_args(args)?;
-        Ok((config, Some(texto)))
+        let nivel = |mapa: &String| {
+            if mapa.is_empty() {
+                return Ok((con_args.clone(), None));
+            }
+            let texto = cargar(mapa)?;
+            let mut config = config.clone();
+            config.mapa = mapa.clone();
+            config.aplicar_mapa(&texto)?;
+            config.aplicar_args(args)?;
+            Ok((config, Some(texto)))
+        };
+        con_args.mapas.iter().map(nivel).collect()
     }
 }
 
@@ -347,7 +359,7 @@ mod tests {
 
     fn leer(fichero: &str, mapa: &str, args: &[&str]) -> Result<Config, String> {
         let args: Vec<_> = args.iter().map(|a| a.to_string()).collect();
-        Config::leer(fichero, &args, |_| Ok(mapa.into())).map(|(c, _)| c)
+        Config::leer(fichero, &args, |_| Ok(mapa.into())).map(|mut niveles| niveles.remove(0).0)
     }
 
     #[test]
@@ -365,12 +377,41 @@ mod tests {
     }
 
     #[test]
+    fn los_mapas_son_una_lista_y_cada_uno_tiene_sus_parametros() {
+        let fichero = "plantilla = a, b.txt ,ninguna\nvelocidad = 2\ntetraedros = 9";
+        let cargar = |nombre: &str| Ok(format!("tetraedros = {}", nombre.len()));
+        let niveles = Config::leer(fichero, &["--velocidad=3".into()], cargar).unwrap();
+        let vistos: Vec<_> = (niveles.iter())
+            .map(|(c, texto)| {
+                (
+                    c.mapa.as_str(),
+                    c.clases[0].cuantos,
+                    c.velocidad,
+                    texto.is_some(),
+                )
+            })
+            .collect();
+        // Lo que dice un mapa no pasa al siguiente.
+        assert_eq!(
+            vistos,
+            [
+                ("a", 1, 3.0, true),
+                ("b.txt", 5, 3.0, true),
+                ("", 9, 3.0, false)
+            ]
+        );
+        let falla = |nombre: &str| Err(format!("no está {nombre}"));
+        assert!(Config::leer("plantilla = a,b", &[], falla).is_err());
+    }
+
+    #[test]
     fn cada_tipo_de_enemigo_tiene_sus_parametros() {
         let fichero = "estrellados = 1\ngrandes-estrellados = 2\nlentitud-tetraedros = 30\n\
                        dano-dodecaedros = 5\ncolor-grandes-estrellados = 010203";
         let c = leer(fichero, "", &[]).unwrap().clases;
         assert_eq!((c[4].cuantos, c[5].cuantos), (1, 2));
         assert_eq!((c[0].lentitud, c[3].dano, c[5].color), (30.0, 5, 0x010203));
+        assert!(leer("plantilla = a.txt,,b.txt", "", &[]).is_err());
         assert!(leer("x-octaedros = 1", "", &[]).is_err());
     }
 
@@ -399,17 +440,13 @@ mod tests {
     #[test]
     fn lo_que_trae_el_programa_es_valido() {
         let fichero = include_str!("../icosaedro.conf");
-        let mapa = include_str!("../mapa1.txt");
-        let (config, texto) = Config::leer(fichero, &[], |_| Ok(mapa.into())).unwrap();
-        let tablero = crate::Tablero::new(&config, texto.as_deref()).unwrap();
-        assert!(!tablero.aislados());
-        // El .conf trae los mismos valores que el programa, salvo el mapa.
-        let programa = Config {
-            mapa: config.mapa.clone(),
-            ..Config::default()
-        };
         let mut solo_fichero = Config::default();
         solo_fichero.aplicar_fichero(fichero).unwrap();
+        // El .conf trae los mismos valores que el programa, salvo los mapas.
+        let programa = Config {
+            mapas: solo_fichero.mapas.clone(),
+            ..Config::default()
+        };
         assert_eq!(format!("{solo_fichero:?}"), format!("{programa:?}"));
     }
 }

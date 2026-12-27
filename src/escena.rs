@@ -804,6 +804,8 @@ struct Imagen {
 struct Pintor {
     programa: glow::Program,
     tablero: Buffer,
+    /// El tablero de otro nivel, que todavía no está en la tarjeta gráfica.
+    nuevo: Option<Malla>,
     movil: Buffer,
     luz: Buffer,
     cielo: V3,
@@ -813,6 +815,9 @@ struct Pintor {
 
 impl Pintor {
     fn pintar(&mut self, gl: &glow::Context, imagen: &Imagen) {
+        if let Some(malla) = self.nuevo.take() {
+            self.tablero.cargar(gl, &malla);
+        }
         // SAFETY: llamadas de OpenGL con el contexto activo. Al terminar egui repone su
         // estado, salvo la profundidad y las caras ocultas, que se dejan como estaban.
         unsafe {
@@ -884,21 +889,32 @@ pub struct Escena {
 
 impl Escena {
     pub fn new(gl: &glow::Context, config: &Config, tablero: &Tablero) -> Result<Self, String> {
-        let mut pintor = Pintor {
+        let pintor = Pintor {
             programa: compilar(gl)?,
             tablero: Buffer::new(gl)?,
+            nuevo: Some(malla_tablero(config, tablero)),
             movil: Buffer::new(gl)?,
             luz: Buffer::new(gl)?,
             cielo: rgb(config.color_cielo),
             lineas: rgb(config.color_lineas),
             divisiones: tablero.divisiones as f32,
         };
-        pintor.tablero.cargar(gl, &malla_tablero(config, tablero));
         Ok(Self {
             pintor: Arc::new(Mutex::new(pintor)),
             color: rgb(config.color),
             color_dianas: rgb(config.color_dianas),
         })
+    }
+
+    /// Pone el tablero y los colores de otro nivel.
+    pub fn cambiar(&mut self, config: &Config, tablero: &Tablero) {
+        let mut pintor = self.pintor.lock().unwrap_or_else(|e| e.into_inner());
+        pintor.nuevo = Some(malla_tablero(config, tablero));
+        pintor.cielo = rgb(config.color_cielo);
+        pintor.lineas = rgb(config.color_lineas);
+        pintor.divisiones = tablero.divisiones as f32;
+        self.color = rgb(config.color);
+        self.color_dianas = rgb(config.color_dianas);
     }
 
     pub fn dibujar(&self, ui: &egui::Ui, zona: Rect, mundo: &Mundo, camara: &Camara) {

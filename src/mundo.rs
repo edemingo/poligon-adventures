@@ -306,13 +306,17 @@ impl Mundo {
         if self.vidas == 0 {
             return (self.eliminado == Some(0.0)).then_some(Final::Derrota);
         }
-        let ganada = if self.total_enemigos > 0 {
+        let quieto = self.destellos.is_empty() && self.particulas.is_empty();
+        (self.ganada() && quieto && self.vivo()).then_some(Final::Victoria)
+    }
+
+    /// Si ya se ha cumplido el objetivo.
+    fn ganada(&self) -> bool {
+        if self.total_enemigos > 0 {
             self.enemigos.is_empty()
         } else {
             self.total_dianas > 0 && self.dianas.is_empty()
-        };
-        let quieto = self.destellos.is_empty() && self.particulas.is_empty();
-        (ganada && quieto && self.vivo()).then_some(Final::Victoria)
+        }
     }
 
     /// Si está en el tablero, y no esperando a volver.
@@ -653,7 +657,8 @@ impl Mundo {
     /// El jugador recibe un impacto que viene de una dirección.
     fn herir(&mut self, dano: usize, desde: V3) {
         let centro = self.centro();
-        if dano == 0 || self.a_salvo() {
+        // Lo que aún vuele al eliminar al último ya no hace daño.
+        if dano == 0 || self.a_salvo() || self.ganada() {
             return;
         }
         (self.herido, self.quieto) = (0.0, 0.0);

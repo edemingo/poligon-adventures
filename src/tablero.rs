@@ -623,15 +623,28 @@ mod tests {
     }
 
     #[test]
-    fn el_mapa_inicial_es_grande_y_cada_bloque_tiene_dos_rampas() {
-        let texto = include_str!("../mapa1.txt");
-        let config = Config {
-            columnas: 60,
-            filas: 60,
-            ..Config::default()
-        };
-        let t = Tablero::new(&config, Some(texto)).unwrap();
-        assert!(!t.aislados());
+    fn se_llega_a_todas_partes_en_los_once_niveles_y_cada_bloque_tiene_dos_rampas() {
+        // Las pruebas se ejecutan en la carpeta del proyecto, donde están los mapas.
+        let niveles = Config::leer(include_str!("../icosaedro.conf"), &[], |mapa| {
+            std::fs::read_to_string(mapa).map_err(|e| format!("{mapa}: {e}"))
+        });
+        let niveles = niveles.unwrap();
+        assert_eq!(niveles.len(), 11);
+        let mut antes = 0;
+        for (config, texto) in niveles {
+            let (mapa, texto) = (&config.mapa, texto.unwrap());
+            let t = Tablero::new(&config, Some(&texto)).unwrap();
+            comprobar(mapa, &texto, &t);
+            // Cada nivel tiene más enemigos que el anterior, y caben todos.
+            let cuantos = config.clases.iter().map(|c| c.cuantos).sum();
+            assert!(cuantos > antes, "{mapa}");
+            antes = cuantos;
+            assert_eq!(crate::mundo::Mundo::new(&config, t).total_enemigos, cuantos);
+        }
+    }
+
+    fn comprobar(mapa: &str, texto: &str, t: &Tablero) {
+        assert!(!t.aislados(), "{mapa}");
         // De todas partes se puede volver a la salida: nadie se queda encerrado al caer.
         let inicio = t.inicio().map(|c| (c * t.divisiones as f32) as usize);
         let (ancho, largo) = (t.ancho(), t.largo());
@@ -646,13 +659,14 @@ mod tests {
                 }
             }
         }
-        assert!((0..vuelve.len()).all(|i| vuelve[i] || !t.cabe(i % ancho, i / ancho)));
+        let encerrado = (0..vuelve.len()).any(|i| !vuelve[i] && t.cabe(i % ancho, i / ancho));
+        assert!(!encerrado, "{mapa}");
         // Por cada bloque, las rampas que acaban en él.
         let bloques: Vec<_> = (texto.split_whitespace())
             .filter_map(|p| p.strip_prefix('b')?.split_once(','))
             .filter_map(|(c, f)| Some((leer_tramo(c, 1)?, leer_tramo(f, 1)?)))
             .collect();
-        assert_eq!(bloques.len(), 8);
+        assert!(bloques.len() >= 3, "{mapa}");
         for (cols, fils) in bloques {
             let suyas = t.rampas().iter().filter(|r| {
                 let mut fin = [0, 1].map(|i| (r.min[i] + r.max[i]) / 2.0);
@@ -663,7 +677,7 @@ mod tests {
                 };
                 cols.contains(&(fin[0] as usize)) && fils.contains(&(fin[1] as usize))
             });
-            assert_eq!(suyas.count(), 2, "{cols:?} {fils:?}");
+            assert_eq!(suyas.count(), 2, "{mapa} {cols:?} {fils:?}");
         }
     }
 

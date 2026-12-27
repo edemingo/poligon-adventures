@@ -1,10 +1,9 @@
 //! La ventana: teclado, ratón, marcadores y pausa.
 
-use crate::Guion;
 use crate::config::Config;
 use crate::escena::{Camara, Escena};
 use crate::mundo::{self, Final, Mundo, Ordenes};
-use crate::tablero::Tablero;
+use crate::{Guion, Niveles};
 use eframe::egui::{
     self, Align2, CentralPanel, Color32, CursorGrab, CursorIcon, Event, FontId, Frame, Key,
     MouseWheelUnit, PointerButton, Rect, Role, Sense, Stroke, TextureHandle, ViewportBuilder,
@@ -12,7 +11,12 @@ use eframe::egui::{
 };
 
 struct Juego {
+    niveles: Niveles,
+    /// El que se está jugando, desde 0, y su configuración.
+    nivel: usize,
     config: Config,
+    /// Segundos que faltan para pasar al siguiente, si ya se ha superado este.
+    cuenta: Option<f32>,
     mundo: Mundo,
     camara: Camara,
     escena: Option<Escena>,
@@ -38,6 +42,8 @@ enum Opcion {
 /// Segundos que tardan en funcionar los botones al acabar una partida: quien está disparando
 /// no los pulsa sin querer.
 const SIN_QUERER: f32 = 0.6;
+/// Segundos de la cuenta atrás entre un nivel y el siguiente.
+const CUENTA: f32 = 5.0;
 
 /// Nombre del juego, el del logo.
 const NOMBRE: &str = "ICO Adventures";
@@ -51,11 +57,15 @@ Arrows or W A S D: roll towards the crosshair, sideways or back
 Space: jump      Esc: pause";
 
 impl Juego {
-    fn new(config: Config, tablero: Tablero, guion: Option<Guion>) -> Self {
+    fn new(niveles: Niveles, guion: Option<Guion>) -> Self {
+        let (config, tablero) = niveles[0].clone();
         let mundo = Mundo::new(&config, tablero);
         let mut camara = Camara::new(config.apertura);
         camara.seguir(mundo.centro(), &mundo.tablero, 0.0);
         Self {
+            niveles,
+            nivel: 0,
+            cuenta: None,
             config,
             mundo,
             camara,
@@ -69,10 +79,40 @@ impl Juego {
         }
     }
 
-    fn otra_partida(&mut self) {
-        self.mundo = Mundo::new(&self.config, self.mundo.tablero.clone());
+    /// Empieza un nivel desde el principio, con todas las vidas y las caras.
+    fn empezar(&mut self, nivel: usize) {
+        let (config, tablero) = self.niveles[nivel].clone();
+        if let Some(escena) = &mut self.escena
+            && nivel != self.nivel
+        {
+            escena.cambiar(&config, &tablero);
+        }
+        (self.nivel, self.cuenta, self.gatillo) = (nivel, None, false);
+        self.mundo = Mundo::new(&config, tablero);
+        self.config = config;
         // La cámara se queda como la haya dejado la rueda.
         self.camara = Camara::new(self.camara.apertura_pedida());
+    }
+
+    /// Cómo ha acabado la partida. Superar un nivel no la acaba si queda otro.
+    fn fin(&self) -> Option<Final> {
+        (self.mundo.fin()).filter(|fin| *fin == Final::Derrota || self.es_el_ultimo())
+    }
+
+    fn es_el_ultimo(&self) -> bool {
+        self.nivel + 1 == self.niveles.len()
+    }
+
+    /// Al superar un nivel, cuenta los segundos y pasa al siguiente.
+    fn contar(&mut self, segundos: f32) {
+        self.cuenta = match self.cuenta {
+            Some(falta) => Some(falta - segundos),
+            None if self.es_el_ultimo() => None,
+            None => (self.mundo.fin() == Some(Final::Victoria)).then_some(CUENTA),
+        };
+        if self.cuenta.is_some_and(|falta| falta <= 0.0) {
+            self.empezar(self.nivel + 1);
+        }
     }
 
     /// Atrapa o suelta el ratón.
@@ -157,7 +197,7 @@ impl Juego {
         let ctx = ui.ctx().clone();
         let (escape, foco, segundos) =
             ui.input(|i| (i.key_pressed(Key::Escape), i.focused, i.stable_dt.min(0.1)));
-        if self.jugando && (escape || !foco || self.mundo.fin().is_some()) {
+        if self.jugando && (escape || !foco || self.fin().is_some()) {
             self.jugar(&ctx, false);
         } else if !self.jugando {
             self.parado += segundos;
@@ -167,6 +207,7 @@ impl Juego {
             // Apretado dispara sin parar hasta quedarse sin energía. Para seguir hay que volver a
             // apretar.
             self.gatillo &= !self.mundo.agotado();
+            self.contar(segundos);
         }
         self.camara
             .seguir(self.mundo.centro(), &self.mundo.tablero, segundos);
@@ -180,6 +221,9 @@ impl Juego {
         }
         self.marcadores(ui, zona);
         if self.jugando {
+            if let Some(falta) = self.cuenta {
+                self.anuncio(ui, zona, falta);
+            }
             ctx.request_repaint();
         } else {
             let opcion = self.cartel(ui, zona);
@@ -193,7 +237,9 @@ impl Juego {
             Some(Opcion::Cerrar) => ctx.send_viewport_cmd(ViewportCommand::Close),
             Some(Opcion::Seguir) => self.jugar(ctx, true),
             Some(Opcion::Otra) => {
-                self.otra_partida();
+                // Al perder se repite el nivel; después del último, se vuelve al primero.
+                let ganada = self.fin() == Some(Final::Victoria);
+                self.empezar(if ganada { 0 } else { self.nivel });
                 self.jugar(ctx, true);
             }
         }
@@ -252,10 +298,17 @@ impl Juego {
             );
         }
         let mundo = &self.mundo;
-        let mut lineas = vec![format!("Lives: {}", mundo.vidas), {
-            let s = &mundo.cuerpo.solido;
-            format!("Faces: {} of {}", s.quedan(), s.total())
-        }];
+        let mut lineas = Vec::new();
+        if self.niveles.len() > 1 {
+            lineas.push(format!(
+                "Level: {} of {}",
+                self.nivel + 1,
+                self.niveles.len()
+            ));
+        }
+        lineas.push(format!("Lives: {}", mundo.vidas));
+        let solido = &mundo.cuerpo.solido;
+        lineas.push(format!("Faces: {} of {}", solido.quedan(), solido.total()));
         if mundo.total_enemigos > 0 {
             lineas.push(format!(
                 "Enemies: {} of {}",
@@ -375,18 +428,38 @@ impl Juego {
         elegida
     }
 
+    /// La cuenta atrás para el nivel siguiente. Mientras, se puede seguir rodando.
+    fn anuncio(&self, ui: &egui::Ui, zona: Rect, falta: f32) {
+        let (pintor, centro) = (ui.painter(), zona.center());
+        let franja = Rect::from_center_size(centro - vec2(0.0, 130.0), vec2(zona.width(), 210.0));
+        pintor.rect_filled(franja, 0.0, Color32::from_black_alpha(150));
+        let segundos = falta.ceil().max(1.0);
+        for (alto, tamano, linea) in [
+            (200.0, 40.0, format!("Level {} complete!", self.nivel + 1)),
+            (150.0, 20.0, format!("Level {} starts in", self.nivel + 2)),
+            (85.0, 72.0, format!("{segundos}")),
+        ] {
+            let sitio = centro - vec2(0.0, alto);
+            texto(pintor, sitio, Align2::CENTER_CENTER, tamano, &linea);
+        }
+    }
+
     /// La pausa y los finales. Devuelve lo que se elige.
     fn cartel(&self, ui: &egui::Ui, zona: Rect) -> Option<Opcion> {
         let pintor = ui.painter();
         pintor.rect_filled(zona, 0.0, Color32::from_black_alpha(130));
-        let (titulo, fila) = match self.mundo.fin() {
+        let fin = self.fin();
+        let (titulo, fila) = match fin {
             Some(Final::Victoria) => ("Victory!", FINAL),
             Some(Final::Derrota) => ("Game over", FINAL),
             None => ("Paused", PAUSA),
         };
         let centro = zona.center();
         if self.mundo.total_enemigos > 0 {
-            let linea = match self.mundo.fin() {
+            let linea = match fin {
+                Some(Final::Victoria) if self.niveles.len() > 1 => {
+                    format!("You completed all {} levels", self.niveles.len())
+                }
                 Some(Final::Victoria) => "You destroyed all the enemies in the maze".into(),
                 Some(Final::Derrota) => {
                     format!("Enemies left: {}", self.mundo.enemigos.len())
@@ -410,7 +483,7 @@ impl Juego {
             17.0,
             AYUDA,
         );
-        let activos = self.mundo.fin().is_none() || self.parado > SIN_QUERER;
+        let activos = fin.is_none() || self.parado > SIN_QUERER;
         if !activos {
             ui.ctx().request_repaint();
         }
@@ -499,14 +572,15 @@ impl eframe::App for Juego {
     }
 }
 
-pub fn abrir(config: Config, tablero: Tablero, guion: Option<Guion>) -> Result<(), String> {
+pub fn abrir(niveles: Niveles, guion: Option<Guion>) -> Result<(), String> {
+    let config = &niveles[0].0;
     let opciones = eframe::NativeOptions {
         viewport: ViewportBuilder::default().with_inner_size([config.ancho, config.alto]),
         depth_buffer: 24,
         multisampling: 4,
         ..Default::default()
     };
-    let mut juego = Juego::new(config, tablero, guion);
+    let mut juego = Juego::new(niveles, guion);
     eframe::run_native(
         NOMBRE,
         opciones,
@@ -526,6 +600,7 @@ pub fn abrir(config: Config, tablero: Tablero, guion: Option<Guion>) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tablero::Tablero;
     use eframe::egui::{Modifiers, RawInput, pos2};
 
     /// Pasa unos fotogramas. Devuelve si en alguno se ha pedido cerrar la ventana.
@@ -588,7 +663,7 @@ mod tests {
         }
         .sin_enemigos();
         let tablero = Tablero::new(&config, Some("")).unwrap();
-        Juego::new(config, tablero, None)
+        Juego::new(vec![(config, tablero)], None)
     }
 
     #[test]
@@ -659,6 +734,58 @@ mod tests {
         pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
         pulsar(&ctx, &mut j, &PAUSA, 1);
         assert!(j.jugando && j.camara.apertura_pedida() == 80.0);
+    }
+
+    #[test]
+    fn al_superar_un_nivel_cuenta_cinco_segundos_y_pasa_al_siguiente() {
+        let nivel = |lado: usize| {
+            let mut config = Config {
+                columnas: lado,
+                filas: lado,
+                ..Config::default()
+            }
+            .sin_enemigos();
+            config.clases[0].cuantos = lado - 10;
+            let tablero = Tablero::new(&config, Some("")).unwrap();
+            (config, tablero)
+        };
+        let ctx = egui::Context::default();
+        let mut j = Juego::new(vec![nivel(11), nivel(13), nivel(15)], None);
+        pulsar(&ctx, &mut j, &PORTADA, 0);
+        for (i, lado) in [11, 13].into_iter().enumerate() {
+            pasar(&ctx, &mut j, 60, vec![]);
+            assert_eq!((j.nivel, j.mundo.tablero.columnas), (i, lado));
+            assert_eq!((j.mundo.total_enemigos, j.cuenta), (lado - 10, None));
+            j.mundo.vidas = 1;
+            j.mundo.enemigos.clear();
+            pasar(&ctx, &mut j, 1, vec![]);
+            assert_eq!((j.cuenta, j.fin()), (Some(CUENTA), None));
+            // La pausa detiene la cuenta, y mientras cuenta se puede rodar.
+            pasar(&ctx, &mut j, 120, vec![]);
+            pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
+            pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, false)]);
+            let falta = j.cuenta.unwrap();
+            assert!((falta - 3.0).abs() < 0.1, "{falta}");
+            pasar(&ctx, &mut j, 60, vec![]);
+            assert_eq!(j.cuenta, Some(falta));
+            pulsar(&ctx, &mut j, &PAUSA, 0);
+            pasar(&ctx, &mut j, 165, vec![tecla(Key::W, true)]);
+            assert!(j.nivel == i && j.mundo.cuerpo.sitio != j.mundo.tablero.inicio());
+            pasar(&ctx, &mut j, 30, vec![tecla(Key::W, false)]);
+            assert!(j.nivel == i + 1 && j.jugando && j.mundo.vidas == 3);
+        }
+        // Al perder se repite el nivel; el último acaba la partida, y se vuelve al primero.
+        j.empezar(1);
+        j.mundo.enemigos.truncate(1);
+        pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
+        pulsar(&ctx, &mut j, &PAUSA, 1);
+        assert_eq!((j.nivel, j.mundo.enemigos.len()), (1, 3));
+        j.empezar(2);
+        j.mundo.enemigos.clear();
+        pasar(&ctx, &mut j, 60, vec![tecla(Key::Escape, false)]);
+        assert!(!j.jugando && j.fin() == Some(Final::Victoria));
+        pulsar(&ctx, &mut j, &FINAL, 0);
+        assert!(j.jugando && j.nivel == 0);
     }
 
     #[test]
