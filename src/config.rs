@@ -326,6 +326,16 @@ impl Config {
         Err(format!("parámetro desconocido: '{nombre}'"))
     }
 
+    /// Un parámetro para todos los niveles, del fichero o de la línea de comandos.
+    fn aplicar_general(&mut self, nombre: &str, valor: &str) -> Result<(), String> {
+        if nombre == "jefe" {
+            return Err("'jefe' solo se puede usar dentro de un mapa: \
+                        aquí lo pondría en todos los niveles"
+                .into());
+        }
+        self.aplicar(nombre, valor)
+    }
+
     fn aplicar_fichero(&mut self, texto: &str) -> Result<(), String> {
         for (i, linea) in texto.lines().enumerate() {
             let linea = linea.trim();
@@ -334,7 +344,7 @@ impl Config {
             }
             (linea.split_once('='))
                 .ok_or_else(|| format!("se esperaba 'nombre = valor': '{linea}'"))
-                .and_then(|(nombre, valor)| self.aplicar(nombre.trim(), valor.trim()))
+                .and_then(|(nombre, valor)| self.aplicar_general(nombre.trim(), valor.trim()))
                 .map_err(|e| format!("{FICHERO}, línea {}: {e}", i + 1))?;
         }
         Ok(())
@@ -372,7 +382,7 @@ impl Config {
                     (opcion, valor.as_str())
                 }
             };
-            self.aplicar(nombre, valor)
+            self.aplicar_general(nombre, valor)
                 .map_err(|e| format!("{e}\n{USO}"))?;
         }
         Ok(())
@@ -485,6 +495,16 @@ mod tests {
         );
         let falla = |nombre: &str| Err(format!("no está {nombre}"));
         assert!(Config::leer("plantilla = a,b", &[], falla).is_err());
+    }
+
+    #[test]
+    fn el_jefe_solo_se_pone_desde_un_mapa() {
+        let mapa = "jefe = 1";
+        assert!(leer("plantilla = a.txt", mapa, &[]).unwrap().jefe);
+        for (fichero, args) in [("jefe = 1", vec![]), ("", vec!["--jefe", "1"])] {
+            let error = leer(fichero, "", &args).unwrap_err();
+            assert!(error.contains("dentro de un mapa"), "{error}");
+        }
     }
 
     #[test]

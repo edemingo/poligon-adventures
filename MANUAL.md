@@ -129,7 +129,8 @@ bloques y te busca, dando vueltas cerca de donde estás.
 - En la zona segura no te ve, pero desde ella tampoco se puede disparar.
 - En el radar es el punto grande, con el haz de su mirada.
 
-Cualquier mapa puede tenerlo, con `jefe = 1`.
+Sale en los mapas que llevan `jefe = 1`, y solo se puede poner ahí: en `icosaedro.conf` o en la
+línea de comandos el juego avisa y no arranca, porque saldría en todos los niveles.
 
 ## Radar
 
@@ -202,7 +203,8 @@ Además de las ayudas, hay unas dianas de práctica, desactivadas: con `dianas =
 No hay que romperlas para ganar, salvo que se juegue sin enemigos.
 
 Todos los parámetros están explicados en `icosaedro.conf`, y valen también dentro de un
-mapa, salvo `plantilla`, `bloqueados` y `obstaculos`, y en la línea de comandos:
+mapa, salvo `plantilla`, `bloqueados` y `obstaculos`, y en la línea de comandos. Al revés, `jefe`
+solo vale dentro de un mapa:
 
     cargo run -- --plantilla ninguna --bloqueados 60 --dianas 12
 
