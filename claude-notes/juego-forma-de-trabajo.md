@@ -7,6 +7,7 @@ metadata:
 
 - Responder en español. Pide los cambios de uno en uno, de forma incremental.
 - Commit o push solo cuando lo pida; a veces pide solo commit.
+- En ICO Adventures, cada vez que pida commit y push, actualizar también `claude-notes/` en el mismo push, sin preguntar (norma suya del 2026-12-27). Cómo copiarlas: [[icosaedro]].
 - No se modifican `texturas/*`, `cuadrado/prototipo1.txt` ni `cuadrado/abierto1.txt`. `cuadrado.conf` lo edita también el usuario: conservar sus valores (lista de mapas, 15 enemigos).
 - Lo ajustable suele quererlo como parámetro con nombre en `cuadrado.conf`.
 

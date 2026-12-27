@@ -24,4 +24,4 @@ Idioma (2026-12-27): los textos que se ven en la ventana van en inglés, a petic
 
 Niveles (2026-12-27): once mapas en `plantilla`, cuenta atrás de 5 s entre ellos. `mapa2`–`mapa11` salen de `herramientas/ico-niveles.py` (ejecutar desde `icosaedro/`; sobrescribe los mapas). Decisiones mías sin confirmar: vidas y caras completas en cada nivel, y al perder se repite el nivel.
 
-El usuario pidió subir estas notas al repositorio de ICO Adventures, en `claude-notes/` (2026-12-27): es una copia; si se vuelve a pedir, copiarlas de nuevo y revisar antes que no haya nada privado, porque es público.
+El usuario pidió subir estas notas al repositorio de ICO Adventures, en `claude-notes/` (2026-12-27): es una copia y se actualiza en cada commit y push. Copiar todo menos `juego-laberinto.md`, que allí lleva una frase menos a propósito, y revisar antes que no haya nada privado, porque es público.

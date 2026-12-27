@@ -120,15 +120,15 @@ def ciudad(n,seed,vacias):
         m.pon(gira(f(11),11,rng),i*s,j*s)
     return m
 N=[
- (2,"Pasillos",laberinto(13,4,[(3,esquina),(3,esquina),(3,doble),(3,esquina)],.10,2),(6,6,5,2)),
- (3,"Ciudad",ciudad(5,3,14),(6,7,5,3)),
- (4,"Avenidas",laberinto(9,6,[(3,centro),(2,esquina),(2,doble)],.10,4),(7,7,5,3)),
- (5,"Pasillos con plazas",laberinto(15,4,[(5,centro),(5,centro),(3,esquina),(3,doble)],.10,5),(7,8,6,3)),
- (6,"Ciudad alta",ciudad(5,6,9),(8,8,6,4)),
- (7,"Grandes avenidas",laberinto(11,6,[(3,centro),(3,centro),(2,esquina),(2,esquina),(2,doble)],.12,7),(8,8,7,4)),
- (8,"Laberinto profundo",laberinto(17,4,[(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.06,8),(8,9,8,4)),
- (9,"Metrópolis",ciudad(7,9,26),(9,9,8,5)),
- (10,"Fortalezas",laberinto(13,6,[(3,centro),(3,centro),(3,centro),(3,centro),(2,esquina),(2,esquina)],.12,10),(9,10,9,6)),
+ (2,"Pasillos",laberinto(13,4,[(3,esquina),(3,esquina),(3,doble),(3,esquina)],.10,2),(7,7,6,3)),
+ (3,"Ciudad",ciudad(5,3,14),(7,8,6,4)),
+ (4,"Avenidas",laberinto(9,6,[(3,centro),(2,esquina),(2,doble)],.10,4),(8,8,6,4)),
+ (5,"Pasillos con plazas",laberinto(15,4,[(5,centro),(5,centro),(3,esquina),(3,doble)],.10,5),(8,9,7,4)),
+ (6,"Ciudad alta",ciudad(5,6,9),(8,7,6,5)),
+ (7,"Grandes avenidas",laberinto(11,6,[(3,centro),(3,centro),(2,esquina),(2,esquina),(2,doble)],.12,7),(8,6,7,6)),
+ (8,"Laberinto profundo",laberinto(17,4,[(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.06,8),(8,6,8,7)),
+ (9,"Metrópolis",ciudad(7,9,26),(9,5,8,9)),
+ (10,"Fortalezas",laberinto(13,6,[(3,centro),(3,centro),(3,centro),(3,centro),(2,esquina),(2,esquina)],.12,10),(9,5,9,11)),
  (11,"El gran laberinto, con el jefe final",laberinto(21,4,[(5,centro),(5,centro),(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.08,11),(0,0,0,0)),
 ]
 for k,t,m,e in N:

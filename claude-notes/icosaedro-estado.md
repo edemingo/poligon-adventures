@@ -5,7 +5,7 @@ metadata:
   type: project
 ---
 
-A 2026-12-27 todo lo pedido está hecho y subido (rama `main`, poligon-adventures); 80 pruebas pasan. No hay tareas a medias. `jefe = 1` solo se admite dentro de un mapa.
+A 2026-12-27 todo lo pedido está hecho y subido (rama `main`, poligon-adventures); 80 pruebas pasan. Dificultad subida a petición del usuario (2026-12-27): +1 de cada tipo en los niveles 1 a 5; en los 6 a 10, 1 a 5 hexaedros pasan a dodecaedros. Los enemigos del nivel 1 están ahora en `mapa1.txt`, no en el `.conf`. Ofrecido: +1 de cada tipo también en los 6 a 10, porque el 6 queda algo más fácil que el 5. No hay tareas a medias. `jefe = 1` solo se admite dentro de un mapa.
 
 Para probar el combate final: `cargo run -- --plantilla mapa11.txt --godMode 1 --AllWeapons 1`. Los trucos van a 0 en el `.conf` del repositorio: comprobarlo antes de cada commit, por si el usuario los ha activado para jugar (los tenía a 1 en su carpeta el 2026-12-27; se sube el `.conf` con ellos a 0 sin tocar el suyo, y con ellos a 1 falla `lo_que_trae_el_programa_es_valido`).
 
