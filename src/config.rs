@@ -45,6 +45,8 @@ pub struct Config {
     pub bloqueados: usize,
     pub obstaculos: usize,
     pub altura_muros: f32,
+    /// En veces lo que mide el icosaedro.
+    pub altura_bloques: f32,
     pub altura_obstaculos: f32,
     pub dianas: usize,
     /// Huecos por segundo.
@@ -65,6 +67,7 @@ pub struct Config {
     pub color_lineas: u32,
     pub color_cielo: u32,
     pub color_muros: u32,
+    pub color_bloques: u32,
     pub color_obstaculos: u32,
     pub color_dianas: u32,
     pub color_zona: u32,
@@ -99,6 +102,7 @@ impl Default for Config {
             bloqueados: 30,
             obstaculos: 15,
             altura_muros: 1.2,
+            altura_bloques: 4.0,
             altura_obstaculos: 0.25,
             dianas: 0,
             velocidad: 4.0,
@@ -114,6 +118,7 @@ impl Default for Config {
             color_lineas: 0x6C6F78,
             color_cielo: 0x000000,
             color_muros: 0x5B6172,
+            color_bloques: 0xD9A3AE,
             color_obstaculos: 0xC79A5B,
             color_dianas: 0xF38B47,
             color_zona: 0xFDD835,
@@ -124,10 +129,10 @@ impl Default for Config {
             ritmo_curacion: 2.0,
             clases: TIPOS.map(|tipo| {
                 let (cuantos, lentitud, dano, color) = match tipo {
-                    Tipo::Tetraedro => (3, 55.0, 1, 0x3D8BFF),
-                    Tipo::Hexaedro => (3, 52.0, 1, 0xFF8A2B),
-                    Tipo::Octaedro => (2, 52.0, 1, 0xFFD92E),
-                    Tipo::Dodecaedro => (1, 52.0, 2, 0xFF3B30),
+                    Tipo::Tetraedro => (6, 55.0, 1, 0x3D8BFF),
+                    Tipo::Hexaedro => (6, 52.0, 1, 0xFF8A2B),
+                    Tipo::Octaedro => (4, 52.0, 1, 0xFFD92E),
+                    Tipo::Dodecaedro => (2, 52.0, 2, 0xFF3B30),
                     Tipo::Estrellado | Tipo::GranEstrellado => (0, 49.0, 3, 0xB04DFF),
                 };
                 Clase {
@@ -154,8 +159,8 @@ impl Config {
 
     fn aplicar(&mut self, nombre: &str, valor: &str) -> Result<(), String> {
         match nombre {
-            "horizontales" => self.columnas = numero(nombre, valor, 3..=50)?,
-            "verticales" => self.filas = numero(nombre, valor, 3..=50)?,
+            "horizontales" => self.columnas = numero(nombre, valor, 3..=100)?,
+            "verticales" => self.filas = numero(nombre, valor, 3..=100)?,
             "divisiones" => self.divisiones = numero(nombre, valor, 1..=10)?,
             "plantilla" => {
                 self.mapa = if valor == "ninguna" { "" } else { valor }.into();
@@ -163,6 +168,7 @@ impl Config {
             "bloqueados" => self.bloqueados = numero(nombre, valor, 0..=2499)?,
             "obstaculos" => self.obstaculos = numero(nombre, valor, 0..=2499)?,
             // Un muro más bajo se podría saltar, y un obstáculo más alto, no.
+            "altura-bloques" => self.altura_bloques = numero(nombre, valor, 1.5..=8.0)?,
             "altura-muros" => self.altura_muros = numero(nombre, valor, 0.8..=3.0)?,
             "altura-obstaculos" => self.altura_obstaculos = numero(nombre, valor, 0.05..=0.4)?,
             "dianas" => self.dianas = numero(nombre, valor, 0..=100)?,
@@ -178,6 +184,7 @@ impl Config {
             "color-suelo" => self.color_suelo = color(valor)?,
             "color-lineas" => self.color_lineas = color(valor)?,
             "color-cielo" => self.color_cielo = color(valor)?,
+            "color-bloques" => self.color_bloques = color(valor)?,
             "color-muros" => self.color_muros = color(valor)?,
             "color-obstaculos" => self.color_obstaculos = color(valor)?,
             "color-dianas" => self.color_dianas = color(valor)?,

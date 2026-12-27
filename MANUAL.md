@@ -68,10 +68,16 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 - Muy cerca, el tetraedro lanza una losa: se la ve crecer medio segundo antes. Se puede esquivar
   de lado o romper de un disparo.
 
-## Muros y obstáculos
+## Muros, obstáculos y bloques
 
 Los muros grises paran al icosaedro y a los disparos. Los obstáculos bajos se saltan, o se
 puede uno subir a ellos.
+
+Los bloques rosados son cuatro veces más altos que el icosaedro (`altura-bloques`). Se sube a
+ellos rodando por sus rampas, y se puede uno dejar caer desde arriba sin hacerse daño. Los
+enemigos también suben, bajan y se dejan caer, salvo que vigilen una zona que no llegue.
+
+El mapa inicial, `mapa1.txt`, mide 60 x 60 huecos y tiene ocho bloques con dos rampas cada uno.
 
 ## Mapas
 
@@ -94,9 +100,14 @@ espacios o en líneas distintas:
 | `5.3,2` | Muro solo en el tercer cuadro, a lo ancho, del hueco 5 |
 | `5.2-6.1,2.4` | Muro del segundo cuadro del hueco 5 al primero del 6 |
 | `o5,2.3` | Con una `o` delante, un obstáculo que se puede saltar |
+| `b8-13,8-13` | Con una `b`, un bloque alto |
+| `>2-7,10-11` | Una rampa que sube hacia la derecha. También `<`, `^` (hacia arriba en el mapa) y `v` |
 
-El icosaedro sale del hueco central, que tiene que quedar libre: en uno de 20 x 20, el
-11,11. Ocupa tres cuadros, así que no cabe por pasos más estrechos. Los mapas de `cuadrado`
+Una rampa tiene que acabar pegada a su bloque y, con la altura normal, medir al menos 5 huecos.
+Si a algún sitio no se puede llegar, el juego avisa al empezar.
+
+El icosaedro sale del hueco central, que tiene que quedar libre: en uno de 60 x 60, el
+31,31. Ocupa tres cuadros, así que no cabe por pasos más estrechos. Los mapas de `cuadrado`
 sirven si solo llevan coordenadas: hay que quitarles los parámetros que este juego no tiene.
 
 ## Configuración

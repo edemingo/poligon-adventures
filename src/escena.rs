@@ -238,6 +238,27 @@ impl Malla {
         }
     }
 
+    /// Como una caja, pero con la tapa en cuesta: la altura de cada esquina va aparte.
+    fn cuna(&mut self, min: [f32; 2], max: [f32; 2], altura: impl Fn([f32; 2]) -> f32, color: V3) {
+        let esquinas = [min, [min[0], max[1]], max, [max[0], min[1]]];
+        let abajo = esquinas.map(|[x, z]| [x, 0.0, z]);
+        let arriba = esquinas.map(|[x, z]| [x, altura([x, z]), z]);
+        let mut poner = |cara: [V3; 3], extra: V3| {
+            // En el arranque de la cuesta los lados no tienen altura.
+            let normal = vectorial(resta(cara[1], cara[0]), resta(cara[2], cara[0]));
+            if largo(normal) > 1e-6 {
+                self.triangulo(cara, color, 1.0, [extra; 3]);
+            }
+        };
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            poner([abajo[i], abajo[j], arriba[j]], LISA);
+            poner([abajo[i], arriba[j], arriba[i]], LISA);
+        }
+        poner([arriba[0], arriba[1], arriba[2]], SUELO);
+        poner([arriba[0], arriba[2], arriba[3]], SUELO);
+    }
+
     /// Una cara de cristal de cuatro lados, con sus bordes marcados.
     fn cristal(&mut self, esquinas: [V3; 4], color: V3, brillo: f32) {
         let centro = por(esquinas.into_iter().fold([0.0; 3], suma), 0.25);
@@ -352,7 +373,8 @@ fn malla_tablero(config: &Config, tablero: &Tablero) -> Malla {
             let libre = |hechos: &[bool], c: usize, f: usize| {
                 tablero.cuadro(c, f) == cuadro && !hechos[f * w + c]
             };
-            if cuadro == Cuadro::Libre || hechos[z * w + x] {
+            // Las rampas van aparte.
+            if matches!(cuadro, Cuadro::Libre | Cuadro::Rampa(_)) || hechos[z * w + x] {
                 continue;
             }
             let c = (x..w).find(|c| !libre(&hechos, *c, z)).unwrap_or(w);
@@ -364,13 +386,43 @@ fn malla_tablero(config: &Config, tablero: &Tablero) -> Malla {
             }
             let color = match cuadro {
                 Cuadro::Muro => config.color_muros,
+                Cuadro::Bloque => config.color_bloques,
                 _ => config.color_obstaculos,
             };
             let (min, max) = (
                 [x as f32 / d, 0.0, z as f32 / d],
-                [c as f32 / d, tablero.altura_de(cuadro), f as f32 / d],
+                [
+                    c as f32 / d,
+                    tablero.altura_de(cuadro, [0.0; 2]),
+                    f as f32 / d,
+                ],
             );
-            malla.caja(min, max, rgb(color), Some(LISA));
+            // Por encima de un bloque se anda: lleva la cuadrícula, como el suelo.
+            let tapa = if cuadro == Cuadro::Bloque {
+                SUELO
+            } else {
+                LISA
+            };
+            malla.caja(min, max, rgb(color), Some(tapa));
+        }
+    }
+    for rampa in tablero.rampas() {
+        // La cuesta y el rellano.
+        let (mut antes, mut despues) = (*rampa, *rampa);
+        if rampa.crece {
+            antes.max[rampa.eje] = rampa.rellano();
+            despues.min[rampa.eje] = rampa.rellano();
+        } else {
+            antes.min[rampa.eje] = rampa.rellano();
+            despues.max[rampa.eje] = rampa.rellano();
+        }
+        for trozo in [antes, despues] {
+            malla.cuna(
+                trozo.min,
+                trozo.max,
+                |sitio| rampa.altura(sitio),
+                rgb(config.color_bloques),
+            );
         }
     }
     malla

@@ -9,6 +9,8 @@ const TIEMPO_SALTO: f32 = 0.55;
 const GRAVEDAD: f32 = 8.0 * ALTURA_SALTO / (TIEMPO_SALTO * TIEMPO_SALTO);
 /// Lo más que se avanza de una vez sin mirar si hay algo.
 const PASO: f32 = 0.05;
+/// Lo que sube o baja como mucho en cada paso sin saltar ni caer: así se sigue una cuesta.
+pub const ESCALON: f32 = 0.04;
 /// Lo más cerca que están los centros de dos cuerpos.
 const HOLGURA: f32 = 0.64;
 
@@ -91,8 +93,12 @@ impl Cuerpo {
                     let d = lejos(nuevo, *sitio);
                     (pies - self.pies).abs() < 0.6 && d < HOLGURA && d < lejos(self.sitio, *sitio)
                 });
-                if !choca && tope(nuevo) <= self.pies {
+                let altura = tope(nuevo);
+                if !choca && altura <= self.pies + ESCALON {
                     self.sitio = nuevo;
+                    if altura > self.pies || !self.en_el_aire && altura >= self.pies - ESCALON {
+                        self.pies = altura;
+                    }
                 }
             }
         }

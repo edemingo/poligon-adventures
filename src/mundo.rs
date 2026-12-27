@@ -6,7 +6,7 @@ use crate::cuerpo::Cuerpo;
 use crate::enemigos::{Acto, Enemigo, Jugador, TIPOS, repartir_turnos};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
-use crate::tablero::{CUERPO, Cuadro, Tablero};
+use crate::tablero::{CUERPO, Tablero};
 
 /// Distancia del centro del icosaedro a sus vértices, en huecos.
 pub const RADIO: f32 = 0.4;
@@ -329,7 +329,9 @@ impl Mundo {
     fn tope(tablero: &Tablero, barreras: &[Barrera], sitio: [f32; 2]) -> f32 {
         (barreras.iter())
             .filter(|b| b.separacion(sitio) < CUERPO)
-            .fold(tablero.tope(sitio, CUERPO), |tope, b| tope.max(b.altura()))
+            .fold(tablero.tope(sitio, CUERPO), |tope, b| {
+                tope.max(b.base + b.altura())
+            })
     }
 
     pub fn avanzar(&mut self, segundos: f32, ordenes: &Ordenes) {
@@ -360,8 +362,12 @@ impl Mundo {
         for p in &mut self.particulas {
             p.edad += segundos;
             p.velocidad[1] -= 5.0 * segundos;
+            let antes = p.sitio[1];
             p.sitio = suma(p.sitio, por(p.velocidad, segundos));
-            p.sitio[1] = p.sitio[1].max(0.02);
+            // Se queda en lo que tenga debajo.
+            let suelo = self.tablero.altura(p.sitio[0], p.sitio[2]).unwrap_or(0.0);
+            let suelo = if antes >= suelo { suelo } else { 0.0 };
+            p.sitio[1] = p.sitio[1].max(suelo + 0.02);
         }
         self.particulas.retain(|p| p.edad < p.vida);
     }
@@ -498,7 +504,7 @@ impl Mundo {
                     ));
                 }
                 Acto::Lanzar => {
-                    let [x, _, z] = resta(jugador.centro, centro);
+                    let [x, y, z] = resta(jugador.centro, centro);
                     let largo = x.hypot(z).max(1e-3);
                     let rumbo = [x / largo, z / largo];
                     self.losas.push(Losa {
@@ -508,6 +514,7 @@ impl Mundo {
                             centro[2] + rumbo[1] * 0.3,
                         ],
                         rumbo,
+                        sube: (y / largo).clamp(-1.0, 1.0),
                         edad: 0.0,
                         dano: e.dano,
                         color: e.color,
@@ -592,10 +599,11 @@ impl Mundo {
                 let barrera = self.barreras.remove(i);
                 self.destello(antes, d.color, 0.5);
                 let (min, max, alto) = (barrera.min, barrera.max, barrera.altura());
+                let base = barrera.base;
                 for _ in 0..5 {
                     let sitio = [
                         min[0] + (max[0] - min[0]) * self.azar.parte(),
-                        alto * self.azar.parte(),
+                        base + alto * self.azar.parte(),
                         min[1] + (max[1] - min[1]) * self.azar.parte(),
                     ];
                     self.particulas(sitio, [0.0; 3], barrera.color, 8);
@@ -620,8 +628,8 @@ impl Mundo {
             let pasos = 4;
             for _ in 0..pasos {
                 losa.avanzar(segundos / pasos as f32);
-                let [x, _, z] = losa.sitio;
-                let muro = self.tablero.altura(x, z) == Some(self.tablero.altura_de(Cuadro::Muro));
+                let [x, y, z] = losa.sitio;
+                let muro = self.tablero.altura(x, z).is_some_and(|altura| y <= altura);
                 let da = self.vivo() && losa.contiene(self.centro(), CUERPO);
                 let para = self.tablero.a_salvo([x, z], LOSA[2]);
                 if da {
@@ -1058,7 +1066,7 @@ mod tests {
         };
         let tablero = Tablero::new(&config, Some("")).unwrap();
         let mut m = Mundo::new(&config, tablero);
-        assert_eq!((m.enemigos.len(), m.dianas.len()), (9, 5));
+        assert_eq!((m.enemigos.len(), m.dianas.len()), (18, 5));
         while !m.enemigos.is_empty() {
             pasar(&mut m, 1.0, Ordenes::default());
             assert!(m.fin().is_none());
@@ -1192,6 +1200,74 @@ mod tests {
             m.enemigos[0].cuerpo.sitio
         );
         assert!(m.enemigos[0].cuerpo.sitio[1] > 6.0);
+    }
+
+    /// Un bloque a la derecha con una rampa que sube hacia él.
+    const CUESTA: &str = "b8-11,1-11 >2-7,3-4";
+
+    #[test]
+    fn el_jugador_sube_y_baja_la_rampa_y_se_cae_del_bloque() {
+        let mut m = mundo(CUESTA);
+        m.cuerpo.sitio = [1.0, 3.0];
+        let anda = |x: f32| Ordenes {
+            mover: [x, 0.0],
+            ..Default::default()
+        };
+        pasar(&mut m, 1.0, anda(1.0));
+        assert!(m.cuerpo.pies > 1.0 && m.cuerpo.pies < 3.0);
+        // Quieto en la cuesta no se escurre, y desde ella se puede saltar.
+        let antes = (m.cuerpo.sitio, m.cuerpo.pies);
+        pasar(&mut m, 0.5, Ordenes::default());
+        assert_eq!((m.cuerpo.sitio, m.cuerpo.pies), antes);
+        m.avanzar(
+            DT,
+            &Ordenes {
+                saltar: true,
+                ..Default::default()
+            },
+        );
+        pasar(&mut m, 0.2, Ordenes::default());
+        assert!(m.cuerpo.pies > antes.1 + 0.4);
+        pasar(&mut m, 1.0, anda(1.0));
+        assert!((m.cuerpo.pies - 3.2).abs() < 1e-4 && m.cuerpo.sitio[0] > 8.0);
+        // Baja por donde subió, pegado al suelo.
+        pasar(&mut m, 0.8, anda(-1.0));
+        let suelo = m.tablero.tope(m.cuerpo.sitio, CUERPO);
+        assert!(m.cuerpo.pies == suelo && suelo > 0.5 && suelo < 3.0);
+        // Por la pared no se sube; desde arriba, se cae.
+        m.cuerpo.sitio = [5.0, 9.0];
+        pasar(&mut m, 2.0, Ordenes::default());
+        pasar(&mut m, 1.0, anda(1.0));
+        assert!(m.cuerpo.pies == 0.0 && (m.cuerpo.sitio[0] - 6.7).abs() < 0.02);
+        (m.cuerpo.sitio, m.cuerpo.pies) = ([8.5, 9.0], 3.2);
+        pasar(&mut m, 2.0, anda(-1.0));
+        assert_eq!(m.cuerpo.pies, 0.0);
+        assert!(m.cuerpo.sitio[0] < 7.0);
+    }
+
+    #[test]
+    fn los_enemigos_suben_por_la_rampa_y_alcanzan_al_que_esta_arriba() {
+        for tipo in [Tipo::Tetraedro, Tipo::Octaedro, Tipo::GranEstrellado] {
+            let mut m = con_enemigo(CUESTA, tipo, [1.0, 3.0]);
+            (m.cuerpo.sitio, m.cuerpo.pies) = ([10.5, 3.0], 3.2);
+            // Lo ha visto subir.
+            m.enemigos[0].ha_visto([10.5, 3.0]);
+            let mut lejos = f32::INFINITY;
+            for _ in 0..(8.0 / DT) as usize {
+                m.avanzar(DT, &Ordenes::default());
+                (m.cuerpo.sitio, m.cuerpo.pies) = ([10.5, 3.0], 3.2);
+                m.cuerpo.solido.recuperar();
+                m.cuerpo.solido.recuperar();
+                m.cuerpo.solido.recuperar();
+                lejos = lejos.min(separacion(m.enemigos[0].cuerpo.sitio, [10.5, 3.0]));
+                // Las barreras salen arriba, no al pie del bloque.
+                assert!(m.barreras.iter().all(|b| b.base > 2.0));
+            }
+            assert!(
+                m.enemigos[0].cuerpo.pies == 3.2 && lejos < 2.8,
+                "{tipo:?} {lejos}"
+            );
+        }
     }
 
     #[test]

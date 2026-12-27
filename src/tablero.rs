@@ -13,6 +13,48 @@ pub enum Cuadro {
     /// Se puede saltar por encima.
     Obstaculo,
     Muro,
+    /// Alto, y se puede andar por encima.
+    Bloque,
+    /// La cuesta de ese número, para subir a un bloque.
+    Rampa(u16),
+}
+
+/// Cuesta del suelo a lo alto de un bloque.
+#[derive(Clone, Copy, Debug)]
+pub struct Rampa {
+    pub min: [f32; 2],
+    pub max: [f32; 2],
+    /// 0 si sube a lo ancho y 1 si sube a lo largo; y si lo hace hacia donde crece.
+    pub eje: usize,
+    pub crece: bool,
+    alto: f32,
+}
+
+impl Rampa {
+    fn largo(&self) -> f32 {
+        self.max[self.eje] - self.min[self.eje]
+    }
+
+    /// Altura en el punto de la rampa más cercano a un sitio. Al final hay un rellano en el que
+    /// cabe el icosaedro: así ya está arriba cuando toca el bloque.
+    pub fn altura(&self, sitio: [f32; 2]) -> f32 {
+        let i = self.eje;
+        let n = if self.crece {
+            sitio[i] - self.min[i]
+        } else {
+            self.max[i] - sitio[i]
+        };
+        self.alto * (n / (self.largo() - CUERPO)).clamp(0.0, 1.0)
+    }
+
+    /// Dónde acaba la cuesta y empieza el rellano, en su eje.
+    pub fn rellano(&self) -> f32 {
+        if self.crece {
+            self.max[self.eje] - CUERPO
+        } else {
+            self.min[self.eje] + CUERPO
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -24,15 +66,19 @@ pub struct Tablero {
     pub divisiones: usize,
     altura_muro: f32,
     pub altura_obstaculo: f32,
+    altura_bloque: f32,
+    rampas: Vec<Rampa>,
     /// Medio lado de la zona segura que hay en la salida.
     pub medio_seguro: f32,
     cuadros: Vec<Cuadro>,
-    /// Los cuadros en los que se puede estar: los muros no lo impiden.
-    cabe: Vec<bool>,
+    /// Altura a la que se está en cada cuadro; infinita si un muro lo impide.
+    apoyos: Vec<f32>,
 }
 
 /// Lo que ocupa el icosaedro alrededor de su centro, en huecos.
 pub const CUERPO: f32 = 0.3;
+/// Lo más empinada que puede ser una rampa: lo que sube por cada hueco.
+const PENDIENTE: f32 = 0.75;
 
 impl Tablero {
     /// Con un mapa, lo que diga; si no, muros y obstáculos al azar.
@@ -44,9 +90,11 @@ impl Tablero {
             divisiones: d,
             altura_muro: config.altura_muros,
             altura_obstaculo: config.altura_obstaculos,
+            altura_bloque: 2.0 * RADIO * config.altura_bloques,
+            rampas: Vec::new(),
             cuadros: vec![Cuadro::Libre; config.columnas * config.filas * d * d],
             medio_seguro: RADIO * config.zona_segura,
-            cabe: Vec::new(),
+            apoyos: Vec::new(),
         };
         match mapa {
             Some(texto) => tablero
@@ -64,8 +112,8 @@ impl Tablero {
             ));
         }
         let ancho = tablero.ancho();
-        tablero.cabe = (0..tablero.cuadros.len())
-            .map(|i| tablero.se_puede_estar(tablero.centro_de(i % ancho, i / ancho)))
+        tablero.apoyos = (0..tablero.cuadros.len())
+            .map(|i| tablero.apoyo(tablero.centro_de(i % ancho, i / ancho)))
             .collect();
         Ok(tablero)
     }
@@ -90,42 +138,66 @@ impl Tablero {
         self.cuadros[z * self.ancho() + x]
     }
 
-    pub fn altura_de(&self, cuadro: Cuadro) -> f32 {
+    /// Altura de lo que hay en un cuadro, en el punto suyo más cercano a un sitio.
+    pub fn altura_de(&self, cuadro: Cuadro, sitio: [f32; 2]) -> f32 {
         match cuadro {
             Cuadro::Libre => 0.0,
             Cuadro::Obstaculo => self.altura_obstaculo,
             Cuadro::Muro => self.altura_muro,
+            Cuadro::Bloque => self.altura_bloque,
+            Cuadro::Rampa(i) => self.rampas[i as usize].altura(sitio),
         }
     }
 
     /// Altura de lo que hay en un punto; `None` fuera del tablero.
     pub fn altura(&self, x: f32, z: f32) -> Option<f32> {
         let d = self.divisiones as f32;
-        let (x, z) = ((x * d).floor(), (z * d).floor());
-        let dentro = x >= 0.0 && z >= 0.0 && x < self.ancho() as f32 && z < self.largo() as f32;
-        dentro.then(|| self.altura_de(self.cuadro(x as usize, z as usize)))
+        let (c, f) = ((x * d).floor(), (z * d).floor());
+        let dentro = c >= 0.0 && f >= 0.0 && c < self.ancho() as f32 && f < self.largo() as f32;
+        dentro.then(|| self.altura_de(self.cuadro(c as usize, f as usize), [x, z]))
+    }
+
+    pub fn rampas(&self) -> &[Rampa] {
+        &self.rampas
     }
 
     /// Altura de lo más alto que toca un círculo. Fuera del tablero no se puede estar.
-    pub fn tope(&self, [x, z]: [f32; 2], radio: f32) -> f32 {
+    pub fn tope(&self, sitio: [f32; 2], radio: f32) -> f32 {
+        self.lo_mas_alto(sitio, radio).0
+    }
+
+    /// Altura a la que se está en un sitio; infinita si un muro lo impide.
+    fn apoyo(&self, sitio: [f32; 2]) -> f32 {
+        match self.lo_mas_alto(sitio, CUERPO) {
+            (_, Cuadro::Muro) => f32::INFINITY,
+            (altura, _) => altura,
+        }
+    }
+
+    /// Lo más alto que toca un círculo: su altura y qué es.
+    fn lo_mas_alto(&self, [x, z]: [f32; 2], radio: f32) -> (f32, Cuadro) {
         if x < radio
             || z < radio
             || x > self.columnas as f32 - radio
             || z > self.filas as f32 - radio
         {
-            return f32::INFINITY;
+            return (f32::INFINITY, Cuadro::Muro);
         }
         let d = self.divisiones as f32;
         let tramo = |c: f32, total: usize| {
             let hasta = (((c + radio) * d) as usize).min(total - 1);
             ((c - radio) * d) as usize..=hasta
         };
-        let mut tope = 0f32;
+        let mut tope = (0f32, Cuadro::Libre);
         for f in tramo(z, self.largo()) {
             for c in tramo(x, self.ancho()) {
                 let cerca = |n: f32, i: usize| n - n.clamp(i as f32 / d, (i + 1) as f32 / d);
                 if cerca(x, c).hypot(cerca(z, f)) < radio - 1e-4 {
-                    tope = tope.max(self.altura_de(self.cuadro(c, f)));
+                    let cuadro = self.cuadro(c, f);
+                    let altura = self.altura_de(cuadro, [x, z]);
+                    if altura > tope.0 {
+                        tope = (altura, cuadro);
+                    }
                 }
             }
         }
@@ -141,9 +213,19 @@ impl Tablero {
             }
             for palabra in linea.split_whitespace() {
                 let error = |motivo: String| format!("línea {}: '{palabra}' {motivo}", i + 1);
-                let (cuadro, resto) = match palabra.strip_prefix('o') {
-                    Some(resto) => (Cuadro::Obstaculo, resto),
-                    None => (Cuadro::Muro, palabra),
+                // Una rampa se escribe con la flecha de hacia dónde sube.
+                let cuesta = match palabra.as_bytes()[0] {
+                    b'>' => Some((0, true)),
+                    b'<' => Some((0, false)),
+                    b'v' => Some((1, true)),
+                    b'^' => Some((1, false)),
+                    _ => None,
+                };
+                let (mut cuadro, resto) = match palabra.as_bytes()[0] {
+                    _ if cuesta.is_some() => (Cuadro::Libre, &palabra[1..]),
+                    b'o' => (Cuadro::Obstaculo, &palabra[1..]),
+                    b'b' => (Cuadro::Bloque, &palabra[1..]),
+                    _ => (Cuadro::Muro, palabra),
                 };
                 let (cols, fils) = (resto.split_once(','))
                     .and_then(|(c, f)| Some((leer_tramo(c, d)?, leer_tramo(f, d)?)))
@@ -157,6 +239,24 @@ impl Tablero {
                         "queda fuera del tablero de {}x{}",
                         self.columnas, self.filas
                     )));
+                }
+                if let Some((eje, crece)) = cuesta {
+                    let en_huecos = |c: usize| c as f32 / d as f32;
+                    let rampa = Rampa {
+                        min: [en_huecos(*cols.start()), en_huecos(*fils.start())],
+                        max: [en_huecos(cols.end() + 1), en_huecos(fils.end() + 1)],
+                        eje,
+                        crece,
+                        alto: self.altura_bloque,
+                    };
+                    let minimo = self.altura_bloque / PENDIENTE + CUERPO;
+                    if rampa.largo() < minimo {
+                        return Err(error(format!(
+                            "es una rampa demasiado empinada: tiene que medir {minimo:.1} huecos"
+                        )));
+                    }
+                    cuadro = Cuadro::Rampa(self.rampas.len() as u16);
+                    self.rampas.push(rampa);
                 }
                 self.poner(cols, fils, cuadro);
             }
@@ -229,7 +329,7 @@ impl Tablero {
                 (x, z.wrapping_sub(1)),
                 (x, z + 1),
             ] {
-                if c < ancho && f < largo && !vistos[f * ancho + c] && self.cabe(c, f) {
+                if c < ancho && f < largo && !vistos[f * ancho + c] && self.sube((x, z), (c, f)) {
                     vistos[f * ancho + c] = true;
                     pendientes.push((c, f));
                 }
@@ -242,13 +342,25 @@ impl Tablero {
         [x, z].map(|c| (c as f32 + 0.5) / self.divisiones as f32)
     }
 
-    /// Si no hay muros que impidan estar en un sitio. Los obstáculos se saltan.
-    fn se_puede_estar(&self, sitio: [f32; 2]) -> bool {
-        self.tope(sitio, CUERPO) <= self.altura_obstaculo
+    /// Altura a la que se está en un cuadro; infinita si un muro lo impide.
+    fn apoyo_en(&self, x: usize, z: usize) -> f32 {
+        self.apoyos[z * self.ancho() + x]
     }
 
     fn cabe(&self, x: usize, z: usize) -> bool {
-        self.cabe[z * self.ancho() + x]
+        self.apoyo_en(x, z).is_finite()
+    }
+
+    /// Si se puede pasar de un cuadro al de al lado: por una cuesta, de un salto o dejándose
+    /// caer desde cualquier altura.
+    fn sube(&self, desde: (usize, usize), hasta: (usize, usize)) -> bool {
+        let sube = self.apoyo_en(hasta.0, hasta.1) - self.apoyo_en(desde.0, desde.1);
+        sube <= self.altura_obstaculo + 1e-4
+    }
+
+    /// Si un enemigo puede estar en un sitio.
+    pub fn cabe_en(&self, sitio: [f32; 2]) -> bool {
+        self.apoyo(sitio).is_finite() && !self.a_salvo(sitio, CUERPO)
     }
 
     /// Si un sitio está en la zona segura, o a menos de cierta distancia de ella.
@@ -274,22 +386,27 @@ impl Tablero {
     /// Si un enemigo puede ir de un sitio a otro en línea recta.
     pub fn recto(&self, a: [f32; 2], b: [f32; 2]) -> bool {
         let pasos = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.1).ceil().max(1.0);
+        let mut altura = self.tope(a, CUERPO);
         (1..=pasos as usize).all(|i| {
             let parte = i as f32 / pasos;
             let sitio = [0, 1].map(|e| a[e] + (b[e] - a[e]) * parte);
-            self.tope_enemigo(sitio) <= self.altura_obstaculo
+            let antes = std::mem::replace(&mut altura, self.apoyo(sitio));
+            altura - antes <= self.altura_obstaculo + 1e-4 && !self.a_salvo(sitio, CUERPO)
         })
     }
 
-    /// El cuadro más cercano a un sitio en el que puede estar un enemigo.
+    /// El cuadro más cercano a un sitio en el que puede estar un enemigo, a ser posible a la
+    /// misma altura.
     fn cuadro_cerca(&self, sitio: [f32; 2]) -> Option<(usize, usize)> {
         let [x, z] = sitio.map(|c| (c * self.divisiones as f32) as isize);
         let mut mejor: Option<(f32, (usize, usize))> = None;
+        let altura = self.tope(sitio, CUERPO).min(self.altura_bloque);
         for f in (z - 2).max(0)..=(z + 2).min(self.largo() as isize - 1) {
             for c in (x - 2).max(0)..=(x + 2).min(self.ancho() as isize - 1) {
                 let (c, f) = (c as usize, f as usize);
                 let [a, b] = self.centro_de(c, f);
-                let lejos = (a - sitio[0]).hypot(b - sitio[1]);
+                let lejos =
+                    (a - sitio[0]).hypot(b - sitio[1]) + (self.apoyo_en(c, f) - altura).abs();
                 if self.cabe_enemigo(c, f) && mejor.is_none_or(|(d, _)| lejos < d) {
                     mejor = Some((lejos, (c, f)));
                 }
@@ -298,8 +415,8 @@ impl Tablero {
         mejor.map(|(_, cuadro)| cuadro)
     }
 
-    /// El camino más corto de un enemigo de un sitio a otro, de cuadro en cuadro y sin salir de donde se
-    /// permita. Vacío si no lo hay.
+    /// El camino más corto de un enemigo de un sitio a otro, de cuadro en cuadro y sin salir de
+    /// donde se permita. Vacío si no lo hay.
     pub fn camino(
         &self,
         desde: [f32; 2],
@@ -331,6 +448,7 @@ impl Tablero {
                     && f < largo
                     && siguiente[indice(vecino)] == usize::MAX
                     && self.cabe_enemigo(c, f)
+                    && self.sube(vecino, (x, z))
                     && permitido(self.centro_de(c, f))
                 {
                     siguiente[indice(vecino)] = indice((x, z));
@@ -441,6 +559,83 @@ mod tests {
     }
 
     #[test]
+    fn las_rampas_suben_hasta_el_bloque_sin_escalones() {
+        for (mapa, desde, hasta) in [
+            ("b7-9,1-7 >1-6,2-3", [0.5, 2.0], [7.5, 2.0]),
+            ("b1-3,1-7 <4-9,2-3", [8.6, 2.0], [2.0, 2.0]),
+        ] {
+            let t = con(mapa).unwrap();
+            // Cuatro veces lo que mide el icosaedro.
+            assert!((t.tope(hasta, CUERPO) - 3.2).abs() < 1e-5);
+            let mut antes = t.tope(desde, CUERPO);
+            for i in 1..=200 {
+                let x = desde[0] + (hasta[0] - desde[0]) * i as f32 / 200.0;
+                let altura = t.tope([x, 2.0], CUERPO);
+                assert!(altura >= antes && altura - antes < 0.04, "{mapa} {x}");
+                antes = altura;
+            }
+            assert!(t.recto(desde, hasta) && !t.aislados());
+            // Por la pared del bloque no se sube, pero sí se puede uno dejar caer.
+            let abajo = [desde[0], 6.0];
+            assert!(!t.recto(abajo, [hasta[0], 6.0]) && t.recto([hasta[0], 6.0], abajo));
+            let camino = t.camino(abajo, [hasta[0], 6.0], |_| true);
+            assert!(
+                camino
+                    .iter()
+                    .any(|p| (1.0..3.0).contains(&t.tope(*p, CUERPO)))
+            );
+        }
+        // Sin rampa no se llega arriba, y muy corta no vale.
+        assert!(con("b7-9,1-7").unwrap().aislados());
+        assert!(con("b7-9,1-7 >5-6,2").unwrap_err().contains("empinada"));
+    }
+
+    #[test]
+    fn el_mapa_inicial_es_grande_y_cada_bloque_tiene_dos_rampas() {
+        let texto = include_str!("../mapa1.txt");
+        let config = Config {
+            columnas: 60,
+            filas: 60,
+            ..Config::default()
+        };
+        let t = Tablero::new(&config, Some(texto)).unwrap();
+        assert!(!t.aislados());
+        // De todas partes se puede volver a la salida: nadie se queda encerrado al caer.
+        let inicio = t.inicio().map(|c| (c * t.divisiones as f32) as usize);
+        let (ancho, largo) = (t.ancho(), t.largo());
+        let mut vuelve = vec![false; ancho * largo];
+        vuelve[inicio[1] * ancho + inicio[0]] = true;
+        let mut pendientes = vec![(inicio[0], inicio[1])];
+        while let Some((x, z)) = pendientes.pop() {
+            for (c, f) in [(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)] {
+                if !vuelve[f * ancho + c] && t.cabe(c, f) && t.sube((c, f), (x, z)) {
+                    vuelve[f * ancho + c] = true;
+                    pendientes.push((c, f));
+                }
+            }
+        }
+        assert!((0..vuelve.len()).all(|i| vuelve[i] || !t.cabe(i % ancho, i / ancho)));
+        // Por cada bloque, las rampas que acaban en él.
+        let bloques: Vec<_> = (texto.split_whitespace())
+            .filter_map(|p| p.strip_prefix('b')?.split_once(','))
+            .filter_map(|(c, f)| Some((leer_tramo(c, 1)?, leer_tramo(f, 1)?)))
+            .collect();
+        assert_eq!(bloques.len(), 8);
+        for (cols, fils) in bloques {
+            let suyas = t.rampas().iter().filter(|r| {
+                let mut fin = [0, 1].map(|i| (r.min[i] + r.max[i]) / 2.0);
+                fin[r.eje] = if r.crece {
+                    r.max[r.eje] + 0.5
+                } else {
+                    r.min[r.eje] - 0.5
+                };
+                cols.contains(&(fin[0] as usize)) && fils.contains(&(fin[1] as usize))
+            });
+            assert_eq!(suyas.count(), 2, "{cols:?} {fils:?}");
+        }
+    }
+
+    #[test]
     fn el_azar_no_encierra_a_nadie() {
         for _ in 0..20 {
             let config = Config {
@@ -473,7 +668,7 @@ mod tests {
         assert!(!t.recto(a, b) && t.recto(a, [1.5, 0.5]));
         let camino = t.camino(a, b, |_| true);
         assert!(camino.iter().any(|[x, z]| *x > 3.0 && *x < 4.0 && *z < 1.0));
-        assert!(camino.iter().all(|p| t.se_puede_estar(*p)));
+        assert!(camino.iter().all(|p| t.cabe_en(*p)));
         assert_eq!(camino.last(), Some(&b));
         assert!(t.camino(a, b, |[x, _]| x < 5.0).is_empty());
         assert!(con("4,1-7").unwrap().camino(a, b, |_| true).is_empty());

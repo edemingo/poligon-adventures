@@ -1,7 +1,7 @@
 //! Los enemigos: qué tipos hay, qué ven y qué deciden hacer.
 
 use crate::config::Config;
-use crate::cuerpo::{Cuerpo, Obstaculos};
+use crate::cuerpo::{Cuerpo, ESCALON, Obstaculos};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
 use crate::tablero::{CUERPO, Tablero};
@@ -198,6 +198,11 @@ impl Enemigo {
         1.0 - self.aviso.unwrap_or(0.0) / AVISO
     }
 
+    #[cfg(test)]
+    pub fn ha_visto(&mut self, sitio: [f32; 2]) {
+        (self.visto, self.olvido) = (Some(sitio), OLVIDO);
+    }
+
     /// Deja de buscar al jugador si lo estaba haciendo.
     pub fn perder_de_vista(&mut self) {
         if self.ve || self.visto.is_some() || self.aviso.is_some() {
@@ -337,7 +342,7 @@ impl Enemigo {
                 Some((casa, radio)) => casa.map(|c| c + (azar.parte() * 2.0 - 1.0) * radio),
                 None => [tablero.columnas, tablero.filas].map(|total| azar.parte() * total as f32),
             };
-            if dentro(destino) && tablero.tope_enemigo(destino) <= tablero.altura_obstaculo {
+            if dentro(destino) && tablero.cabe_en(destino) {
                 let ruta = tablero.camino(self.cuerpo.sitio, destino, dentro);
                 if !ruta.is_empty() {
                     return ruta;
@@ -365,10 +370,10 @@ impl Enemigo {
         let falta = separacion(destino, self.cuerpo.sitio).max(1e-4);
         let distancia = (self.rapidez * segundos).min(falta);
         let rumbo = [0, 1].map(|i| (destino[i] - self.cuerpo.sitio[i]) / falta);
-        // Salta lo que se puede saltar.
-        let delante = [0, 1].map(|i| self.cuerpo.sitio[i] + rumbo[i] * 0.15);
-        let tope = tablero.tope(delante, CUERPO);
-        if tope > self.cuerpo.pies && tope <= tablero.altura_obstaculo {
+        // Salta lo que se puede saltar. Las cuestas suben menos que un escalón.
+        let delante = [0, 1].map(|i| self.cuerpo.sitio[i] + rumbo[i] * 0.05);
+        let sube = tablero.tope(delante, CUERPO) - self.cuerpo.pies;
+        if sube > ESCALON && sube <= tablero.altura_obstaculo + 1e-4 {
             self.cuerpo.saltar();
         }
         let tope = |sitio| tablero.tope_enemigo(sitio);
@@ -376,7 +381,7 @@ impl Enemigo {
     }
 
     fn actuar(&mut self, segundos: f32, jugador: Option<Jugador>) -> Option<Acto> {
-        let distancia = separacion(jugador?.sitio, self.cuerpo.sitio);
+        let distancia = largo(resta(jugador?.centro, self.cuerpo.centro()));
         if self.tipo.dispara() {
             if self.turno && self.ve && self.espera == 0.0 {
                 self.espera = self.cadencia;
