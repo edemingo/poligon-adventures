@@ -76,6 +76,8 @@ pub struct Config {
     pub color_zona_trazos: u32,
     /// Veces que se puede volver a empezar, contando la primera.
     pub vidas: usize,
+    /// Huecos que alcanza el radar; 0, sin él.
+    pub radar: f32,
     /// Lado de la zona segura de la salida, en veces lo que mide el icosaedro; 0, sin ella.
     pub zona_segura: f32,
     /// Segundos quieto y sin recibir daño para empezar a recuperar caras, y los que tarda
@@ -127,6 +129,7 @@ impl Default for Config {
             color_zona: 0xFDD835,
             color_zona_trazos: 0xE53935,
             vidas: 3,
+            radar: 20.0,
             zona_segura: 1.95,
             espera_curacion: 5.0,
             ritmo_curacion: 2.0,
@@ -197,6 +200,7 @@ impl Config {
             "ritmo-curacion" => self.ritmo_curacion = numero(nombre, valor, 0.1..=600.0)?,
             "color-zona" => self.color_zona = color(valor)?,
             "color-zona-trazos" => self.color_zona_trazos = color(valor)?,
+            "radar" => self.radar = numero(nombre, valor, 0.0..=100.0)?,
             "vidas" => self.vidas = numero(nombre, valor, 1..=99)?,
             "atacantes" => self.atacantes = numero(nombre, valor, 0..=300)?,
             "vision-enemigos" => self.vision_enemigos = numero(nombre, valor, 1.0..=50.0)?,

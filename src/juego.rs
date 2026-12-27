@@ -3,7 +3,7 @@
 use crate::Guion;
 use crate::config::Config;
 use crate::escena::{Camara, Escena};
-use crate::mundo::{Final, Mundo, Ordenes};
+use crate::mundo::{self, Final, Mundo, Ordenes};
 use crate::tablero::Tablero;
 use eframe::egui::{
     self, Align2, CentralPanel, Color32, CursorGrab, Event, FontId, Frame, Key, PointerButton,
@@ -170,8 +170,7 @@ impl Juego {
     /// La mira, la energía, las vidas y lo que queda por eliminar.
     fn marcadores(&self, ui: &egui::Ui, zona: Rect) {
         let pintor = ui.painter();
-        let [_, r, g, b] = self.config.color.to_be_bytes();
-        let verde = Color32::from_rgb(r, g, b);
+        let verde = opaco(self.config.color);
         let color = if self.mundo.puede_disparar() {
             Color32::WHITE
         } else {
@@ -237,6 +236,10 @@ impl Juego {
         let esquina = zona.left_top() + vec2(16.0, 14.0);
         texto(pintor, esquina, Align2::LEFT_TOP, 20.0, &lineas.join("\n"));
 
+        if self.config.radar > 0.0 {
+            self.radar(pintor, zona);
+        }
+
         // Al recibir un impacto, el borde de la ventana se pone rojo un instante.
         let golpe = 1.0 - mundo.herido / 0.35;
         if golpe > 0.0 {
@@ -244,6 +247,39 @@ impl Juego {
             let trazo = Stroke::new(9.0, rojo);
             pintor.rect_stroke(zona, 0.0, trazo, egui::StrokeKind::Inside);
         }
+    }
+
+    /// Los enemigos que hay alrededor, con el frente hacia arriba.
+    fn radar(&self, pintor: &egui::Painter, zona: Rect) {
+        const RADIO: f32 = 78.0;
+        let centro = zona.right_top() + vec2(-RADIO - 16.0, RADIO + 16.0);
+        let linea = Stroke::new(1.0, Color32::from_gray(70));
+        pintor.circle_filled(centro, RADIO, Color32::from_black_alpha(170));
+        pintor.circle_stroke(centro, RADIO / 2.0, linea);
+        pintor.hline(centro.x - RADIO..=centro.x + RADIO, centro.y, linea);
+        pintor.vline(centro.x, centro.y - RADIO..=centro.y + RADIO, linea);
+        pintor.circle_stroke(centro, RADIO, Stroke::new(1.5, Color32::from_gray(130)));
+        for e in &self.mundo.enemigos {
+            let (sitio, cerca) = en_radar(
+                self.mundo.cuerpo.sitio,
+                self.camara.frente,
+                self.config.radar,
+                e.cuerpo.sitio,
+            );
+            let punto = centro + sitio * (RADIO - 6.0);
+            let radio = if cerca { 4.5 } else { 3.0 };
+            pintor.circle_filled(punto, radio + 1.0, Color32::BLACK);
+            pintor.circle_filled(punto, radio, opaco(e.color));
+        }
+        // El icosaedro, una flecha hacia el frente.
+        let flecha = [vec2(0.0, -7.0), vec2(5.0, 5.0), vec2(-5.0, 5.0)];
+        let flecha = flecha.map(|v| centro + v).to_vec();
+        let borde = Stroke::new(1.0, Color32::BLACK);
+        pintor.add(egui::Shape::convex_polygon(
+            flecha,
+            opaco(self.config.color),
+            borde,
+        ));
     }
 
     /// La pantalla de inicio: el logo, que la llena entera, y las instrucciones debajo.
@@ -325,6 +361,22 @@ impl Juego {
             AYUDA,
         );
     }
+}
+
+fn opaco(color: u32) -> Color32 {
+    let [_, r, g, b] = color.to_be_bytes();
+    Color32::from_rgb(r, g, b)
+}
+
+/// Dónde sale en el radar algo que está en un sitio, de -1 a 1 y con el frente hacia arriba, y
+/// si está a su alcance. Lo que no, queda en el borde.
+fn en_radar(yo: [f32; 2], frente: f32, alcance: f32, sitio: [f32; 2]) -> (egui::Vec2, bool) {
+    let (dx, dz) = (sitio[0] - yo[0], sitio[1] - yo[1]);
+    let [fx, fz] = mundo::hacia(frente);
+    // La derecha del frente (fx, fz) es (-fz, fx).
+    let v = vec2(fx * dz - fz * dx, -(dx * fx + dz * fz)) / alcance;
+    let largo = v.length();
+    (v / largo.max(1.0), largo <= 1.0)
 }
 
 /// Texto blanco con sombra. Las líneas se alinean como el conjunto.
@@ -444,6 +496,26 @@ mod tests {
         assert_eq!(j.mundo.disparos.len(), 1);
         pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
         assert!(!j.jugando);
+    }
+
+    #[test]
+    fn el_radar_gira_con_la_mira_y_lo_lejano_queda_en_el_borde() {
+        let cuarto = std::f32::consts::FRAC_PI_2;
+        let cerca = |frente, sitio, (x, y): (f32, f32), dentro| {
+            let (v, a_tiro) = en_radar([10.0, 10.0], frente, 20.0, sitio);
+            assert!((v - vec2(x, y)).length() < 1e-4, "{v:?}");
+            assert_eq!(a_tiro, dentro);
+        };
+        // Mirando al fondo (-z): lo de delante, arriba; lo de +x, a la derecha.
+        cerca(0.0, [10.0, 0.0], (0.0, -0.5), true);
+        cerca(0.0, [20.0, 10.0], (0.5, 0.0), true);
+        cerca(0.0, [10.0, 20.0], (0.0, 0.5), true);
+        // Mirando a la derecha, lo de +x queda delante, y lo del fondo, a la izquierda.
+        cerca(cuarto, [20.0, 10.0], (0.0, -0.5), true);
+        cerca(cuarto, [10.0, 0.0], (-0.5, 0.0), true);
+        // Fuera del alcance.
+        cerca(0.0, [60.0, 10.0], (1.0, 0.0), false);
+        cerca(0.0, [10.0, 10.0], (0.0, 0.0), true);
     }
 
     #[test]

@@ -68,6 +68,13 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 - Muy cerca, el tetraedro lanza una losa: se la ve crecer medio segundo antes. Se puede esquivar
   de lado o romper de un disparo.
 
+## Radar
+
+Arriba a la derecha se ven los enemigos alrededor del icosaedro, cada uno de su color. Lo que
+queda arriba en el radar es lo que hay delante, hacia la mira. Alcanza 20 huecos (`radar`): los
+que están más lejos salen más pequeños en el borde, en la dirección en la que están. No enseña
+los muros ni la altura.
+
 ## Muros, obstáculos y bloques
 
 Los muros rosados paran al icosaedro y a los disparos.
