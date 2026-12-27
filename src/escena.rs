@@ -190,7 +190,7 @@ const PROPIA: V3 = [0.0, 1.0, 0.0];
 const ESQUINAS: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 /// Lo mismo, si solo es un borde el lado que no toca a la primera esquina.
 const BORDE: [V3; 3] = [[1.0; 3], [0.0, 1.0, 1.0], [0.0, 1.0, 1.0]];
-/// Se suma al brillo de una cara que se ha perdido: de ella solo quedan las aristas.
+/// Se suma al brillo de una cara que se ha perdido: se pinta oscura.
 const PERDIDA: f32 = 2.0;
 
 fn rgb(color: u32) -> V3 {
@@ -587,12 +587,13 @@ void main() {
         vec3 claro = mix(v_color.rgb, vec3(1.0), 0.55);
         color = mix(color, claro * (0.4 + 0.6 * brillo), arista * 0.9);
         if (perdida) {
-            // De una cara perdida solo queda el hueco entre sus aristas.
-            f_color = vec4(color, 0.55 * arista);
+            // Una cara perdida queda oscura y se transparenta algo. Las del otro lado no se pintan: se
+            // verian a traves de las que conserva, y parecerian perdidas tambien.
+            vec3 oscuro = mix(v_color.rgb * 0.07, color, 0.6 * arista);
+            f_color = vec4(oscuro, gl_FrontFacing ? 0.6 : 0.0);
             return;
         }
-        // Por dentro se ve mas oscuro: asi se distingue el hueco de una cara perdida.
-        if (!gl_FrontFacing) color *= 0.4;
+        if (!gl_FrontFacing) color *= 0.8;
         // Reflejo de la luz de arriba.
         float reflejo = pow(max(dot(reflect(-mirada, normal), normalize(vec3(0.4, 1.0, 0.3))), 0.0), 24.0);
         color += 0.35 * reflejo;

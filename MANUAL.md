@@ -29,8 +29,8 @@ mira. Se gana eliminando a todos los enemigos y se pierde al quedarse sin vidas.
 
 ## Caras y vidas
 
-- Las caras son la vida. Cada impacto arranca la cara que lo recibe, que salta en pedazos; de
-  ella solo quedan las aristas. El icosaedro tiene 20.
+- Las caras son la vida. Cada impacto arranca la cara que lo recibe, que salta en pedazos y
+  queda oscura. El icosaedro tiene 20.
 - Sin caras todavía se aguanta: hace falta un impacto más para eliminarlo. Un impacto que quite
   varias caras nunca elimina si quedaba alguna.
 - Hay tres vidas. Al perder una se vuelve entero al punto de partida, con los enemigos tal como
