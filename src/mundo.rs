@@ -1,5 +1,6 @@
 //! Lo que pasa en la partida: el jugador, los disparos, los impactos y las vidas. Sin gráficos.
 
+use crate::armas::{Arma, Arsenal, Ayuda, PREMIOS, Premio};
 use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
@@ -28,6 +29,13 @@ const ENTRAR: f32 = 3.0;
 pub const RADIO_DIANA: f32 = 0.32;
 pub const ALTURA_DIANA: f32 = 0.6;
 const TIEMPO_DESTELLO: f32 = 0.45;
+/// Lo cerca que hay que pasar de una ayuda para recogerla.
+const RECOGER: f32 = 0.75;
+/// Lo cerca y lo lejos del jugador que sale una ayuda, si hay sitio.
+const AYUDA_CERCA: f32 = 6.0;
+const AYUDA_LEJOS: f32 = 28.0;
+/// Radianes que se abre cada punta del tridente.
+const ABANICO: f32 = 0.16;
 /// Color de la combustión en el centro de una explosión.
 const FUEGO: u32 = 0xFF9A3C;
 
@@ -38,6 +46,9 @@ pub struct Ordenes {
     pub mover: [f32; 2],
     pub saltar: bool,
     pub disparar: bool,
+    /// Pasar a la siguiente arma, o a una.
+    pub otra_arma: bool,
+    pub arma: Option<Arma>,
     /// Ángulo hacia el que está el frente: 0 es hacia el fondo (-z).
     pub frente: f32,
     pub mira: Mira,
@@ -66,8 +77,12 @@ pub struct Disparo {
     recorrido: f32,
     vida: f32,
     pub color: u32,
+    /// Lo grande que se ve.
+    pub tamano: f32,
     /// Las caras que quita, si es de un enemigo.
     dano: Option<usize>,
+    /// Si es del jugador, los impactos por los que vale.
+    impactos: usize,
 }
 
 impl Disparo {
@@ -111,7 +126,9 @@ impl Disparo {
             recorrido: 0.0,
             vida: VIDA_DISPARO,
             color,
+            tamano: 1.0,
             dano: None,
+            impactos: 1,
         }
     }
 
@@ -183,6 +200,7 @@ enum Blanco {
     Barrera(usize),
     Losa(usize),
     Diana(usize),
+    Ayuda(usize),
 }
 
 pub struct Mundo {
@@ -220,6 +238,14 @@ pub struct Mundo {
     pub disparos: Vec<Disparo>,
     pub dianas: Vec<[f32; 2]>,
     pub total_dianas: usize,
+    pub arsenal: Arsenal,
+    pub ayudas: Vec<Ayuda>,
+    /// Lo que queda por salir, y los segundos que faltan para lo siguiente.
+    premios: Vec<Premio>,
+    espera_ayuda: f32,
+    /// Lo último que se ha recogido, y los segundos que hace.
+    pub recogido: Option<(Premio, f32)>,
+    config: Config,
     color_dianas: u32,
     pub destellos: Vec<Destello>,
     pub particulas: Vec<Particula>,
@@ -248,6 +274,7 @@ impl Mundo {
             enemigos.extend((sitios.into_iter()).map(|sitio| Enemigo::new(tipo, sitio, config)));
         }
         let capacidad = config.disparos as f32;
+        let mut azar = Azar::new();
         Self {
             cuerpo: icosaedro(tablero.inicio()),
             color: config.color,
@@ -274,12 +301,18 @@ impl Mundo {
             losas: Vec::new(),
             disparos: Vec::new(),
             total_dianas: dianas.len(),
+            arsenal: Arsenal::new(),
+            ayudas: Vec::new(),
+            premios: repartir_premios(config.ayudas, &mut azar),
+            espera_ayuda: config.espera_ayudas * (0.5 + azar.parte()),
+            recogido: None,
+            config: config.clone(),
             dianas,
             color_dianas: config.color_dianas,
             destellos: Vec::new(),
             particulas: Vec::new(),
             reloj: 0.0,
-            azar: Azar::new(),
+            azar,
             tablero,
         }
     }
@@ -289,8 +322,11 @@ impl Mundo {
         self.energia / self.capacidad
     }
 
-    /// Si no le queda energía para un disparo.
+    /// Si no le queda energía para un disparo. Las demás armas no la gastan.
     pub fn agotado(&self) -> bool {
+        if self.arsenal.actual != Arma::Normal {
+            return false;
+        }
         // El margen perdona los errores de redondeo de la recarga.
         self.energia <= 0.999
     }
@@ -354,9 +390,12 @@ impl Mundo {
         } else {
             self.saltar(segundos, ordenes.saltar);
             self.mover(segundos, ordenes);
+            self.recoger();
+            self.cambiar_arma(ordenes);
             self.disparar(segundos, ordenes);
             self.curar(segundos, ordenes);
         }
+        self.sacar_ayudas(segundos);
         self.mover_enemigos(segundos);
         self.mover_disparos(segundos);
         self.mover_losas(segundos);
@@ -431,21 +470,135 @@ impl Mundo {
     fn disparar(&mut self, segundos: f32, ordenes: &Ordenes) {
         // La recarga empieza cuando ya se podría disparar otra vez: así, disparando sin
         // parar, la barra da justo para los disparos que caben en ella.
-        let recargando = (segundos - self.espera).max(0.0);
+        let arma = self.arsenal.actual;
+        let recargando = if arma == Arma::Normal {
+            (segundos - self.espera).max(0.0)
+        } else {
+            segundos
+        };
+        let sobra = if self.espera > 0.0 {
+            (segundos - self.espera).max(0.0)
+        } else {
+            0.0
+        };
         self.espera = (self.espera - segundos).max(0.0);
         self.energia = (self.energia + self.recarga * recargando).min(self.capacidad);
 
         self.quiere_disparar = if ordenes.disparar {
             RECORDAR
+        } else if arma == Arma::Rapida {
+            // Al soltar no sale ni uno más.
+            0.0
         } else {
             self.quiere_disparar - segundos
         };
         if self.quiere_disparar > 0.0 && self.espera == 0.0 && self.puede_disparar() {
             self.quiere_disparar = 0.0;
-            self.energia = (self.energia - 1.0).max(0.0);
-            self.espera = 1.0 / self.cadencia;
-            let disparo = Disparo::new(self.centro(), &ordenes.mira, &self.tablero, self.color);
+            if arma == Arma::Normal {
+                self.energia = (self.energia - 1.0).max(0.0);
+            }
+            // Lo que sobró del fotograma cuenta para el siguiente: si no, el tiro rápido iría más
+            // despacio de lo que dice su cadencia.
+            let sobra = if arma == Arma::Normal { 0.0 } else { sobra };
+            self.espera = 1.0 / arma.cadencia(&self.config) - sobra;
+            self.soltar(arma, &ordenes.mira);
+            self.arsenal.gastar();
+        }
+    }
+
+    /// Los proyectiles de un disparo.
+    fn soltar(&mut self, arma: Arma, mira: &Mira) {
+        let (centro, color) = (self.centro(), arma.color(&self.config));
+        let angulos: &[f32] = match arma {
+            Arma::Tridente => &[0.0, -ABANICO, ABANICO],
+            _ => &[0.0],
+        };
+        for angulo in angulos {
+            let mira = if *angulo == 0.0 {
+                *mira
+            } else {
+                abrir(mira, centro, *angulo)
+            };
+            let mut disparo = Disparo::new(centro, &mira, &self.tablero, color);
+            match arma {
+                Arma::Canon => {
+                    disparo.impactos = self.config.potencia_canon;
+                    disparo.tamano = 2.4;
+                }
+                Arma::Rapida => disparo.tamano = 0.75,
+                _ => {}
+            }
             self.disparos.push(disparo);
+        }
+    }
+
+    fn cambiar_arma(&mut self, ordenes: &Ordenes) {
+        let antes = self.arsenal.actual;
+        if ordenes.otra_arma {
+            self.arsenal.siguiente();
+        }
+        if let Some(arma) = ordenes.arma {
+            self.arsenal.elegir(arma);
+        }
+        if self.arsenal.actual != antes {
+            // No hereda la espera de un arma más lenta.
+            self.espera = self.espera.min(1.0 / self.cadencia);
+        }
+    }
+
+    /// Cada cierto tiempo sale una ayuda, si no hay ya demasiadas.
+    fn sacar_ayudas(&mut self, segundos: f32) {
+        if let Some((_, hace)) = &mut self.recogido {
+            *hace += segundos;
+        }
+        if self.ayudas.len() >= self.config.ayudas_a_la_vez || self.ganada() {
+            return;
+        }
+        self.espera_ayuda -= segundos;
+        if self.espera_ayuda > 0.0 {
+            return;
+        }
+        self.espera_ayuda = self.config.espera_ayudas * (0.5 + self.azar.parte());
+        let yo = self.cuerpo.sitio;
+        let lejos = |s: &[f32; 2]| (s[0] - yo[0]).hypot(s[1] - yo[1]);
+        let mut sitios = huecos(&self.tablero, 1.5);
+        sitios.retain(|s| self.ayudas.iter().all(|a| a.sitio != *s) && lejos(s) > 1.5);
+        let buenos = |s: &&[f32; 2]| (AYUDA_CERCA..AYUDA_LEJOS).contains(&lejos(s));
+        let Some(sitio) = sitios.iter().find(buenos).or(sitios.first()).copied() else {
+            return;
+        };
+        if let Some(premio) = self.premios.pop() {
+            let color = premio.color(&self.config);
+            self.destello([sitio[0], ALTURA_DIANA, sitio[1]], color, 1.0);
+            self.ayudas.push(Ayuda {
+                sitio,
+                premio,
+                color,
+                abierta: false,
+            });
+        }
+    }
+
+    /// Coge las ayudas por las que pasa. La salud se queda ahí si no falta ninguna cara.
+    fn recoger(&mut self) {
+        let ([x, z], pies) = (self.cuerpo.sitio, self.cuerpo.pies);
+        let entero = self.cuerpo.solido.quedan() == self.cuerpo.solido.total();
+        let coge = |a: &Ayuda| {
+            let cerca = (a.sitio[0] - x).hypot(a.sitio[1] - z) < RECOGER && pies < 1.0;
+            cerca && !(entero && a.premio == Premio::Salud)
+        };
+        while let Some(i) = self.ayudas.iter().position(coge) {
+            let ayuda = self.ayudas.remove(i);
+            match ayuda.premio {
+                Premio::Salud => {
+                    for _ in 0..self.config.caras_salud {
+                        self.cuerpo.solido.recuperar();
+                    }
+                }
+                Premio::Arma(arma) => self.arsenal.recoger(arma, arma.municion(&self.config)),
+            }
+            self.recogido = Some((ayuda.premio, 0.0));
+            self.destello(self.centro(), ayuda.color, 1.2);
         }
     }
 
@@ -544,6 +697,8 @@ impl Mundo {
             Some(Blanco::Enemigo(i))
         } else if let Some(i) = self.dianas.iter().position(diana) {
             Some(Blanco::Diana(i))
+        } else if let Some(i) = (self.ayudas.iter()).position(|a| !a.abierta && diana(&a.sitio)) {
+            Some(Blanco::Ayuda(i))
         } else if let Some(i) = self.losas.iter().position(|l| l.contiene(punto, margen)) {
             Some(Blanco::Losa(i))
         } else if let Some(i) = (self.barreras.iter()).position(|b| b.contiene(punto, margen)) {
@@ -603,7 +758,24 @@ impl Mundo {
         match self.que_hay(d.sitio, 0.06) {
             None => return false,
             Some(Blanco::Tablero) => self.destello(antes, d.color, 0.5),
-            Some(Blanco::Enemigo(i)) => self.herir_enemigo(i, por(d.rumbo, -1.0)),
+            Some(Blanco::Enemigo(i)) => {
+                let habia = self.enemigos.len();
+                for _ in 0..d.impactos {
+                    self.herir_enemigo(i, por(d.rumbo, -1.0));
+                    if self.enemigos.len() < habia {
+                        break;
+                    }
+                }
+            }
+            Some(Blanco::Ayuda(i)) => {
+                // Se rompe y queda lo que tenía dentro.
+                let ayuda = &mut self.ayudas[i];
+                ayuda.abierta = true;
+                let (color, [x, z]) = (ayuda.color, ayuda.sitio);
+                let sitio = [x, ALTURA_DIANA, z];
+                self.particulas(sitio, [0.0; 3], color, 30);
+                self.destello(sitio, color, 1.0);
+            }
             Some(Blanco::Barrera(i)) => {
                 let barrera = self.barreras.remove(i);
                 self.destello(antes, d.color, 0.5);
@@ -728,6 +900,33 @@ impl Mundo {
                 vida: 0.35 + 0.35 * self.azar.parte(),
             });
         }
+    }
+}
+
+/// Las ayudas de un nivel, al azar: no se repite ninguna hasta que han salido todas.
+fn repartir_premios(cuantos: usize, azar: &mut Azar) -> Vec<Premio> {
+    let mut premios = Vec::new();
+    while premios.len() < cuantos {
+        let mut otros = PREMIOS;
+        azar.barajar(&mut otros);
+        premios.extend(otros);
+    }
+    // Se sacan por el final.
+    premios.truncate(cuantos);
+    premios
+}
+
+/// La misma línea de la mira, girada hacia un lado alrededor del icosaedro.
+fn abrir(mira: &Mira, centro: V3, angulo: f32) -> Mira {
+    let cerca = escalar(resta(centro, mira.ojo), mira.rayo);
+    let eje = suma(mira.ojo, por(mira.rayo, cerca));
+    // Se abre en el plano de la vista, también al apuntar hacia arriba.
+    let derecha = unitario(vectorial(mira.rayo, [0.0, 1.0, 0.0]));
+    let rayo = Giro::new(vectorial(derecha, mira.rayo), angulo).girar(mira.rayo);
+    Mira {
+        ojo: resta(eje, por(rayo, cerca)),
+        rayo,
+        hasta: f32::INFINITY,
     }
 }
 
@@ -1211,6 +1410,176 @@ mod tests {
             m.enemigos[0].cuerpo.sitio
         );
         assert!(m.enemigos[0].cuerpo.sitio[1] > 6.0);
+    }
+
+    #[test]
+    fn salen_cuatro_ayudas_por_nivel_y_nunca_mas_de_dos_a_la_vez() {
+        let con_ayudas = || {
+            let mut m = mundo("1-11,2");
+            m.config.ayudas = 4;
+            m.premios = repartir_premios(4, &mut m.azar);
+            m.total_enemigos = 1;
+            m.enemigos = vec![Enemigo::new(Tipo::Hexaedro, [0.5, 0.5], &m.config)];
+            m
+        };
+        let mut m = con_ayudas();
+        // Sin recogerlas, se quedan en dos.
+        for _ in 0..200 {
+            m.sacar_ayudas(1.0);
+            assert!(m.ayudas.len() <= 2);
+        }
+        assert_eq!((m.ayudas.len(), m.premios.len()), (2, 2));
+        // Recogiéndolas salen las cuatro, distintas, y ninguna más.
+        let mut m = con_ayudas();
+        let mut vistas = Vec::new();
+        for _ in 0..600 {
+            m.sacar_ayudas(1.0);
+            vistas.extend(m.ayudas.drain(..).map(|a| {
+                assert!(m.tablero.cabe_en(a.sitio));
+                a.premio
+            }));
+        }
+        assert_eq!(vistas.len(), 4);
+        assert!(PREMIOS.iter().all(|p| vistas.contains(p)));
+    }
+
+    fn ayuda(m: &Mundo, premio: Premio, sitio: [f32; 2]) -> Ayuda {
+        let color = premio.color(&m.config);
+        Ayuda {
+            sitio,
+            premio,
+            color,
+            abierta: false,
+        }
+    }
+
+    #[test]
+    fn la_diana_se_rompe_de_un_disparo_y_al_pasar_da_su_premio() {
+        let mut m = mundo("");
+        m.ayudas = vec![ayuda(&m, Premio::Arma(Arma::Canon), [5.5, 2.5])];
+        let mira = apunta(&m, [5.5, ALTURA_DIANA, 2.5]);
+        m.avanzar(
+            DT,
+            &Ordenes {
+                disparar: true,
+                mira,
+                ..Default::default()
+            },
+        );
+        pasar(&mut m, 0.5, Ordenes::default());
+        assert!(m.ayudas[0].abierta && !m.arsenal.tiene(Arma::Canon));
+        let rueda = Ordenes {
+            mover: [0.0, 1.0],
+            ..Default::default()
+        };
+        pasar(&mut m, 1.0, rueda);
+        assert!(m.ayudas.is_empty() && m.arsenal.quedan(Arma::Canon) == 10);
+        // La salud devuelve cinco caras; entero, se queda en el sitio.
+        m.ayudas = vec![ayuda(&m, Premio::Salud, m.cuerpo.sitio)];
+        pasar(&mut m, 0.1, Ordenes::default());
+        assert_eq!(m.ayudas.len(), 1);
+        for _ in 0..7 {
+            m.cuerpo.solido.perder([0.0, 1.0, 0.0]);
+        }
+        pasar(&mut m, 0.1, Ordenes::default());
+        assert!(m.ayudas.is_empty());
+        assert_eq!(m.cuerpo.solido.quedan(), m.cuerpo.solido.total() - 2);
+    }
+
+    #[test]
+    fn cada_arma_tiene_su_municion_y_no_gasta_energia() {
+        // Contra el muro de al lado, para que no se acumulen.
+        for (arma, segundos, tiros) in [
+            (Arma::Rapida, 2.0, 20),
+            (Arma::Tridente, 2.0, 6),
+            (Arma::Canon, 2.0, 2),
+        ] {
+            let mut m = mundo("");
+            m.arsenal.recoger(arma, arma.municion(&m.config));
+            let antes = m.arsenal.quedan(arma);
+            let mira = apunta(&m, [5.5, 40.0, 5.4]);
+            m.avanzar(
+                DT,
+                &Ordenes {
+                    arma: Some(arma),
+                    mira,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(m.arsenal.actual, arma);
+            pasar(
+                &mut m,
+                segundos,
+                Ordenes {
+                    disparar: true,
+                    mira,
+                    ..Default::default()
+                },
+            );
+            let gastados = antes - m.arsenal.quedan(arma);
+            assert!(gastados.abs_diff(tiros) <= 1, "{arma:?} {gastados}");
+            let cada = if arma == Arma::Tridente { 3 } else { 1 };
+            assert_eq!(m.disparos.len(), gastados * cada, "{arma:?}");
+            assert_eq!(m.brillo(), 1.0);
+        }
+        // Al acabarse sigue la normal, que sí la gasta.
+        let mut m = mundo("");
+        m.arsenal.recoger(Arma::Rapida, 3);
+        let mira = apunta(&m, [5.5, 40.0, 5.4]);
+        let tira = Ordenes {
+            arma: Some(Arma::Rapida),
+            disparar: true,
+            mira,
+            ..Default::default()
+        };
+        pasar(&mut m, 1.0, tira);
+        assert!(m.arsenal.actual == Arma::Normal && m.brillo() < 1.0);
+    }
+
+    #[test]
+    fn el_tridente_se_abre_a_los_lados_y_el_canon_vale_por_diez() {
+        let mut m = mundo("");
+        m.arsenal.recoger(Arma::Tridente, 1);
+        let mira = apunta(&m, [5.5, 0.3, 0.5]);
+        let tira = |arma| Ordenes {
+            arma: Some(arma),
+            disparar: true,
+            mira,
+            ..Default::default()
+        };
+        m.avanzar(DT, &tira(Arma::Tridente));
+        pasar(&mut m, 0.2, Ordenes::default());
+        let mut x: Vec<_> = m.disparos.iter().map(|d| d.sitio[0] - 5.5).collect();
+        x.sort_by(f32::total_cmp);
+        assert_eq!(x.len(), 3);
+        assert!(
+            x[0] < -0.3 && x[1].abs() < 0.01 && (x[0] + x[2]).abs() < 0.01,
+            "{x:?}"
+        );
+        // Todos a la misma altura: se abre de lado.
+        assert!(
+            m.disparos
+                .iter()
+                .all(|d| (d.sitio[1] - m.disparos[0].sitio[1]).abs() < 0.02)
+        );
+
+        // El dodecaedro cae con siete normales: diez de golpe lo eliminan.
+        for (arma, queda) in [(Arma::Normal, 1), (Arma::Canon, 0)] {
+            let mut m = con_enemigo("", Tipo::Dodecaedro, [5.5, 2.5]);
+            m.arsenal.recoger(Arma::Canon, 1);
+            let mira = apunta(&m, m.enemigos[0].cuerpo.centro());
+            m.avanzar(
+                DT,
+                &Ordenes {
+                    arma: Some(arma),
+                    disparar: true,
+                    mira,
+                    ..Default::default()
+                },
+            );
+            pasar(&mut m, 0.4, Ordenes::default());
+            assert_eq!(m.enemigos.len(), queda, "{arma:?}");
+        }
     }
 
     /// Un bloque a la derecha con una rampa que sube hacia él.

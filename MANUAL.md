@@ -18,19 +18,49 @@ quedarse sin vidas.
 | ← → o A D | Rueda a los lados |
 | Dos direcciones a la vez | Rueda en diagonal, a la misma velocidad |
 | Espacio | Salta |
+| Tabulador | Pasa a la siguiente arma que se tenga |
+| 1 a 4 | Elige un arma, si se tiene |
 | Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo o se cierra |
 
 ## Niveles
 
 Hay once, cada uno con más enemigos que el anterior: de 18 a 38. Al superar uno empieza una
 cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con todas las
-vidas y las caras. Al perder, o con RESTART en la pausa, se repite el nivel. Después del último
-se gana la partida, y PLAY AGAIN vuelve al primero.
+vidas y las caras. Las armas recogidas se conservan. Al perder, o con RESTART en la pausa, se
+repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la
+partida, y PLAY AGAIN vuelve al primero, sin armas.
 
 Los mapas están en `plantilla`, en `icosaedro.conf`, separados por comas y en el orden en que se
 juegan. Para empezar por otro, o jugar solo uno:
 
     cargo run -- --plantilla mapa7.txt,mapa8.txt
+
+## Ayudas y armas
+
+Durante cada nivel van apareciendo dianas en sitios al azar, del color de lo que llevan dentro.
+Se rompen de un disparo, y lo que daban queda flotando: se recoge al pasar por encima. También
+vale rodar hasta la diana sin romperla. En el radar son rombos.
+
+- Salen cuatro por nivel (`ayudas`), una de cada clase y en orden al azar, y nunca hay más de dos
+  a la vez (`ayudas-a-la-vez`), contando las que están sin recoger. Entre una y otra pasan unos
+  15 segundos (`espera-ayudas`).
+- La salud, rosa, devuelve 5 caras (`caras-salud`). Con las 20 no se recoge: se queda ahí para
+  cuando haga falta.
+
+| Tecla | Arma | Color | Disparos | Por segundo | Qué hace |
+|---|---|---|---|---|---|
+| 1 | Blaster | Verde | Sin límite | 3 | La de siempre, con la barra de energía |
+| 2 | Rapid fire | Turquesa | 100 | 10 | Dispara muy rápido mientras se aprieta |
+| 3 | Spread | Lima | 50 | 3 | Tres proyectiles que se abren en tridente |
+| 4 | Cannon | Blanco | 10 | 1 | Cada disparo vale por 10 normales |
+
+- Los cuatro huecos de abajo enseñan las que se tienen y lo que les queda; el del borde grueso es
+  el arma que se lleva. Recoger un arma no cambia a ella, y repetida suma sus disparos.
+- Solo la primera gasta energía: con las demás, la barra se va llenando.
+- Un disparo del tridente gasta uno de los 50, aunque salgan tres. Cada proyectil hace el mismo
+  daño que uno normal.
+- El cañón elimina de un disparo a cualquier enemigo que esté activado.
+- Al acabarse un arma se vuelve a la primera. Al perder una vida no se pierden las armas.
 
 ## Energía y brillo
 
@@ -136,7 +166,7 @@ sirven si solo llevan coordenadas: hay que quitarles los parámetros que este ju
 
 ## Configuración
 
-Hay unas dianas de práctica, desactivadas: con `dianas = 8` aparecen ocho.
+Además de las ayudas, hay unas dianas de práctica, desactivadas: con `dianas = 8` aparecen ocho.
 No hay que romperlas para ganar, salvo que se juegue sin enemigos.
 
 Todos los parámetros están explicados en `icosaedro.conf`, y valen también dentro de un

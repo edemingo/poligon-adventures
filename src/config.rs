@@ -89,6 +89,22 @@ pub struct Config {
     /// cada una.
     pub espera_curacion: f32,
     pub ritmo_curacion: f32,
+    /// Ayudas que salen en cada nivel, las que puede haber a la vez y los segundos que pasan
+    /// más o menos entre una y otra.
+    pub ayudas: usize,
+    pub ayudas_a_la_vez: usize,
+    pub espera_ayudas: f32,
+    /// Caras que devuelve la salud.
+    pub caras_salud: usize,
+    /// Disparos que trae cada arma y los que hace por segundo.
+    pub municion_rapida: usize,
+    pub municion_tridente: usize,
+    pub municion_canon: usize,
+    pub cadencia_rapida: f32,
+    pub cadencia_tridente: f32,
+    pub cadencia_canon: f32,
+    /// Disparos normales por los que vale uno del cañón.
+    pub potencia_canon: usize,
     /// Por tipo de enemigo, en el orden de `TIPOS`.
     pub clases: [Clase; 6],
     /// Huecos a los que ve un enemigo.
@@ -137,6 +153,17 @@ impl Default for Config {
             color_zona_trazos: 0xE53935,
             vidas: 3,
             radar: 20.0,
+            ayudas: 4,
+            ayudas_a_la_vez: 2,
+            espera_ayudas: 15.0,
+            caras_salud: 5,
+            municion_rapida: 100,
+            municion_tridente: 50,
+            municion_canon: 10,
+            cadencia_rapida: 10.0,
+            cadencia_tridente: 3.0,
+            cadencia_canon: 1.0,
+            potencia_canon: 10,
             zona_segura: 1.95,
             espera_curacion: 5.0,
             ritmo_curacion: 2.0,
@@ -167,6 +194,7 @@ impl Config {
     #[cfg(test)]
     pub fn sin_enemigos(mut self) -> Self {
         self.clases.iter_mut().for_each(|c| c.cuantos = 0);
+        self.ayudas = 0;
         self
     }
 
@@ -208,6 +236,17 @@ impl Config {
             "color-muros" => self.color_muros = color(valor)?,
             "color-obstaculos" => self.color_obstaculos = color(valor)?,
             "color-dianas" => self.color_dianas = color(valor)?,
+            "ayudas" => self.ayudas = numero(nombre, valor, 0..=50)?,
+            "ayudas-a-la-vez" => self.ayudas_a_la_vez = numero(nombre, valor, 1..=20)?,
+            "espera-ayudas" => self.espera_ayudas = numero(nombre, valor, 1.0..=600.0)?,
+            "caras-salud" => self.caras_salud = numero(nombre, valor, 1..=20)?,
+            "municion-rapida" => self.municion_rapida = numero(nombre, valor, 1..=999)?,
+            "municion-tridente" => self.municion_tridente = numero(nombre, valor, 1..=999)?,
+            "municion-canon" => self.municion_canon = numero(nombre, valor, 1..=999)?,
+            "cadencia-rapida" => self.cadencia_rapida = numero(nombre, valor, 0.5..=20.0)?,
+            "cadencia-tridente" => self.cadencia_tridente = numero(nombre, valor, 0.5..=20.0)?,
+            "cadencia-canon" => self.cadencia_canon = numero(nombre, valor, 0.2..=20.0)?,
+            "potencia-canon" => self.potencia_canon = numero(nombre, valor, 1..=100)?,
             "zona-segura" => self.zona_segura = numero(nombre, valor, 0.0..=10.0)?,
             "espera-curacion" => self.espera_curacion = numero(nombre, valor, 0.0..=600.0)?,
             "ritmo-curacion" => self.ritmo_curacion = numero(nombre, valor, 0.1..=600.0)?,

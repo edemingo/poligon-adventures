@@ -1,5 +1,6 @@
 //! Cámara y dibujo en 3D con OpenGL.
 
+use crate::armas::{Arma, Premio};
 use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
@@ -455,9 +456,81 @@ fn malla_tablero(config: &Config, tablero: &Tablero) -> Malla {
     malla
 }
 
+/// Las piezas de lo que da una ayuda: el centro y los medios lados de cada caja, y si es del
+/// color del premio o de metal. Los cañones apuntan hacia -z.
+fn piezas(premio: Premio) -> &'static [([f32; 3], [f32; 3], bool)] {
+    match premio {
+        // Una cruz.
+        Premio::Salud => &[
+            ([0.0, 0.0, 0.0], [0.11, 0.34, 0.11], true),
+            ([-0.225, 0.0, 0.0], [0.115, 0.11, 0.11], true),
+            ([0.225, 0.0, 0.0], [0.115, 0.11, 0.11], true),
+        ],
+        Premio::Arma(Arma::Normal) => &[([0.0, 0.0, 0.0], [0.08, 0.08, 0.35], true)],
+        // Tres cañones finos en un cuerpo, con su cargador.
+        Premio::Arma(Arma::Rapida) => &[
+            ([0.0, 0.0, 0.2], [0.13, 0.11, 0.2], false),
+            ([-0.08, 0.04, -0.2], [0.03, 0.03, 0.2], true),
+            ([0.08, 0.04, -0.2], [0.03, 0.03, 0.2], true),
+            ([0.0, -0.05, -0.2], [0.03, 0.03, 0.2], true),
+            ([0.0, -0.21, 0.18], [0.05, 0.1, 0.09], true),
+        ],
+        // Un mango con tres puntas, de pie.
+        Premio::Arma(Arma::Tridente) => &[
+            ([0.0, -0.22, 0.0], [0.05, 0.17, 0.05], false),
+            ([0.0, 0.0, 0.0], [0.3, 0.05, 0.06], false),
+            ([-0.25, 0.2, 0.0], [0.05, 0.15, 0.05], true),
+            ([0.0, 0.25, 0.0], [0.05, 0.2, 0.05], true),
+            ([0.25, 0.2, 0.0], [0.05, 0.15, 0.05], true),
+        ],
+        // Un tubo grueso con la boca más ancha.
+        Premio::Arma(Arma::Canon) => &[
+            ([0.0, 0.0, 0.05], [0.13, 0.13, 0.27], false),
+            ([0.0, 0.0, -0.3], [0.2, 0.2, 0.08], true),
+            ([0.0, 0.0, 0.36], [0.17, 0.17, 0.04], true),
+            ([0.0, -0.21, 0.1], [0.05, 0.08, 0.07], false),
+        ],
+    }
+}
+
+/// Una ayuda ya abierta, flotando y dando vueltas.
+fn poner_premio(malla: &mut Malla, premio: Premio, color: V3, centro: V3, giro: Giro) {
+    for (sitio, medios, vivo) in piezas(premio) {
+        let color = if *vivo { color } else { [0.42, 0.45, 0.52] };
+        let sitio = suma(centro, giro.girar(*sitio));
+        let lados = [0, 1, 2].map(|i| por(giro.girar(ESQUINAS[i]), medios[i]));
+        for i in 0..3 {
+            for signo in [1.0, -1.0] {
+                let (u, v) = (por(lados[(i + 1) % 3], signo), lados[(i + 2) % 3]);
+                let fuera = suma(sitio, por(lados[i], signo));
+                let esquina = resta(resta(fuera, u), v);
+                // Un tono por cara: con luz propia, si no, no se distinguirían.
+                let tono = [0.72, 1.0, 0.86][i];
+                malla.cara(esquina, por(u, 2.0), por(v, 2.0), por(color, tono), PROPIA);
+            }
+        }
+    }
+}
+
+/// Las dianas de práctica y las ayudas, cerradas o abiertas.
 fn malla_dianas(mundo: &Mundo, color: V3) -> Malla {
     let mut malla = Malla::default();
-    for (i, [x, z]) in mundo.dianas.iter().enumerate() {
+    for ayuda in mundo.ayudas.iter().filter(|a| a.abierta) {
+        let [x, z] = ayuda.sitio;
+        let alto = ALTURA_DIANA + 0.06 * (mundo.reloj * 2.0 + x).sin();
+        let giro = Giro::new([0.0, 1.0, 0.0], mundo.reloj * 1.6 + x);
+        poner_premio(
+            &mut malla,
+            ayuda.premio,
+            rgb(ayuda.color),
+            [x, alto, z],
+            giro,
+        );
+    }
+    let cerradas = mundo.ayudas.iter().filter(|a| !a.abierta);
+    let practica = mundo.dianas.iter().map(|sitio| (sitio, color));
+    let todas = practica.chain(cerradas.map(|a| (&a.sitio, por(rgb(a.color), 0.8))));
+    for (i, ([x, z], color)) in todas.enumerate() {
         let giro = Giro::new([0.0, 1.0, 0.0], mundo.reloj * 1.2 + i as f32);
         let alto = ALTURA_DIANA + 0.05 * (mundo.reloj * 2.0 + i as f32).sin();
         for a in [-1.0, 1.0] {
@@ -567,14 +640,22 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
             cuerpo(e.cuerpo.centro(), rgb(e.color), 0.7 * e.brillo(), 2.6);
         }
     }
+    for a in &mundo.ayudas {
+        let sitio = [a.sitio[0], ALTURA_DIANA, a.sitio[1]];
+        if se_ven(&mundo.tablero, camara.ojo, sitio) {
+            let late = 0.16 + 0.07 * (mundo.reloj * 4.0).sin();
+            malla.halo(camara, sitio, 0.9, rgb(a.color), late);
+        }
+    }
     for d in &mundo.disparos {
         let color = rgb(d.color);
+        let t = d.tamano;
         for i in 0..6 {
-            let cola = suma(d.sitio, por(d.rumbo, i as f32 * -0.09));
+            let cola = suma(d.sitio, por(d.rumbo, i as f32 * -0.09 * t));
             let resto = 1.0 - i as f32 / 6.0;
-            malla.halo(camara, cola, 0.24 * resto, color, resto);
+            malla.halo(camara, cola, 0.24 * t * resto, color, resto);
         }
-        malla.halo(camara, d.sitio, 0.12, blanco, 1.0);
+        malla.halo(camara, d.sitio, 0.12 * t, blanco, 1.0);
     }
     for d in &mundo.destellos {
         let parte = d.parte();
@@ -931,6 +1012,11 @@ impl Escena {
             let fuerza = d.radio.min(1.4) * (1.0 - d.parte());
             (d.sitio, fuerza, rgb(d.color))
         }));
+        todas.extend((mundo.ayudas.iter()).map(|a| {
+            let [x, z] = a.sitio;
+            // Pegada al suelo: lo alumbra sin quemar el propio objeto.
+            ([x, 0.1, z], 0.25, rgb(a.color))
+        }));
         todas.extend((mundo.enemigos.iter()).map(|e| {
             let fuerza = 0.55 * e.brillo();
             (e.cuerpo.centro(), fuerza, rgb(e.color))
@@ -975,6 +1061,7 @@ impl Escena {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::armas::PREMIOS;
     use eframe::egui::pos2;
 
     const ZONA: Rect = Rect {
@@ -1148,6 +1235,21 @@ mod tests {
         for v in malla_dianas(&m, [1.0; 3]).0.chunks_exact(POR_VERTICE) {
             let fuera = resta([v[0], v[1], v[2]], [3.5, ALTURA_DIANA, 3.5]);
             assert!(escalar(fuera, [v[3], v[4], v[5]]) > 0.1);
+        }
+        // La primera caja de cada premio, girada.
+        for premio in PREMIOS {
+            let (sitio, medios, _) = piezas(premio)[0];
+            let giro = Giro::new([0.0, 1.0, 0.0], 0.7);
+            let mut malla = Malla::default();
+            poner_premio(&mut malla, premio, [1.0; 3], [0.0; 3], giro);
+            for v in malla.0.chunks_exact(POR_VERTICE).take(36) {
+                let fuera = resta([v[0], v[1], v[2]], giro.girar(sitio));
+                let lejos = escalar(fuera, [v[3], v[4], v[5]]);
+                assert!(
+                    medios.iter().any(|m| (lejos - m).abs() < 1e-4),
+                    "{premio:?}"
+                );
+            }
         }
     }
 }

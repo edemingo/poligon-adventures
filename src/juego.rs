@@ -1,5 +1,6 @@
 //! La ventana: teclado, ratón, marcadores y pausa.
 
+use crate::armas::{ARMAS, Arma, Arsenal, Premio};
 use crate::config::Config;
 use crate::escena::{Camara, Escena};
 use crate::mundo::{self, Final, Mundo, Ordenes};
@@ -18,6 +19,8 @@ struct Juego {
     /// Segundos que faltan para pasar al siguiente, si ya se ha superado este.
     cuenta: Option<f32>,
     mundo: Mundo,
+    /// Las armas con las que se empezó el nivel: al repetirlo se vuelve a tener esas.
+    al_entrar: Arsenal,
     camara: Camara,
     escena: Option<Escena>,
     logo: Option<TextureHandle>,
@@ -54,7 +57,7 @@ const OBJETIVO: &str = "Objective: destroy all the enemies in the maze";
 const AYUDA: &str = "\
 Mouse: aim      Left button: shoot      Wheel: zoom
 Arrows or W A S D: roll towards the crosshair, sideways or back
-Space: jump      Esc: pause";
+Space: jump      Tab or 1 - 4: change weapon      Esc: pause";
 
 impl Juego {
     fn new(niveles: Niveles, guion: Option<Guion>) -> Self {
@@ -68,6 +71,7 @@ impl Juego {
             cuenta: None,
             config,
             mundo,
+            al_entrar: Arsenal::new(),
             camara,
             escena: None,
             logo: None,
@@ -89,6 +93,7 @@ impl Juego {
         }
         (self.nivel, self.cuenta, self.gatillo) = (nivel, None, false);
         self.mundo = Mundo::new(&config, tablero);
+        self.mundo.arsenal = self.al_entrar.clone();
         self.config = config;
         // La cámara se queda como la haya dejado la rueda.
         self.camara = Camara::new(self.camara.apertura_pedida());
@@ -111,6 +116,8 @@ impl Juego {
             None => (self.mundo.fin() == Some(Final::Victoria)).then_some(CUENTA),
         };
         if self.cuenta.is_some_and(|falta| falta <= 0.0) {
+            // Las armas pasan de un nivel a otro.
+            self.al_entrar = self.mundo.arsenal.clone();
             self.empezar(self.nivel + 1);
         }
     }
@@ -180,6 +187,20 @@ impl Juego {
                 i.pointer.button_down(izquierdo),
             )
         });
+        let (otra_arma, arma) = ui.input(|i| {
+            let pulsada = |tecla: Key| {
+                (i.events.iter()).any(|e| {
+                    matches!(e, Event::Key { key, pressed: true, repeat: false, .. } if *key == tecla)
+                })
+            };
+            let numeros = [Key::Num1, Key::Num2, Key::Num3, Key::Num4];
+            let arma = ARMAS.into_iter().zip(numeros).find(|(_, n)| pulsada(*n));
+            (pulsada(Key::Tab), arma.map(|(arma, _)| arma))
+        });
+        if otra_arma {
+            // En egui el tabulador pasa de un botón a otro: que no quede uno elegido en la pausa.
+            ui.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+        }
         self.camara.apuntar(raton, self.config.sensibilidad);
         self.camara.abrir(rueda);
         self.gatillo = apretado || (self.gatillo && sigue);
@@ -187,6 +208,8 @@ impl Juego {
             mover,
             saltar,
             disparar: self.gatillo,
+            otra_arma,
+            arma,
             frente: self.camara.frente,
             mira: self.camara.mira_en(&self.mundo),
         }
@@ -239,6 +262,9 @@ impl Juego {
             Some(Opcion::Otra) => {
                 // Al perder se repite el nivel; después del último, se vuelve al primero.
                 let ganada = self.fin() == Some(Final::Victoria);
+                if ganada {
+                    self.al_entrar = Arsenal::new();
+                }
                 self.empezar(if ganada { 0 } else { self.nivel });
                 self.jugar(ctx, true);
             }
@@ -278,7 +304,7 @@ impl Juego {
 
         // La barra, partida en los disparos que caben.
         let barra =
-            Rect::from_center_size(zona.center_bottom() - vec2(0.0, 32.0), vec2(300.0, 14.0));
+            Rect::from_center_size(zona.center_bottom() - vec2(0.0, 78.0), vec2(300.0, 14.0));
         pintor.rect_filled(barra.expand(3.0), 3.0, Color32::from_black_alpha(190));
         // Sobre el cielo negro, sin borde no se vería lo que falta por llenar.
         let borde = Stroke::new(1.0, Color32::from_gray(110));
@@ -297,6 +323,7 @@ impl Juego {
                 Stroke::new(3.0, Color32::from_black_alpha(220)),
             );
         }
+        self.armas(pintor, zona);
         let mundo = &self.mundo;
         let mut lineas = Vec::new();
         if self.niveles.len() > 1 {
@@ -335,6 +362,61 @@ impl Juego {
         }
     }
 
+    /// Los cuatro huecos de las armas, y lo último que se ha recogido.
+    fn armas(&self, pintor: &egui::Painter, zona: Rect) {
+        let arsenal = &self.mundo.arsenal;
+        for (i, arma) in ARMAS.into_iter().enumerate() {
+            let sitio = hueco_arma(zona, i);
+            let (tiene, actual) = (arsenal.tiene(arma), arsenal.actual == arma);
+            let color = opaco(arma.color(&self.config));
+            pintor.rect_filled(sitio, 5.0, Color32::from_black_alpha(190));
+            let borde = match (actual, tiene) {
+                (true, _) => Stroke::new(3.0, color),
+                (_, true) => Stroke::new(1.0, Color32::from_gray(150)),
+                _ => Stroke::new(1.0, Color32::from_gray(70)),
+            };
+            pintor.rect_stroke(sitio, 5.0, borde, egui::StrokeKind::Inside);
+            let tinta = if tiene { color } else { Color32::from_gray(75) };
+            icono(
+                pintor,
+                sitio.center() + vec2(0.0, -2.0),
+                Premio::Arma(arma),
+                tinta,
+            );
+            let letras = if tiene {
+                Color32::WHITE
+            } else {
+                Color32::from_gray(110)
+            };
+            let numero = sitio.left_top() + vec2(6.0, 3.0);
+            let letra = FontId::proportional(13.0);
+            pintor.text(numero, Align2::LEFT_TOP, i + 1, letra.clone(), letras);
+            let esquina = sitio.right_bottom() - vec2(6.0, 3.0);
+            if arma != Arma::Normal && tiene {
+                let quedan = arsenal.quedan(arma);
+                pintor.text(esquina, Align2::RIGHT_BOTTOM, quedan, letra, letras);
+            } else if tiene {
+                // Un infinito.
+                for lado in [-3.5, 3.5] {
+                    let centro = esquina + vec2(-7.0 + lado, -5.0);
+                    pintor.circle_stroke(centro, 3.0, Stroke::new(1.3, letras));
+                }
+            }
+        }
+        if let Some((premio, hace)) = self.mundo.recogido
+            && hace < 2.0
+        {
+            let linea = match premio {
+                Premio::Salud => format!("+{} faces", self.config.caras_salud),
+                Premio::Arma(a) => format!("{} +{}", a.nombre(), a.municion(&self.config)),
+            };
+            let centro = zona.center_bottom() - vec2(0.0, 112.0);
+            texto(pintor, centro, Align2::CENTER_CENTER, 18.0, &linea);
+            let color = opaco(premio.color(&self.config));
+            icono(pintor, centro - vec2(96.0, 0.0), premio, color);
+        }
+    }
+
     /// Los enemigos que hay alrededor, con el frente hacia arriba.
     fn radar(&self, pintor: &egui::Painter, zona: Rect) {
         const RADIO: f32 = 78.0;
@@ -356,6 +438,18 @@ impl Juego {
             let radio = if cerca { 4.5 } else { 3.0 };
             pintor.circle_filled(punto, radio + 1.0, Color32::BLACK);
             pintor.circle_filled(punto, radio, opaco(e.color));
+        }
+        // Las ayudas, un rombo.
+        for a in &self.mundo.ayudas {
+            let yo = self.mundo.cuerpo.sitio;
+            let (sitio, _) = en_radar(yo, self.camara.frente, self.config.radar, a.sitio);
+            let punto = centro + sitio * (RADIO - 7.0);
+            let rombo = [(0.0, -6.0), (6.0, 0.0), (0.0, 6.0), (-6.0, 0.0)];
+            pintor.add(egui::Shape::convex_polygon(
+                rombo.map(|(x, y)| punto + vec2(x, y)).to_vec(),
+                opaco(a.color),
+                Stroke::new(1.5, Color32::BLACK),
+            ));
         }
         // El icosaedro, una flecha hacia el frente.
         let flecha = [vec2(0.0, -7.0), vec2(5.0, 5.0), vec2(-5.0, 5.0)];
@@ -523,6 +617,54 @@ impl Fila {
         };
         let lado = i as f32 - (self.botones.len() - 1) as f32 / 2.0;
         Rect::from_center_size(centro + vec2(lado * 180.0, 0.0), vec2(150.0, 42.0))
+    }
+}
+
+/// El hueco de un arma, abajo en el centro.
+fn hueco_arma(zona: Rect, i: usize) -> Rect {
+    let centro = zona.center_bottom() + vec2((i as f32 - 1.5) * 76.0, -36.0);
+    Rect::from_center_size(centro, vec2(70.0, 46.0))
+}
+
+/// El icono de un arma o de la salud, de unos 34 puntos de ancho.
+fn icono(pintor: &egui::Painter, centro: egui::Pos2, premio: Premio, color: Color32) {
+    let linea = |a: (f32, f32), b: (f32, f32), grosor: f32| {
+        let puntos = [centro + vec2(a.0, a.1), centro + vec2(b.0, b.1)];
+        pintor.line_segment(puntos, Stroke::new(grosor, color));
+    };
+    let bola = |x: f32, y: f32, radio: f32| {
+        pintor.circle_filled(centro + vec2(x, y), radio, color);
+    };
+    match premio {
+        Premio::Salud => {
+            linea((-10.0, 0.0), (10.0, 0.0), 7.0);
+            linea((0.0, -10.0), (0.0, 10.0), 7.0);
+        }
+        // Una bala con su estela.
+        Premio::Arma(Arma::Normal) => {
+            linea((-13.0, 0.0), (6.0, 0.0), 3.0);
+            bola(8.0, 0.0, 5.5);
+        }
+        // Una ráfaga.
+        Premio::Arma(Arma::Rapida) => {
+            for (x, y) in [(-4.0, -7.0), (4.0, 0.0), (-4.0, 7.0)] {
+                linea((x - 11.0, y), (x - 6.0, y), 2.0);
+                linea((x - 3.0, y), (x + 6.0, y), 3.0);
+                bola(x + 8.0, y, 2.8);
+            }
+        }
+        // Tres proyectiles que se abren.
+        Premio::Arma(Arma::Tridente) => {
+            for y in [-10.0, 0.0, 10.0] {
+                linea((-13.0, 0.0), (9.0, y), 2.5);
+                bola(10.0, y, 3.6);
+            }
+        }
+        // Una bala enorme con su onda.
+        Premio::Arma(Arma::Canon) => {
+            bola(-1.0, 0.0, 9.0);
+            pintor.circle_stroke(centro - vec2(1.0, 0.0), 13.0, Stroke::new(2.0, color));
+        }
     }
 }
 
@@ -758,6 +900,7 @@ mod tests {
             assert_eq!((j.mundo.total_enemigos, j.cuenta), (lado - 10, None));
             j.mundo.vidas = 1;
             j.mundo.enemigos.clear();
+            j.mundo.arsenal.recoger(Arma::Canon, 10);
             pasar(&ctx, &mut j, 1, vec![]);
             assert_eq!((j.cuenta, j.fin()), (Some(CUENTA), None));
             // La pausa detiene la cuenta, y mientras cuenta se puede rodar.
@@ -773,6 +916,8 @@ mod tests {
             assert!(j.nivel == i && j.mundo.cuerpo.sitio != j.mundo.tablero.inicio());
             pasar(&ctx, &mut j, 30, vec![tecla(Key::W, false)]);
             assert!(j.nivel == i + 1 && j.jugando && j.mundo.vidas == 3);
+            // Las armas se conservan.
+            assert_eq!(j.mundo.arsenal.quedan(Arma::Canon), 10 * (i + 1));
         }
         // Al perder se repite el nivel; el último acaba la partida, y se vuelve al primero.
         j.empezar(1);
@@ -786,6 +931,45 @@ mod tests {
         assert!(!j.jugando && j.fin() == Some(Final::Victoria));
         pulsar(&ctx, &mut j, &FINAL, 0);
         assert!(j.jugando && j.nivel == 0);
+    }
+
+    #[test]
+    fn se_cambia_de_arma_con_el_tabulador_y_los_numeros() {
+        let (ctx, mut j) = (egui::Context::default(), juego());
+        pulsar(&ctx, &mut j, &PORTADA, 0);
+        let pulsa = |j: &mut Juego, key| {
+            pasar(&ctx, j, 1, vec![tecla(key, true)]);
+            pasar(&ctx, j, 1, vec![tecla(key, false)]);
+            j.mundo.arsenal.actual
+        };
+        // Las que no se tienen no se pueden elegir.
+        assert_eq!(pulsa(&mut j, Key::Num3), Arma::Normal);
+        j.mundo.arsenal.recoger(Arma::Tridente, 50);
+        j.mundo.arsenal.recoger(Arma::Canon, 10);
+        assert_eq!(pulsa(&mut j, Key::Num3), Arma::Tridente);
+        assert_eq!(pulsa(&mut j, Key::Num2), Arma::Tridente);
+        assert_eq!(pulsa(&mut j, Key::Tab), Arma::Canon);
+        assert_eq!(pulsa(&mut j, Key::Tab), Arma::Normal);
+        assert_eq!(pulsa(&mut j, Key::Num4), Arma::Canon);
+        assert_eq!(pulsa(&mut j, Key::Num1), Arma::Normal);
+        // El tabulador no deja elegido ningún botón de la pausa.
+        pulsa(&mut j, Key::Tab);
+        pulsa(&mut j, Key::Escape);
+        assert!(!j.jugando && ctx.memory(|m| m.focused()).is_none());
+        // Al empezar de nuevo se tienen las armas con las que se entró.
+        pulsar(&ctx, &mut j, &PAUSA, 1);
+        assert!(j.jugando && !j.mundo.arsenal.tiene(Arma::Tridente));
+    }
+
+    #[test]
+    fn los_huecos_de_las_armas_no_se_pisan_con_nada() {
+        let zona = Rect::from_min_size(Default::default(), vec2(800.0, 600.0));
+        let mira = Camara::new(75.0).mira(zona);
+        for i in 0..4 {
+            let hueco = hueco_arma(zona, i);
+            assert!(zona.contains_rect(hueco) && !hueco.contains(mira));
+            assert!((0..i).all(|k| !hueco.intersects(hueco_arma(zona, k))));
+        }
     }
 
     #[test]
