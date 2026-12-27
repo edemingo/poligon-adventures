@@ -430,20 +430,25 @@ fn expandir(mapas: &[String]) -> Result<Vec<String>, String> {
             todos.push(mapa.clone());
             continue;
         }
-        let carpeta = mapa.trim_end_matches('/');
-        let entradas = std::fs::read_dir(mapa)
-            .map_err(|e| format!("no se puede leer la carpeta {mapa}: {e}"))?;
-        let mut dentro: Vec<_> = entradas
-            .filter_map(|e| e.ok()?.file_name().into_string().ok())
-            .filter(|n| n.ends_with(".txt") && !n.starts_with('.'))
-            .collect();
-        if dentro.is_empty() {
-            return Err(format!("en la carpeta {mapa} no hay ningún mapa (.txt)"));
-        }
-        dentro.sort_by_cached_key(|n| (por_numeros(n), n.clone()));
-        todos.extend(dentro.iter().map(|n| format!("{carpeta}/{n}")));
+        todos.extend(mapas_de(mapa)?);
     }
     Ok(todos)
+}
+
+/// Los mapas de una carpeta, por orden de número.
+pub fn mapas_de(carpeta: &str) -> Result<Vec<String>, String> {
+    let entradas = std::fs::read_dir(carpeta)
+        .map_err(|e| format!("no se puede leer la carpeta {carpeta}: {e}"))?;
+    let mut dentro: Vec<_> = entradas
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.ends_with(".txt") && !n.starts_with('.'))
+        .collect();
+    if dentro.is_empty() {
+        return Err(format!("en la carpeta {carpeta} no hay ningún mapa (.txt)"));
+    }
+    dentro.sort_by_cached_key(|n| (por_numeros(n), n.clone()));
+    let carpeta = carpeta.trim_end_matches('/');
+    Ok(dentro.iter().map(|n| format!("{carpeta}/{n}")).collect())
 }
 
 /// Un nombre partido en letras y números, para que mapa10 vaya después de mapa9.

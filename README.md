@@ -8,4 +8,4 @@ caras y dispara hacia el punto de mira.
     cargo run
 
 Controles, mapas y configuración: [MANUAL.md](MANUAL.md). Los niveles:
-[levels/default](levels/default/README.md).
+[levels/default](levels/default/README.md) y [levels/theHunt](levels/theHunt/README.md).

@@ -119,7 +119,18 @@ def ciudad(n,seed,vacias):
         else: f=rng.choice([esquina,esquina,doble])
         m.pon(gira(f(11),11,rng),i*s,j*s)
     return m
-N=[
+# Uso, desde la carpeta icosaedro/: python3 ico-niveles.py default|theHunt [-v]. Sobrescribe los mapas de esa serie.
+serie=sys.argv[1] if len(sys.argv)>1 else "default"
+SERIES={
+"theHunt":lambda:[
+ (1,"Azoteas",ciudad(5,101,7),(8,6,7,6,1)),
+ (2,"La batida",laberinto(11,6,[(3,centro),(3,centro),(3,centro),(2,esquina),(2,doble)],.12,102),(8,6,7,7,2)),
+ (3,"La madriguera",laberinto(19,4,[(5,centro),(5,centro),(3,esquina),(3,esquina),(3,doble)],.06,103),(8,5,8,8,3)),
+ (4,"Coto de caza",ciudad(7,104,24),(9,5,8,9,4)),
+ (5,"Las atalayas",laberinto(13,6,[(3,centro),(3,centro),(3,centro),(3,centro),(3,centro),(2,esquina)],.12,105),(9,4,9,11,5)),
+ (6,"La presa, con el jefe final",laberinto(21,4,[(5,centro),(5,centro),(5,centro),(5,centro),(3,esquina),(3,doble)],.08,106),(0,0,0,0)),
+],
+"default":lambda:[
  (2,"Pasillos",laberinto(13,4,[(3,esquina),(3,esquina),(3,doble),(3,esquina)],.10,2),(7,7,6,3)),
  (3,"Ciudad",ciudad(5,3,14),(7,8,6,4)),
  (4,"Avenidas",laberinto(9,6,[(3,centro),(2,esquina),(2,doble)],.10,4),(8,8,6,4)),
@@ -130,9 +141,10 @@ N=[
  (9,"Metrópolis",ciudad(7,9,26),(9,5,8,9,2)),
  (10,"Fortalezas",laberinto(13,6,[(3,centro),(3,centro),(3,centro),(3,centro),(2,esquina),(2,esquina)],.12,10),(9,5,9,11,3)),
  (11,"El gran laberinto, con el jefe final",laberinto(21,4,[(5,centro),(5,centro),(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.08,11),(0,0,0,0)),
-]
+]}
+N=SERIES[serie]()
 for k,t,m,e in N:
-    open(f"levels/default/mapa{k}.txt","w").write(m.texto(f"Nivel {k}: {t}. Se lee como mapa1.txt.",e,k==11))
+    open(f"levels/{serie}/mapa{k}.txt","w").write(m.texto(f"Nivel {k}: {t}. Se lee como {"mapa1.txt" if serie=="default" else "levels/default/mapa1.txt"}.",e,k==N[-1][0]))
     print(k,t,m.n,sum(e),sum(p[0]=='b' for p in m.piezas))
     if '-v' in sys.argv:
         g=[['.']*(m.n+1) for _ in range(m.n+1)]

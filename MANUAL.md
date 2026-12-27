@@ -20,7 +20,7 @@ quedarse sin vidas.
 | Espacio | Salta |
 | Tabulador | Pasa a la siguiente arma que se tenga |
 | 1 a 4 | Elige un arma, si se tiene |
-| Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo, se guarda, se carga o se cierra |
+| Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo, se guarda, se carga, se vuelve a la portada (MENU) o se cierra |
 
 ## Niveles
 
@@ -33,14 +33,28 @@ partida, y PLAY AGAIN vuelve al primero, sin armas.
 Están en `levels/default`, y su ficha, con los enemigos y las características de cada uno, en
 [levels/default/README.md](levels/default/README.md).
 
+Hay otra serie, **theHunt**: seis niveles más duros, del estilo de los 6 a 11. Su ficha está en
+[levels/theHunt/README.md](levels/theHunt/README.md).
+
+### Elegir los niveles
+
+En la portada, LEVELS enseña las series que hay: una por cada carpeta de `levels` que tenga mapas,
+con el título de su fichero `.md` (la primera línea que empieza por `# `). Se pulsa una y luego
+START. Para cambiar a mitad de partida, MENU en la pausa vuelve a la portada; lo que no se haya
+guardado se pierde.
+
+Al abrir el juego está elegida la que diga `plantilla` en `icosaedro.conf`.
+
 ### Añadir niveles propios
 
 1. Se hace una carpeta dentro de `levels`, por ejemplo `levels/mios`.
 2. Se pone en ella un fichero `.txt` por nivel, escrito como explica «Mapas». Se juegan por orden de
    número: `mapa1.txt`, `mapa2.txt`… `mapa10.txt`. Los que no acaban en `.txt` no cuentan.
-3. Se dice en `plantilla`, en `icosaedro.conf`, o al arrancar:
+3. Se pone también un `README.md` cuya primera línea sea `# ` y el nombre de la serie: es el que sale
+   en la portada. Sin él, sale el de la carpeta.
 
-       cargo run -- --plantilla levels/mios
+Al abrir el juego, la serie ya sale en LEVELS. Si uno de sus mapas está mal, se avisa al elegirla, y
+en la terminal se dice qué línea falla.
 
 `plantilla` admite carpetas y mapas sueltos, separados por comas y en el orden en que se juegan:
 
@@ -57,7 +71,8 @@ que se elija.
   principio, con todas las vidas: no se guarda por dónde iba.
 - Durante la cuenta atrás se guarda ya el nivel siguiente, con las armas que se tengan.
 - Las partidas están en `partidas.txt`, en la carpeta del juego. No se suben al repositorio.
-- Si se ha cambiado `plantilla` y el mapa de una partida no está, esa no se puede cargar.
+- Se puede cargar una partida de cualquier serie, aunque no sea la elegida. Si se ha borrado su
+  mapa, no.
 
 ## Ayudas y armas
 
@@ -127,7 +142,7 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
 cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 
-- Los dodecaedros estrellados solo salen en los niveles 8 a 10. El gran dodecaedro estrellado está
+- Los dodecaedros estrellados salen en los niveles 8 a 10 y en toda la serie theHunt. El gran dodecaedro estrellado está
   desactivado: `grandes-estrellados` vale 0 en todos.
 - Ven a 8 huecos si no hay un muro en medio, y disparan una vez cada 3 segundos. Cuanto más
   brillan, menos les falta para el siguiente disparo.

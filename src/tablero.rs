@@ -693,39 +693,42 @@ mod tests {
     }
 
     #[test]
-    fn se_llega_a_todas_partes_en_los_once_niveles_y_cada_bloque_tiene_dos_rampas() {
+    fn se_llega_a_todas_partes_en_todos_los_niveles_y_cada_bloque_tiene_dos_rampas() {
         // Las pruebas se ejecutan en la carpeta del proyecto, donde están los mapas.
-        let niveles = Config::leer(include_str!("../icosaedro.conf"), &[], |mapa| {
-            std::fs::read_to_string(mapa).map_err(|e| format!("{mapa}: {e}"))
-        });
-        let niveles = niveles.unwrap();
-        let ficha = include_str!("../levels/default/README.md");
-        assert_eq!(niveles.len(), 11);
-        let mut antes = 0;
-        for (i, (config, texto)) in niveles.into_iter().enumerate() {
-            let (mapa, texto) = (&config.mapa, texto.unwrap());
-            let t = Tablero::new(&config, Some(&texto)).unwrap();
-            comprobar(mapa, &texto, &t);
-            // Cada nivel tiene más enemigos que el anterior, y caben todos. El 6 tiene menos,
-            // pero más duros: desde él hay hexaedros que pasan a ser dodecaedros. En el último
-            // solo está el jefe.
-            let clases = config.clases.each_ref().map(|c| c.cuantos);
-            let cuantos = clases.iter().sum();
-            // La ficha de los niveles dice los mismos.
-            let [a, b, c, d, e, _] = clases;
-            let fila = format!("| {} | {a} | {b} | {c} | {d} | {e} | {cuantos} |", i + 1);
-            assert!(ficha.contains(&fila), "{fila}");
-            assert_eq!(config.jefe, mapa.ends_with("/mapa11.txt"));
-            assert!(
-                if config.jefe {
-                    cuantos == 0
-                } else {
-                    cuantos > antes || mapa.ends_with("/mapa6.txt")
-                },
-                "{mapa}"
-            );
-            antes = cuantos;
-            assert_eq!(crate::mundo::Mundo::new(&config, t).total_enemigos, cuantos);
+        for (serie, total) in [("levels/default", 11), ("levels/theHunt", 6)] {
+            let args = ["--plantilla".to_owned(), serie.to_owned()];
+            let niveles = Config::leer("", &args, |mapa| {
+                std::fs::read_to_string(mapa).map_err(|e| format!("{mapa}: {e}"))
+            });
+            let niveles = niveles.unwrap();
+            let ficha = std::fs::read_to_string(format!("{serie}/README.md")).unwrap();
+            assert_eq!(niveles.len(), total);
+            let mut antes = 0;
+            for (i, (config, texto)) in niveles.into_iter().enumerate() {
+                let (mapa, texto) = (&config.mapa, texto.unwrap());
+                let t = Tablero::new(&config, Some(&texto)).unwrap();
+                comprobar(mapa, &texto, &t);
+                let clases = config.clases.each_ref().map(|c| c.cuantos);
+                let cuantos = clases.iter().sum();
+                // La ficha de los niveles dice los mismos.
+                let [a, b, c, d, e, _] = clases;
+                let fila = format!("| {} | {a} | {b} | {c} | {d} | {e} | {cuantos} |", i + 1);
+                assert!(ficha.contains(&fila), "{fila}");
+                // Cada nivel tiene más enemigos que el anterior, y caben todos. El 6 de la
+                // primera serie tiene menos, pero más duros: desde él hay hexaedros que pasan a
+                // ser dodecaedros. En el último solo está el jefe.
+                assert_eq!(config.jefe, i + 1 == total);
+                assert!(
+                    if config.jefe {
+                        cuantos == 0
+                    } else {
+                        cuantos > antes || mapa == "levels/default/mapa6.txt"
+                    },
+                    "{mapa}"
+                );
+                antes = cuantos;
+                assert_eq!(crate::mundo::Mundo::new(&config, t).total_enemigos, cuantos);
+            }
         }
     }
 

@@ -1,4 +1,4 @@
-# Niveles por defecto
+# Default levels
 
 Los once niveles que trae ICO Adventures. Se juegan por orden de número: diez con cada vez más
 enemigos, o más duros, y el último, con el jefe final.

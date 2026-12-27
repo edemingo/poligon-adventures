@@ -1,7 +1,7 @@
 //! Las partidas guardadas: diez huecos en un fichero de texto, una línea cada uno.
 
-use crate::Niveles;
 use crate::armas::{ARMAS, Arma, Arsenal};
+use crate::series::Serie;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -70,12 +70,16 @@ impl Partida {
         format!("{nivel} | {a} {b} {c} | {cuando} | {mapa}")
     }
 
-    /// Cuál de los niveles de ahora es, desde 0, si está: la lista de mapas puede haber cambiado.
-    pub fn nivel_en(&self, niveles: &Niveles) -> Option<usize> {
-        let es = |i: &usize| (niveles.get(*i)).is_some_and(|(c, _)| c.mapa == self.mapa);
-        Some(self.nivel - 1)
-            .filter(es)
-            .or_else(|| (0..niveles.len()).find(es))
+    /// En qué serie está y qué nivel es, los dos desde 0: la lista de mapas puede haber cambiado.
+    /// Si está en varias, manda la que se está jugando.
+    pub fn donde(&self, series: &[Serie], actual: usize) -> Option<(usize, usize)> {
+        let en = |serie: usize| {
+            let mapas = &series[serie].mapas;
+            let es = |i: &usize| mapas.get(*i) == Some(&self.mapa);
+            let nivel = Some(self.nivel - 1).filter(es);
+            Some((serie, nivel.or_else(|| (0..mapas.len()).find(es))?))
+        };
+        en(actual).or_else(|| (0..series.len()).find_map(en))
     }
 
     pub fn arsenal(&self) -> Arsenal {
@@ -87,11 +91,16 @@ impl Partida {
     }
 
     /// Dos líneas para la pantalla.
-    pub fn resumen(&self, niveles: &Niveles) -> [String; 2] {
-        let nivel = match self.nivel_en(niveles) {
-            Some(i) => {
+    pub fn resumen(&self, series: &[Serie], actual: usize) -> [String; 2] {
+        let donde = self.donde(series, actual);
+        let nivel = match donde {
+            Some((serie, i)) => {
                 let cuando = hace(ahora().saturating_sub(self.cuando));
-                format!("Level {} of {}  ·  {cuando}", i + 1, niveles.len())
+                format!(
+                    "Level {} of {}  ·  {cuando}",
+                    i + 1,
+                    series[serie].mapas.len()
+                )
             }
             None => {
                 let nombre = self.mapa.rsplit('/').next().unwrap_or_default();
@@ -99,12 +108,22 @@ impl Partida {
             }
         };
         let arsenal = self.arsenal();
-        let armas: Vec<_> = (ARMAS.iter())
+        let armas = (ARMAS.iter())
             .filter(|a| **a != Arma::Normal && arsenal.tiene(**a))
-            .map(|a| format!("{} {}", a.nombre(), arsenal.quedan(*a)))
-            .collect();
-        [nivel, armas.join("  ·  ")]
+            .map(|a| format!("{} {}", a.nombre(), arsenal.quedan(*a)));
+        let serie = donde.map(|(serie, _)| recortado(&series[serie].nombre, 20));
+        let detalles: Vec<_> = serie.into_iter().chain(armas).collect();
+        [nivel, detalles.join("  ·  ")]
     }
+}
+
+/// Un texto con un máximo de letras.
+pub fn recortado(texto: &str, letras: usize) -> String {
+    if texto.chars().count() <= letras {
+        return texto.into();
+    }
+    let cabe: String = texto.chars().take(letras - 1).collect();
+    format!("{}…", cabe.trim_end())
 }
 
 fn hace(segundos: u64) -> String {
@@ -169,8 +188,7 @@ impl Partidas {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::config::Config;
-    use crate::tablero::Tablero;
+    use crate::series::tests::inventadas;
 
     /// Un fichero que no existe todavía, distinto cada vez.
     pub fn fichero_de_prueba() -> PathBuf {
@@ -179,18 +197,6 @@ pub mod tests {
         let n = CUENTA.fetch_add(1, Ordering::Relaxed);
         let fichero = format!("ico-partidas-{}-{n}.txt", std::process::id());
         std::env::temp_dir().join(fichero)
-    }
-
-    fn niveles(mapas: &[&str]) -> Niveles {
-        let nivel = |mapa: &&str| {
-            let config = Config {
-                mapa: mapa.to_string(),
-                ..Config::default()
-            };
-            let tablero = Tablero::new(&config, Some("")).unwrap();
-            (config, tablero)
-        };
-        mapas.iter().map(nivel).collect()
     }
 
     #[test]
@@ -230,17 +236,27 @@ pub mod tests {
     #[test]
     fn encuentra_su_nivel_aunque_cambie_la_lista() {
         let partida = Partida::new(1, "b", &Arsenal::new());
-        assert_eq!(partida.nivel_en(&niveles(&["a", "b", "b"])), Some(1));
-        assert_eq!(partida.nivel_en(&niveles(&["b"])), Some(0));
-        assert_eq!(partida.nivel_en(&niveles(&["a"])), None);
-        let [linea, armas] = partida.resumen(&niveles(&["a", "b"]));
+        let donde =
+            |series: &[(&str, &[&str])], actual| partida.donde(inventadas(series).lista(), actual);
+        assert_eq!(donde(&[("una", &["a", "b", "b"])], 0), Some((0, 1)));
+        assert_eq!(donde(&[("una", &["b"])], 0), Some((0, 0)));
+        assert_eq!(donde(&[("una", &["a"])], 0), None);
+        // La que se está jugando va antes que las demás.
+        let dos: [(&str, &[&str]); 2] = [("una", &["b", "c"]), ("otra", &["a", "b"])];
+        assert_eq!(donde(&dos, 1), Some((1, 1)));
+        assert_eq!(donde(&[dos[0], ("otra", &["a"])], 1), Some((0, 0)));
+        let [linea, armas] = partida.resumen(inventadas(&dos).lista(), 1);
         assert_eq!(
             (linea.as_str(), armas.as_str()),
-            ("Level 2 of 2  ·  just now", "")
+            ("Level 2 of 2  ·  just now", "otra")
         );
         assert_eq!(
             [hace(125), hace(7300), hace(90_000)],
             ["2 min ago", "2 h ago", "1 day ago"]
+        );
+        assert_eq!(
+            [recortado("ñandú", 5), recortado("ñandúes", 5)],
+            ["ñandú", "ñand…"]
         );
     }
 }
