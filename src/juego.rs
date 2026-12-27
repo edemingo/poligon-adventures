@@ -23,7 +23,21 @@ struct Juego {
     jugando: bool,
     /// Si el botón se apretó jugando: el clic que quita la pausa no dispara.
     gatillo: bool,
+    /// Segundos que lleva parado el juego.
+    parado: f32,
 }
+
+/// Lo que se elige con los botones.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Opcion {
+    Seguir,
+    Otra,
+    Cerrar,
+}
+
+/// Segundos que tardan en funcionar los botones al acabar una partida: quien está disparando
+/// no los pulsa sin querer.
+const SIN_QUERER: f32 = 0.6;
 
 /// Nombre del juego, el del logo.
 const NOMBRE: &str = "ICO Adventures";
@@ -51,6 +65,7 @@ impl Juego {
             empezada: false,
             jugando: false,
             gatillo: false,
+            parado: 0.0,
         }
     }
 
@@ -64,6 +79,7 @@ impl Juego {
         self.jugando = jugando;
         self.empezada |= jugando;
         self.gatillo = false;
+        self.parado = 0.0;
         if jugando {
             // Wayland sabe dejarlo quieto; X11, solo que no se salga de la ventana. Se piden
             // los dos, y se queda el último que se pueda.
@@ -126,29 +142,12 @@ impl Juego {
     fn mostrar(&mut self, ui: &mut egui::Ui) {
         let zona = ui.max_rect();
         let ctx = ui.ctx().clone();
-        let (escape, clic, uno, dos, foco, segundos) = ui.input(|i| {
-            (
-                i.key_pressed(Key::Escape),
-                i.pointer.primary_pressed(),
-                i.key_pressed(Key::Num1),
-                i.key_pressed(Key::Num2),
-                i.focused,
-                i.stable_dt.min(0.1),
-            )
-        });
+        let (escape, foco, segundos) =
+            ui.input(|i| (i.key_pressed(Key::Escape), i.focused, i.stable_dt.min(0.1)));
         if self.jugando && (escape || !foco || self.mundo.fin().is_some()) {
             self.jugar(&ctx, false);
-        } else if !self.empezada {
-            // Lo que se hace en la portada lo dicen sus botones.
         } else if !self.jugando {
-            if dos {
-                ctx.send_viewport_cmd(ViewportCommand::Close);
-            } else if uno {
-                self.otra_partida();
-                self.jugar(&ctx, true);
-            } else if clic && self.mundo.fin().is_none() {
-                self.jugar(&ctx, true);
-            }
+            self.parado += segundos;
         } else {
             let ordenes = self.ordenes(ui);
             self.mundo.avanzar(segundos, &ordenes);
@@ -156,11 +155,8 @@ impl Juego {
         self.camara
             .seguir(self.mundo.centro(), &self.mundo.tablero, segundos);
         if !self.empezada {
-            match self.portada(ui, zona) {
-                Some(0) => self.jugar(&ctx, true),
-                Some(_) => ctx.send_viewport_cmd(ViewportCommand::Close),
-                None => {}
-            }
+            let opcion = self.portada(ui, zona);
+            self.elegir(&ctx, opcion);
             return;
         }
         if let Some(escena) = &self.escena {
@@ -170,8 +166,22 @@ impl Juego {
         if self.jugando {
             ctx.request_repaint();
         } else {
-            self.cartel(ui, zona);
+            let opcion = self.cartel(ui, zona);
+            self.elegir(&ctx, opcion);
         }
+    }
+
+    fn elegir(&mut self, ctx: &egui::Context, opcion: Option<Opcion>) {
+        match opcion {
+            None => return,
+            Some(Opcion::Cerrar) => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Some(Opcion::Seguir) => self.jugar(ctx, true),
+            Some(Opcion::Otra) => {
+                self.otra_partida();
+                self.jugar(ctx, true);
+            }
+        }
+        ctx.request_repaint();
     }
 
     /// La mira, la energía, las vidas y lo que queda por eliminar.
@@ -291,7 +301,7 @@ impl Juego {
 
     /// La pantalla de inicio: el logo, que la llena entera, y debajo los botones y las
     /// instrucciones. Devuelve el botón que se ha pulsado.
-    fn portada(&self, ui: &egui::Ui, zona: Rect) -> Option<usize> {
+    fn portada(&self, ui: &egui::Ui, zona: Rect) -> Option<Opcion> {
         let pintor = ui.painter_at(zona);
         pintor.rect_filled(zona, 0.0, Color32::BLACK);
         if let Some(logo) = &self.logo {
@@ -308,13 +318,24 @@ impl Juego {
         }
         let ayuda = abajo - vec2(0.0, 104.0);
         texto(&pintor, ayuda, Align2::CENTER_TOP, 16.0, AYUDA);
-        let verde = opaco(self.config.color);
-        let mut pulsado = None;
-        for (i, (nombre, sitio)) in ["START", "EXIT"].into_iter().zip(botones(zona)).enumerate() {
-            let boton = ui.interact(sitio, ui.scope_id().with(nombre), Sense::click());
-            boton.widget_info(|| WidgetInfo::labeled(Role::Button, true, nombre));
+        self.botones(ui, zona, &PORTADA, true)
+    }
+
+    /// Una fila de botones. Devuelve lo que se elige, si se pulsa alguno.
+    fn botones(&self, ui: &egui::Ui, zona: Rect, fila: &Fila, activos: bool) -> Option<Opcion> {
+        let (pintor, verde) = (ui.painter(), opaco(self.config.color));
+        let mut elegida = None;
+        for (i, (nombre, opcion)) in fila.botones.iter().enumerate() {
+            let sitio = fila.sitio(zona, i);
+            let sentido = if activos {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let boton = ui.interact(sitio, ui.scope_id().with(nombre), sentido);
+            boton.widget_info(|| WidgetInfo::labeled(Role::Button, activos, *nombre));
             // Con el ratón encima se enciende.
-            let encima = boton.hovered() || boton.has_focus();
+            let encima = activos && (boton.hovered() || boton.has_focus());
             let (fondo, letras) = if encima {
                 (verde, Color32::BLACK)
             } else {
@@ -324,25 +345,28 @@ impl Juego {
             let borde = Stroke::new(2.0, verde);
             pintor.rect_stroke(sitio, 6.0, borde, egui::StrokeKind::Inside);
             let letra = FontId::proportional(22.0);
-            pintor.text(sitio.center(), Align2::CENTER_CENTER, nombre, letra, letras);
+            pintor.text(
+                sitio.center(),
+                Align2::CENTER_CENTER,
+                *nombre,
+                letra,
+                letras,
+            );
             if boton.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                pulsado = Some(i);
+                elegida = Some(*opcion);
             }
         }
-        pulsado
+        elegida
     }
 
-    fn cartel(&self, ui: &egui::Ui, zona: Rect) {
+    /// La pausa y los finales. Devuelve lo que se elige.
+    fn cartel(&self, ui: &egui::Ui, zona: Rect) -> Option<Opcion> {
         let pintor = ui.painter();
         pintor.rect_filled(zona, 0.0, Color32::from_black_alpha(130));
-        let otra = "1 - Jugar otra vez      2 - Cerrar programa";
-        let (titulo, pie) = match self.mundo.fin() {
-            Some(Final::Victoria) => ("¡Victoria!", otra),
-            Some(Final::Derrota) => ("Fin de la partida", otra),
-            None => (
-                "Pausa",
-                "Clic - Seguir      1 - Empezar de nuevo      2 - Cerrar programa",
-            ),
+        let (titulo, fila) = match self.mundo.fin() {
+            Some(Final::Victoria) => ("¡Victoria!", FINAL),
+            Some(Final::Derrota) => ("Fin de la partida", FINAL),
+            None => ("Pausa", PAUSA),
         };
         let centro = zona.center();
         if self.mundo.total_enemigos > 0 {
@@ -365,27 +389,52 @@ impl Juego {
         );
         texto(
             pintor,
-            centro - vec2(0.0, 60.0),
-            Align2::CENTER_CENTER,
-            20.0,
-            pie,
-        );
-        texto(
-            pintor,
             centro + vec2(0.0, 110.0),
             Align2::CENTER_TOP,
             17.0,
             AYUDA,
         );
+        let activos = self.mundo.fin().is_none() || self.parado > SIN_QUERER;
+        if !activos {
+            ui.ctx().request_repaint();
+        }
+        self.botones(ui, zona, &fila, activos)
     }
 }
 
-/// Los sitios de los botones de la portada, uno al lado del otro.
-fn botones(zona: Rect) -> [Rect; 2] {
-    [-1.0, 1.0].map(|lado| {
-        let centro = zona.center_bottom() + vec2(lado * 90.0, -144.0);
-        Rect::from_center_size(centro, vec2(150.0, 42.0))
-    })
+/// Unos botones, uno al lado del otro.
+struct Fila {
+    botones: &'static [(&'static str, Opcion)],
+    /// Lo que su centro está por encima del borde de abajo, o del centro de la ventana.
+    desde_abajo: Option<f32>,
+}
+
+const PORTADA: Fila = Fila {
+    botones: &[("START", Opcion::Seguir), ("EXIT", Opcion::Cerrar)],
+    desde_abajo: Some(144.0),
+};
+const PAUSA: Fila = Fila {
+    botones: &[
+        ("RESUME", Opcion::Seguir),
+        ("RESTART", Opcion::Otra),
+        ("EXIT", Opcion::Cerrar),
+    ],
+    desde_abajo: None,
+};
+const FINAL: Fila = Fila {
+    botones: &[("PLAY AGAIN", Opcion::Otra), ("EXIT", Opcion::Cerrar)],
+    desde_abajo: None,
+};
+
+impl Fila {
+    fn sitio(&self, zona: Rect, i: usize) -> Rect {
+        let centro = match self.desde_abajo {
+            Some(alto) => zona.center_bottom() - vec2(0.0, alto),
+            None => zona.center() - vec2(0.0, 60.0),
+        };
+        let lado = i as f32 - (self.botones.len() - 1) as f32 / 2.0;
+        Rect::from_center_size(centro + vec2(lado * 180.0, 0.0), vec2(150.0, 42.0))
+    }
 }
 
 fn opaco(color: u32) -> Color32 {
@@ -496,10 +545,10 @@ mod tests {
         boton_en(pos2(400.0, 300.0), pressed)
     }
 
-    /// Pulsa un botón de la portada.
-    fn pulsar(ctx: &egui::Context, juego: &mut Juego, cual: usize) -> bool {
+    /// Pulsa el botón de una fila que está en ese puesto.
+    fn pulsar(ctx: &egui::Context, juego: &mut Juego, fila: &Fila, cual: usize) -> bool {
         let zona = Rect::from_min_size(Default::default(), vec2(800.0, 600.0));
-        let pos = botones(zona)[cual].center();
+        let pos = fila.sitio(zona, cual).center();
         pasar(ctx, juego, 2, vec![Event::PointerMoved(pos)]);
         pasar(ctx, juego, 1, vec![boton_en(pos, true)]);
         pasar(ctx, juego, 1, vec![boton_en(pos, false)])
@@ -533,9 +582,9 @@ mod tests {
         assert_eq!(j.mundo.cuerpo.sitio, j.mundo.tablero.inicio());
         // Un clic en otro sitio no hace nada, y EXIT cierra.
         assert!(!pasar(&ctx, &mut j, 2, vec![boton(true), boton(false)]));
-        assert!(pulsar(&ctx, &mut j, 1));
+        assert!(pulsar(&ctx, &mut j, &PORTADA, 1));
         assert!(!j.jugando && !j.empezada);
-        assert!(!pulsar(&ctx, &mut j, 0));
+        assert!(!pulsar(&ctx, &mut j, &PORTADA, 0));
         pasar(&ctx, &mut j, 5, vec![]);
         assert!(j.jugando && j.mundo.disparos.is_empty());
         // Un clic tan corto que cabe entero en un fotograma también cuenta.
@@ -543,10 +592,44 @@ mod tests {
         assert_eq!(j.mundo.disparos.len(), 1);
         pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
         assert!(!j.jugando);
-        // En la pausa, un clic en cualquier sitio sigue, y tampoco dispara.
-        let antes = j.mundo.disparos.len();
-        pasar(&ctx, &mut j, 3, vec![boton(true)]);
-        assert!(j.jugando && j.mundo.disparos.len() == antes);
+    }
+
+    #[test]
+    fn los_botones_de_la_pausa_y_de_los_finales() {
+        let (ctx, mut j) = (egui::Context::default(), juego());
+        pulsar(&ctx, &mut j, &PORTADA, 0);
+        let pausar = |j: &mut Juego| {
+            pasar(&ctx, j, 1, vec![tecla(Key::Escape, true)]);
+            pasar(&ctx, j, 1, vec![tecla(Key::Escape, false)]);
+            assert!(!j.jugando);
+        };
+        // RESUME sigue la misma partida, sin disparar. Un clic en otro sitio, no.
+        pasar(&ctx, &mut j, 5, vec![]);
+        pausar(&mut j);
+        let reloj = j.mundo.reloj;
+        pasar(&ctx, &mut j, 2, vec![boton(true), boton(false)]);
+        assert!(!j.jugando);
+        pulsar(&ctx, &mut j, &PAUSA, 0);
+        pasar(&ctx, &mut j, 2, vec![]);
+        assert!(j.jugando && j.mundo.reloj > reloj && j.mundo.disparos.is_empty());
+        // RESTART empieza otra, y EXIT cierra.
+        pausar(&mut j);
+        pulsar(&ctx, &mut j, &PAUSA, 1);
+        assert!(j.jugando && j.mundo.reloj == 0.0);
+        pausar(&mut j);
+        assert!(pulsar(&ctx, &mut j, &PAUSA, 2) && !j.jugando);
+
+        // Al acabar, los botones no hacen caso hasta pasado un momento.
+        pulsar(&ctx, &mut j, &PAUSA, 0);
+        (j.mundo.total_dianas, j.mundo.total_enemigos) = (1, 0);
+        assert!(j.mundo.fin().is_some());
+        pasar(&ctx, &mut j, 1, vec![]);
+        pulsar(&ctx, &mut j, &FINAL, 0);
+        assert!(!j.jugando && j.mundo.fin().is_some());
+        pasar(&ctx, &mut j, 60, vec![]);
+        assert!(pulsar(&ctx, &mut j, &FINAL, 1));
+        pulsar(&ctx, &mut j, &FINAL, 0);
+        assert!(j.jugando && j.mundo.fin().is_none());
     }
 
     #[test]
@@ -579,7 +662,7 @@ mod tests {
         ] {
             let sitios = [flecha, letra].map(|t| {
                 let (ctx, mut j) = (egui::Context::default(), juego());
-                pulsar(&ctx, &mut j, 0);
+                pulsar(&ctx, &mut j, &PORTADA, 0);
                 // Un cuarto de vuelta a la derecha: delante pasa a ser +x.
                 let cuarto = std::f32::consts::FRAC_PI_2 / 0.0022;
                 let raton = Event::MouseMoved(vec2(cuarto, 0.0));
