@@ -1,0 +1,445 @@
+//! La ventana: teclado, ratón, marcadores y pausa.
+
+use crate::Guion;
+use crate::config::Config;
+use crate::escena::{Camara, Escena};
+use crate::mundo::{Mundo, Ordenes};
+use crate::tablero::Tablero;
+use eframe::egui::{
+    self, Align2, CentralPanel, Color32, CursorGrab, Event, FontId, Frame, Key, PointerButton,
+    Rect, Stroke, TextureHandle, ViewportBuilder, ViewportCommand, vec2,
+};
+
+struct Juego {
+    config: Config,
+    mundo: Mundo,
+    camara: Camara,
+    escena: Option<Escena>,
+    logo: Option<TextureHandle>,
+    guion: Option<Guion>,
+    empezada: bool,
+    /// Si el ratón está atrapado y mueve la mira. Si no, el juego está en pausa.
+    jugando: bool,
+    /// Si el botón se apretó jugando: el clic que quita la pausa no dispara.
+    gatillo: bool,
+}
+
+/// Nombre del juego, el del logo.
+const NOMBRE: &str = "ICO Adventures";
+const LOGO: &[u8] = include_bytes!("../logo.png");
+
+const AYUDA: &str = "\
+Ratón: mover la mira      Botón izquierdo: disparar
+Flechas o W A S D: rodar hacia la mira, a los lados o atrás
+Espacio: saltar      Esc: pausa";
+
+impl Juego {
+    fn new(config: Config, tablero: Tablero, guion: Option<Guion>) -> Self {
+        let mundo = Mundo::new(&config, tablero);
+        let mut camara = Camara::new();
+        camara.seguir(mundo.centro(), &mundo.tablero, 0.0);
+        Self {
+            config,
+            mundo,
+            camara,
+            escena: None,
+            logo: None,
+            guion,
+            empezada: false,
+            jugando: false,
+            gatillo: false,
+        }
+    }
+
+    fn otra_partida(&mut self) {
+        self.mundo = Mundo::new(&self.config, self.mundo.tablero.clone());
+        self.camara = Camara::new();
+    }
+
+    /// Atrapa o suelta el ratón.
+    fn jugar(&mut self, ctx: &egui::Context, jugando: bool) {
+        self.jugando = jugando;
+        self.empezada |= jugando;
+        self.gatillo = false;
+        if jugando {
+            // Wayland sabe dejarlo quieto; X11, solo que no se salga de la ventana. Se piden
+            // los dos, y se queda el último que se pueda.
+            ctx.send_viewport_cmd(ViewportCommand::CursorGrab(CursorGrab::Confined));
+            ctx.send_viewport_cmd(ViewportCommand::CursorGrab(CursorGrab::Locked));
+        } else {
+            ctx.send_viewport_cmd(ViewportCommand::CursorGrab(CursorGrab::None));
+        }
+        ctx.send_viewport_cmd(ViewportCommand::CursorVisible(!jugando));
+    }
+
+    fn ordenes(&mut self, ui: &egui::Ui) -> Ordenes {
+        let (mover, saltar, raton, apretado, sigue) = ui.input(|i| {
+            let alguna = |teclas: [Key; 2]| teclas.iter().any(|t| i.key_down(*t)) as i8 as f32;
+            let mover = [
+                alguna([Key::ArrowRight, Key::D]) - alguna([Key::ArrowLeft, Key::A]),
+                alguna([Key::ArrowUp, Key::W]) - alguna([Key::ArrowDown, Key::S]),
+            ];
+            let raton = (i.events.iter())
+                .filter_map(|e| {
+                    if let Event::MouseMoved(d) = e {
+                        Some(*d)
+                    } else {
+                        None
+                    }
+                })
+                .fold(vec2(0.0, 0.0), |a, b| a + b);
+            // Solo cuenta la primera pulsación, no las repeticiones de dejarla apretada.
+            let saltar = i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Key {
+                        key: Key::Space,
+                        pressed: true,
+                        repeat: false,
+                        ..
+                    }
+                )
+            });
+            let izquierdo = PointerButton::Primary;
+            (
+                mover,
+                saltar,
+                raton,
+                i.pointer.button_pressed(izquierdo),
+                i.pointer.button_down(izquierdo),
+            )
+        });
+        self.camara.apuntar(raton, self.config.sensibilidad);
+        self.gatillo = apretado || (self.gatillo && sigue);
+        Ordenes {
+            mover,
+            saltar,
+            disparar: self.gatillo,
+            frente: self.camara.frente,
+            blanco: self.camara.blanco(&self.mundo),
+        }
+    }
+
+    fn mostrar(&mut self, ui: &mut egui::Ui) {
+        let zona = ui.max_rect();
+        let ctx = ui.ctx().clone();
+        let (escape, clic, uno, dos, foco, segundos) = ui.input(|i| {
+            (
+                i.key_pressed(Key::Escape),
+                i.pointer.primary_pressed(),
+                i.key_pressed(Key::Num1),
+                i.key_pressed(Key::Num2),
+                i.focused,
+                i.stable_dt.min(0.1),
+            )
+        });
+        if self.jugando
+            && (escape || !foco || self.mundo.ganada() && self.mundo.destellos.is_empty())
+        {
+            self.jugar(&ctx, false);
+        } else if !self.jugando {
+            if dos {
+                ctx.send_viewport_cmd(ViewportCommand::Close);
+            } else if uno && self.empezada {
+                self.otra_partida();
+                self.jugar(&ctx, true);
+            } else if clic && !self.mundo.ganada() {
+                self.jugar(&ctx, true);
+            }
+        } else {
+            let ordenes = self.ordenes(ui);
+            self.mundo.avanzar(segundos, &ordenes);
+        }
+        self.camara
+            .seguir(self.mundo.centro(), &self.mundo.tablero, segundos);
+        if !self.empezada {
+            self.portada(ui, zona);
+            return;
+        }
+        if let Some(escena) = &self.escena {
+            escena.dibujar(ui, zona, &self.mundo, &self.camara);
+        }
+        self.marcadores(ui, zona);
+        if self.jugando {
+            ctx.request_repaint();
+        } else {
+            self.cartel(ui, zona);
+        }
+    }
+
+    /// La mira, la energía y las dianas que quedan.
+    fn marcadores(&self, ui: &egui::Ui, zona: Rect) {
+        let pintor = ui.painter();
+        let [_, r, g, b] = self.config.color.to_be_bytes();
+        let verde = Color32::from_rgb(r, g, b);
+        let color = if self.mundo.puede_disparar() {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(230, 80, 70)
+        };
+        let mira = self.camara.mira(zona);
+        // Un borde oscuro, para que se vea también sobre el suelo claro.
+        let mira = if self.jugando {
+            mira
+        } else {
+            egui::pos2(-100.0, -100.0)
+        };
+        for (grosor, color) in [(4.0, Color32::from_black_alpha(140)), (2.0, color)] {
+            let trazo = Stroke::new(grosor, color);
+            pintor.circle_stroke(mira, 11.0, trazo);
+            for lado in [
+                vec2(1.0, 0.0),
+                vec2(-1.0, 0.0),
+                vec2(0.0, 1.0),
+                vec2(0.0, -1.0),
+            ] {
+                pintor.line_segment([mira + lado * 7.0, mira + lado * 17.0], trazo);
+            }
+        }
+        pintor.circle_filled(mira, 1.8, color);
+
+        // La barra, partida en los disparos que caben.
+        let barra =
+            Rect::from_center_size(zona.center_bottom() - vec2(0.0, 32.0), vec2(300.0, 14.0));
+        pintor.rect_filled(barra.expand(3.0), 3.0, Color32::from_black_alpha(190));
+        let ancho = barra.width() * self.mundo.brillo();
+        pintor.rect_filled(
+            Rect::from_min_size(barra.min, vec2(ancho, barra.height())),
+            1.0,
+            verde,
+        );
+        for i in 1..self.config.disparos {
+            let x = barra.left() + barra.width() * i as f32 / self.config.disparos as f32;
+            pintor.vline(
+                x,
+                barra.y_range(),
+                Stroke::new(3.0, Color32::from_black_alpha(220)),
+            );
+        }
+        if self.mundo.total_dianas > 0 {
+            let rotas = self.mundo.total_dianas - self.mundo.dianas.len();
+            texto(
+                pintor,
+                zona.left_top() + vec2(16.0, 14.0),
+                Align2::LEFT_TOP,
+                20.0,
+                &format!("Dianas: {rotas} de {}", self.mundo.total_dianas),
+            );
+        }
+    }
+
+    /// La pantalla de inicio: el logo, que la llena entera, y las instrucciones debajo.
+    fn portada(&self, ui: &egui::Ui, zona: Rect) {
+        let pintor = ui.painter_at(zona);
+        pintor.rect_filled(zona, 0.0, Color32::BLACK);
+        if let Some(logo) = &self.logo {
+            let tamano = logo.resolution_vec2();
+            let escala = (zona.width() / tamano.x).max(zona.height() / tamano.y);
+            let sitio = Rect::from_center_size(zona.center(), tamano * escala);
+            let entero = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            pintor.image(logo.id(), sitio, entero, Color32::WHITE);
+        }
+        let abajo = zona.center_bottom();
+        let pie = "Clic - Empezar      2 - Cerrar programa";
+        texto(
+            &pintor,
+            abajo - vec2(0.0, 145.0),
+            Align2::CENTER_CENTER,
+            22.0,
+            pie,
+        );
+        texto(
+            &pintor,
+            abajo - vec2(0.0, 110.0),
+            Align2::CENTER_TOP,
+            16.0,
+            AYUDA,
+        );
+    }
+
+    fn cartel(&self, ui: &egui::Ui, zona: Rect) {
+        let pintor = ui.painter();
+        pintor.rect_filled(zona, 0.0, Color32::from_black_alpha(130));
+        let (titulo, pie) = if self.mundo.ganada() {
+            (
+                "¡Has roto todas las dianas!",
+                "1 - Jugar otra vez      2 - Cerrar programa",
+            )
+        } else {
+            (
+                "Pausa",
+                "Clic - Seguir      1 - Empezar de nuevo      2 - Cerrar programa",
+            )
+        };
+        let centro = zona.center();
+        texto(
+            pintor,
+            centro - vec2(0.0, 120.0),
+            Align2::CENTER_CENTER,
+            44.0,
+            titulo,
+        );
+        texto(
+            pintor,
+            centro - vec2(0.0, 60.0),
+            Align2::CENTER_CENTER,
+            20.0,
+            pie,
+        );
+        texto(
+            pintor,
+            centro + vec2(0.0, 110.0),
+            Align2::CENTER_TOP,
+            17.0,
+            AYUDA,
+        );
+    }
+}
+
+/// Texto blanco con sombra. Las líneas se alinean como el conjunto.
+fn texto(pintor: &egui::Painter, sitio: egui::Pos2, ancla: Align2, tamano: f32, texto: &str) {
+    for (i, linea) in texto.lines().enumerate() {
+        let sitio = sitio + vec2(0.0, i as f32 * tamano * 1.6);
+        let letra = FontId::proportional(tamano);
+        pintor.text(
+            sitio + vec2(1.5, 1.5),
+            ancla,
+            linea,
+            letra.clone(),
+            Color32::BLACK,
+        );
+        pintor.text(sitio, ancla, linea, letra, Color32::WHITE);
+    }
+}
+
+impl eframe::App for Juego {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        CentralPanel::default()
+            .frame(Frame::NONE)
+            .show(ui, |ui| self.mostrar(ui));
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, entrada: &mut egui::RawInput) {
+        if let Some(guion) = &mut self.guion {
+            guion(ctx, entrada);
+        }
+    }
+}
+
+pub fn abrir(config: Config, tablero: Tablero, guion: Option<Guion>) -> Result<(), String> {
+    let opciones = eframe::NativeOptions {
+        viewport: ViewportBuilder::default().with_inner_size([config.ancho, config.alto]),
+        depth_buffer: 24,
+        multisampling: 4,
+        ..Default::default()
+    };
+    let mut juego = Juego::new(config, tablero, guion);
+    eframe::run_native(
+        NOMBRE,
+        opciones,
+        Box::new(move |cc| {
+            let gl = cc.gl.as_ref().ok_or("no hay OpenGL")?;
+            juego.escena = Some(Escena::new(gl, &juego.config, &juego.mundo.tablero)?);
+            let logo = image::load_from_memory(LOGO)?.into_rgba8();
+            let tamano = [logo.width() as usize, logo.height() as usize];
+            let logo = egui::ColorImage::from_rgba_unmultiplied(tamano, &logo);
+            juego.logo = Some((cc.egui_ctx).load_texture("logo", logo, Default::default()));
+            Ok(Box::new(juego))
+        }),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{Modifiers, RawInput, pos2};
+
+    fn pasar(ctx: &egui::Context, juego: &mut Juego, veces: usize, events: Vec<Event>) {
+        let mut events = Some(events);
+        for _ in 0..veces {
+            let entrada = RawInput {
+                screen_rect: Some(Rect::from_min_size(Default::default(), vec2(800.0, 600.0))),
+                events: events.take().unwrap_or_default(),
+                predicted_dt: 1.0 / 60.0,
+                ..Default::default()
+            };
+            let mut salida = ctx.run_ui(entrada, |ui| juego.mostrar(ui));
+            salida.textures_delta.clear();
+        }
+    }
+
+    fn tecla(key: Key, pressed: bool) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    fn boton(pressed: bool) -> Event {
+        let (pos, button) = (pos2(400.0, 300.0), PointerButton::Primary);
+        Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    fn juego() -> Juego {
+        let config = Config {
+            dianas: 0,
+            ..Config::default()
+        };
+        let tablero = Tablero::new(&config, Some("")).unwrap();
+        Juego::new(config, tablero, None)
+    }
+
+    #[test]
+    fn el_clic_que_empieza_no_dispara_y_el_siguiente_si() {
+        let (ctx, mut j) = (egui::Context::default(), juego());
+        pasar(&ctx, &mut j, 3, vec![tecla(Key::W, true)]);
+        assert_eq!(j.mundo.sitio, j.mundo.tablero.inicio());
+        pasar(&ctx, &mut j, 5, vec![boton(true)]);
+        assert!(j.jugando && j.mundo.disparos.is_empty());
+        pasar(&ctx, &mut j, 2, vec![boton(false)]);
+        // Un clic tan corto que cabe entero en un fotograma también cuenta.
+        pasar(&ctx, &mut j, 1, vec![boton(true), boton(false)]);
+        assert_eq!(j.mundo.disparos.len(), 1);
+        pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
+        assert!(!j.jugando);
+    }
+
+    #[test]
+    fn las_flechas_y_wasd_hacen_lo_mismo_respecto_a_la_mira() {
+        for (flecha, letra) in [
+            (Key::ArrowUp, Key::W),
+            (Key::ArrowLeft, Key::A),
+            (Key::ArrowDown, Key::S),
+            (Key::ArrowRight, Key::D),
+        ] {
+            let sitios = [flecha, letra].map(|t| {
+                let (ctx, mut j) = (egui::Context::default(), juego());
+                pasar(&ctx, &mut j, 1, vec![boton(true)]);
+                // Un cuarto de vuelta a la derecha: delante pasa a ser +x.
+                let cuarto = std::f32::consts::FRAC_PI_2 / 0.0022;
+                let raton = Event::MouseMoved(vec2(cuarto, 0.0));
+                pasar(&ctx, &mut j, 20, vec![boton(false), raton, tecla(t, true)]);
+                let [x, z] = j.mundo.tablero.inicio();
+                [j.mundo.sitio[0] - x, j.mundo.sitio[1] - z]
+            });
+            let [x, z] = sitios[0];
+            assert!((x - sitios[1][0]).abs() < 1e-3 && (z - sitios[1][1]).abs() < 1e-3);
+            let bien = match letra {
+                Key::W => x > 0.5 && z.abs() < 0.01,
+                Key::S => x < -0.5 && z.abs() < 0.01,
+                Key::D => z > 0.5 && x.abs() < 0.01,
+                _ => z < -0.5 && x.abs() < 0.01,
+            };
+            assert!(bien, "{letra:?} {x} {z}");
+        }
+    }
+}

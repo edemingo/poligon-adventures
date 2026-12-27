@@ -1,0 +1,289 @@
+//! Parámetros del juego: del programa, del fichero, del mapa y de la línea de comandos.
+
+use std::fmt::Display;
+use std::ops::RangeInclusive;
+use std::str::FromStr;
+
+const FICHERO: &str = "icosaedro.conf";
+
+const USO: &str = "\
+Uso: icosaedro [--nombre valor]...
+Los nombres son los de icosaedro.conf; el manual está en MANUAL.md";
+
+const COLORES: [(&str, u32); 10] = [
+    ("rojo", 0xE53935),
+    ("verde", 0x35E07A),
+    ("azul", 0x1E88E5),
+    ("amarillo", 0xFDD835),
+    ("naranja", 0xF38B47),
+    ("morado", 0x8E24AA),
+    ("rosa", 0xEC407A),
+    ("blanco", 0xFFFFFF),
+    ("gris", 0x9A9DA6),
+    ("negro", 0x000000),
+];
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub columnas: usize,
+    pub filas: usize,
+    pub divisiones: usize,
+    /// Fichero del mapa; vacío para hacerlo al azar.
+    pub mapa: String,
+    pub bloqueados: usize,
+    pub obstaculos: usize,
+    pub altura_muros: f32,
+    pub altura_obstaculos: f32,
+    pub dianas: usize,
+    /// Huecos por segundo.
+    pub velocidad: f32,
+    /// Disparos que caben en la barra de energía.
+    pub disparos: usize,
+    /// Disparos por segundo mientras haya energía.
+    pub cadencia: f32,
+    /// Cuánto más lenta que la cadencia es la recarga, en tanto por ciento.
+    pub recarga_lenta: f32,
+    pub sensibilidad: f32,
+    pub ancho: f32,
+    pub alto: f32,
+    pub color: u32,
+    pub color_suelo: u32,
+    pub color_lineas: u32,
+    pub color_cielo: u32,
+    pub color_muros: u32,
+    pub color_obstaculos: u32,
+    pub color_dianas: u32,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            columnas: 20,
+            filas: 20,
+            divisiones: 5,
+            mapa: String::new(),
+            bloqueados: 30,
+            obstaculos: 15,
+            altura_muros: 1.2,
+            altura_obstaculos: 0.25,
+            dianas: 8,
+            velocidad: 4.0,
+            disparos: 3,
+            cadencia: 3.0,
+            recarga_lenta: 20.0,
+            sensibilidad: 1.0,
+            ancho: 1280.0,
+            alto: 720.0,
+            color: 0x35E07A,
+            color_suelo: 0x9A9DA6,
+            color_lineas: 0x6C6F78,
+            color_cielo: 0x000000,
+            color_muros: 0x5B6172,
+            color_obstaculos: 0xC79A5B,
+            color_dianas: 0xF38B47,
+        }
+    }
+}
+
+impl Config {
+    fn aplicar(&mut self, nombre: &str, valor: &str) -> Result<(), String> {
+        match nombre {
+            "horizontales" => self.columnas = numero(nombre, valor, 3..=50)?,
+            "verticales" => self.filas = numero(nombre, valor, 3..=50)?,
+            "divisiones" => self.divisiones = numero(nombre, valor, 1..=10)?,
+            "plantilla" => {
+                self.mapa = if valor == "ninguna" { "" } else { valor }.into();
+            }
+            "bloqueados" => self.bloqueados = numero(nombre, valor, 0..=2499)?,
+            "obstaculos" => self.obstaculos = numero(nombre, valor, 0..=2499)?,
+            // Un muro más bajo se podría saltar, y un obstáculo más alto, no.
+            "altura-muros" => self.altura_muros = numero(nombre, valor, 0.8..=3.0)?,
+            "altura-obstaculos" => self.altura_obstaculos = numero(nombre, valor, 0.05..=0.4)?,
+            "dianas" => self.dianas = numero(nombre, valor, 0..=100)?,
+            "velocidad" => self.velocidad = numero(nombre, valor, 1.0..=15.0)?,
+            "disparos" => self.disparos = numero(nombre, valor, 1..=20)?,
+            "cadencia" => self.cadencia = numero(nombre, valor, 0.5..=20.0)?,
+            "recarga-lenta" => self.recarga_lenta = numero(nombre, valor, 0.0..=95.0)?,
+            "sensibilidad" => self.sensibilidad = numero(nombre, valor, 0.1..=10.0)?,
+            "ancho" => self.ancho = numero(nombre, valor, 480.0..=7680.0)?,
+            "alto" => self.alto = numero(nombre, valor, 360.0..=4320.0)?,
+            "color" => self.color = color(valor)?,
+            "color-suelo" => self.color_suelo = color(valor)?,
+            "color-lineas" => self.color_lineas = color(valor)?,
+            "color-cielo" => self.color_cielo = color(valor)?,
+            "color-muros" => self.color_muros = color(valor)?,
+            "color-obstaculos" => self.color_obstaculos = color(valor)?,
+            "color-dianas" => self.color_dianas = color(valor)?,
+            _ => return Err(format!("parámetro desconocido: '{nombre}'")),
+        }
+        Ok(())
+    }
+
+    fn aplicar_fichero(&mut self, texto: &str) -> Result<(), String> {
+        for (i, linea) in texto.lines().enumerate() {
+            let linea = linea.trim();
+            if linea.is_empty() || linea.starts_with('#') {
+                continue;
+            }
+            (linea.split_once('='))
+                .ok_or_else(|| format!("se esperaba 'nombre = valor': '{linea}'"))
+                .and_then(|(nombre, valor)| self.aplicar(nombre.trim(), valor.trim()))
+                .map_err(|e| format!("{FICHERO}, línea {}: {e}", i + 1))?;
+        }
+        Ok(())
+    }
+
+    /// Aplica las líneas "nombre = valor" de un mapa. Las demás las lee `Tablero`.
+    fn aplicar_mapa(&mut self, texto: &str) -> Result<(), String> {
+        for (i, linea) in texto.lines().enumerate() {
+            if let Some((nombre, valor)) = linea.split_once('=')
+                && !linea.trim_start().starts_with('#')
+            {
+                match nombre.trim() {
+                    n @ ("plantilla" | "bloqueados" | "obstaculos") => {
+                        Err(format!("'{n}' no se puede usar dentro de un mapa"))
+                    }
+                    n => self.aplicar(n, valor.trim()),
+                }
+                .map_err(|e| format!("{}, línea {}: {e}", self.mapa, i + 1))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn aplicar_args(&mut self, args: &[String]) -> Result<(), String> {
+        let mut resto = args.iter();
+        while let Some(arg) = resto.next() {
+            let opcion = (arg.strip_prefix("--"))
+                .ok_or_else(|| format!("falta el nombre del parámetro para '{arg}'\n{USO}"))?;
+            let (nombre, valor) = match opcion.split_once('=') {
+                Some(partes) => partes,
+                None => {
+                    let valor = resto
+                        .next()
+                        .ok_or_else(|| format!("falta el valor de {arg}\n{USO}"))?;
+                    (opcion, valor.as_str())
+                }
+            };
+            self.aplicar(nombre, valor)
+                .map_err(|e| format!("{e}\n{USO}"))?;
+        }
+        Ok(())
+    }
+
+    /// Reúne la configuración y el texto del mapa, si lo hay. De menos a más prioridad:
+    /// valores del programa, fichero, mapa y línea de comandos.
+    pub fn leer(
+        fichero: &str,
+        args: &[String],
+        cargar: impl Fn(&str) -> Result<String, String>,
+    ) -> Result<(Self, Option<String>), String> {
+        let mut config = Self::default();
+        config.aplicar_fichero(fichero)?;
+        let mut con_args = config.clone();
+        con_args.aplicar_args(args)?;
+        if con_args.mapa.is_empty() {
+            return Ok((con_args, None));
+        }
+        let texto = cargar(&con_args.mapa)?;
+        config.mapa = con_args.mapa;
+        config.aplicar_mapa(&texto)?;
+        config.aplicar_args(args)?;
+        Ok((config, Some(texto)))
+    }
+}
+
+/// Lee el fichero de configuración; si no existe, es como si estuviera vacío.
+pub fn leer_fichero() -> Result<String, String> {
+    match std::fs::read_to_string(FICHERO) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        otro => otro.map_err(|e| format!("no se puede leer {FICHERO}: {e}")),
+    }
+}
+
+fn numero<T>(nombre: &str, valor: &str, rango: RangeInclusive<T>) -> Result<T, String>
+where
+    T: FromStr + PartialOrd + Display,
+{
+    (valor.parse().ok().filter(|n| rango.contains(n))).ok_or_else(|| {
+        let (min, max) = rango.into_inner();
+        format!("valor no válido para {nombre}: '{valor}' (debe ser de {min} a {max})")
+    })
+}
+
+fn color(texto: &str) -> Result<u32, String> {
+    if let Some((_, color)) = COLORES.iter().find(|(n, _)| *n == texto.to_lowercase()) {
+        return Ok(*color);
+    }
+    let hex = texto.strip_prefix('#').unwrap_or(texto);
+    if hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return u32::from_str_radix(hex, 16).map_err(|e| e.to_string());
+    }
+    let nombres = COLORES.map(|(n, _)| n).join(", ");
+    Err(format!(
+        "color no válido: '{texto}' (usa {nombres} o un código RRGGBB)"
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn leer(fichero: &str, mapa: &str, args: &[&str]) -> Result<Config, String> {
+        let args: Vec<_> = args.iter().map(|a| a.to_string()).collect();
+        Config::leer(fichero, &args, |_| Ok(mapa.into())).map(|(c, _)| c)
+    }
+
+    #[test]
+    fn cada_sitio_manda_sobre_el_anterior() {
+        let fichero = "plantilla = m.txt\nvelocidad = 2\ndianas = 2\ncadencia = 2";
+        let c = leer(
+            fichero,
+            "dianas = 3\ncadencia = 3\n1,1",
+            &["--cadencia", "4"],
+        )
+        .unwrap();
+        assert_eq!((c.velocidad, c.dianas, c.cadencia), (2.0, 3, 4.0));
+        let c = leer(fichero, "dianas = 3", &["--plantilla=ninguna"]).unwrap();
+        assert_eq!((c.mapa.as_str(), c.dianas), ("", 2));
+    }
+
+    #[test]
+    fn dice_donde_esta_el_error() {
+        assert!(
+            leer("\nvelocidad = 99", "", &[])
+                .unwrap_err()
+                .contains("línea 2")
+        );
+        assert!(
+            leer("plantilla = m", "1,1\ncolor = x", &[])
+                .unwrap_err()
+                .contains("m, línea 2")
+        );
+        for args in [
+            &["--velocidad"][..],
+            &["hola"],
+            &["--nada", "1"],
+            &["--velocidad", "NaN"],
+        ] {
+            assert!(leer("", "", args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn lo_que_trae_el_programa_es_valido() {
+        let fichero = include_str!("../icosaedro.conf");
+        let mapa = include_str!("../mapa1.txt");
+        let (config, texto) = Config::leer(fichero, &[], |_| Ok(mapa.into())).unwrap();
+        let tablero = crate::Tablero::new(&config, texto.as_deref()).unwrap();
+        assert!(!tablero.aislados());
+        // El .conf trae los mismos valores que el programa, salvo el mapa.
+        let programa = Config {
+            mapa: config.mapa.clone(),
+            ..Config::default()
+        };
+        let mut solo_fichero = Config::default();
+        solo_fichero.aplicar_fichero(fichero).unwrap();
+        assert_eq!(format!("{solo_fichero:?}"), format!("{programa:?}"));
+    }
+}

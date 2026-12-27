@@ -1,0 +1,10 @@
+# ICO Adventures
+
+![ICO Adventures](logo.png)
+
+Juego en 3D para Linux, hecho en Rust con IA: un icosaedro de cristal que rueda sobre sus
+caras y dispara hacia el punto de mira.
+
+    cargo run
+
+Controles, mapas y configuración: [MANUAL.md](MANUAL.md).

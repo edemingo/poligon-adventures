@@ -1,0 +1,26 @@
+# Mapa de ejemplo. Aquí también valen los parámetros de icosaedro.conf (nombre = valor).
+horizontales = 20
+verticales = 20
+
+# Muros: columna,fila contando desde 1,1, arriba a la izquierda. Un tramo como 3-8,2 ocupa
+# las columnas 3 a 8 de la fila 2. Con un punto se elige un cuadro dentro del hueco: 5.3,2
+# es el tercer cuadro del hueco 5.
+# El icosaedro empieza en 11,11, que tiene que quedar libre.
+4-8,4 4,5-8
+13-17,4 17,5-8
+4-8,17 4,13-16
+13-17,17 17,13-16
+8,8 14,8 8,14 14,14
+10-12,2 10-12,19
+2,10-12 19,10-12
+
+# Obstáculos que se pueden saltar: igual, con una o delante.
+o9-13,8.3
+o9-13,14.3
+o8.3,9-13
+o14.3,9-13
+o6-7,6-7
+o15.3-15.5,6.3-6.5
+o6.3-6.5,15.3-15.5
+o9,4.3 o12,4.3
+o9,17.3 o12,17.3
