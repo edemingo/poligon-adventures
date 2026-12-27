@@ -7,6 +7,7 @@ tetraedros = 9
 hexaedros = 5
 octaedros = 9
 dodecaedros = 11
+estrellados = 3
 
 # El icosaedro empieza en 39,39, que tiene que quedar libre.
 

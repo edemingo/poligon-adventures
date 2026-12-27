@@ -77,12 +77,17 @@ impl Arsenal {
     /// Las del principio de la partida: solo la normal, o todas con el truco.
     pub fn inicial(config: &Config) -> Self {
         let mut arsenal = Self::new();
-        if config.todas_las_armas {
-            for arma in ARMAS {
-                arsenal.recoger(arma, arma.municion(config));
+        arsenal.completar(config);
+        arsenal
+    }
+
+    /// Con el truco, añade las armas que falten.
+    pub fn completar(&mut self, config: &Config) {
+        for arma in ARMAS {
+            if config.todas_las_armas && !self.tiene(arma) {
+                self.recoger(arma, arma.municion(config));
             }
         }
-        arsenal
     }
 
     /// Los disparos que le quedan a un arma; la normal no los cuenta.

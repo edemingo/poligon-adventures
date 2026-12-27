@@ -11,6 +11,7 @@ mod jefe;
 mod juego;
 mod mates;
 mod mundo;
+mod partidas;
 mod solido;
 mod sonido;
 mod tablero;

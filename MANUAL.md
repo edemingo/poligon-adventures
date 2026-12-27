@@ -20,20 +20,32 @@ quedarse sin vidas.
 | Espacio | Salta |
 | Tabulador | Pasa a la siguiente arma que se tenga |
 | 1 a 4 | Elige un arma, si se tiene |
-| Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo o se cierra |
+| Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo, se guarda, se carga o se cierra |
 
 ## Niveles
 
-Hay once: diez con cada vez más enemigos, de 18 a 34, y el último, con el jefe final. Al superar uno empieza una
-cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con todas las
-vidas y las caras. Las armas recogidas se conservan. Al perder, o con RESTART en la pausa, se
-repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la
+Hay once: diez con cada vez más enemigos, de 22 a 37, y el último, con el jefe final. Al superar uno
+empieza una cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con
+todas las vidas y las caras. Las armas recogidas se conservan. Al perder, o con RESTART en la pausa,
+se repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la
 partida, y PLAY AGAIN vuelve al primero, sin armas.
 
 Los mapas están en `plantilla`, en `icosaedro.conf`, separados por comas y en el orden en que se
 juegan. Para empezar por otro, o jugar solo uno:
 
     cargo run -- --plantilla mapa7.txt,mapa8.txt
+
+## Guardar la partida
+
+Hay diez huecos. En la pausa, o al perder, SAVE los enseña: se pulsa uno y ahí queda. Si ya tenía
+una partida, hay que pulsar otra vez para pisarla. LOAD, que también está en la portada, sigue la
+que se elija.
+
+- Se guarda el nivel y las armas con las que se entró en él. Al cargarla, el nivel empieza desde el
+  principio, con todas las vidas: no se guarda por dónde iba.
+- Durante la cuenta atrás se guarda ya el nivel siguiente, con las armas que se tengan.
+- Las partidas están en `partidas.txt`, en la carpeta del juego. No se suben al repositorio.
+- Si se ha cambiado `plantilla` y el mapa de una partida no está, esa no se puede cargar.
 
 ## Ayudas y armas
 
@@ -102,23 +114,24 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 
 Cuántos hay en cada nivel:
 
-| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Total |
-|---|---|---|---|---|---|
-| 1 | 7 | 7 | 5 | 3 | 22 |
-| 2 | 7 | 7 | 6 | 3 | 23 |
-| 3 | 7 | 8 | 6 | 4 | 25 |
-| 4 | 8 | 8 | 6 | 4 | 26 |
-| 5 | 8 | 9 | 7 | 4 | 28 |
-| 6 | 8 | 7 | 6 | 5 | 26 |
-| 7 | 8 | 6 | 7 | 6 | 27 |
-| 8 | 8 | 6 | 8 | 7 | 29 |
-| 9 | 9 | 5 | 8 | 9 | 31 |
-| 10 | 9 | 5 | 9 | 11 | 34 |
+| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Total |
+|---|---|---|---|---|---|---|
+| 1 | 7 | 7 | 5 | 3 | 0 | 22 |
+| 2 | 7 | 7 | 6 | 3 | 0 | 23 |
+| 3 | 7 | 8 | 6 | 4 | 0 | 25 |
+| 4 | 8 | 8 | 6 | 4 | 0 | 26 |
+| 5 | 8 | 9 | 7 | 4 | 0 | 28 |
+| 6 | 8 | 7 | 6 | 5 | 0 | 26 |
+| 7 | 8 | 6 | 7 | 6 | 0 | 27 |
+| 8 | 8 | 6 | 8 | 7 | 1 | 30 |
+| 9 | 9 | 5 | 8 | 9 | 2 | 33 |
+| 10 | 9 | 5 | 9 | 11 | 3 | 37 |
 
 Se cambian en el fichero de cada mapa. Los de `icosaedro.conf` solo valen para los mapas que no
 los digan.
 
-- Los dos estrellados están desactivados: `estrellados` y `grandes-estrellados` valen 0.
+- Los dodecaedros estrellados solo salen en los niveles 8 a 10. El gran dodecaedro estrellado está
+  desactivado: `grandes-estrellados` vale 0 en todos.
 - Ven a 8 huecos si no hay un muro en medio, y disparan una vez cada 3 segundos. Cuanto más
   brillan, menos les falta para el siguiente disparo.
 - Llevan encima una señal que dice lo que saben de ti:
@@ -135,6 +148,8 @@ los digan.
 - Cuando le das, reacciona hacia donde salió el disparo. Si te ve, te devuelve el ataque enseguida:
   mientras está en alerta ve a 20 huecos, no a 8. Quien acaba de recibir un disparo tiene
   preferencia para responder, y otro le cede el turno.
+- Un disparo que le pasa cerca, a menos de 1,3 huecos y sin un muro en medio, cuenta igual que si
+  le diera.
 - Si no te ve, busca el sitio más cercano que lo tape y se queda ahí 20 segundos desde el último
   disparo (`alerta-enemigos`). Si te asomas, te ataca; si te pierde, vuelve a cubrirse. Sin nada
   detrás de lo que ponerse, se aleja. El hexaedro puede salir de su zona para cubrirse, y luego vuelve.
@@ -225,10 +240,13 @@ sirven si solo llevan coordenadas: hay que quitarles los parámetros que este ju
 Suenan los disparos, los impactos, las explosiones y la alarma de los enemigos al descubrirte.
 Al rodar se oye un pasito cuando el icosaedro cambia de cara de apoyo, y otro al caer de un salto.
 
-Cada arma tiene su disparo, de más agudo y
-corto a más grave y largo: Rapid fire, Blaster, Spread y Cannon. Los de los enemigos son más
-ásperos, y más graves cuanto mayor es el que dispara. Se oye más fuerte lo que está cerca, y por el
-lado por el que está.
+También suenan las ayudas al recogerlas (las armas, tres notas que suben; la salud, dos más suaves),
+cada segundo de la cuenta atrás, el nivel superado y la victoria. Los dodecaedros estrellados se
+rompen con un estruendo de cristales.
+
+Cada arma tiene su disparo, de más agudo y corto a más grave y largo: Rapid fire, Blaster, Spread y
+Cannon. Los de los enemigos son más ásperos, y más graves cuanto mayor es el que dispara. Se oye más
+fuerte lo que está cerca, y por el lado por el que está.
 
 El volumen se cambia con `volumen` en `icosaedro.conf`, de 0 (mudo) a 100. Si el equipo no tiene
 salida de audio, el juego avisa en la terminal y se juega en silencio.

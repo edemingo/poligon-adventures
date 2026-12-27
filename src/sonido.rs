@@ -38,12 +38,22 @@ pub enum Sonido {
     Alarma,
     /// El icosaedro cambia de cara de apoyo.
     Paso,
+    /// Un dodecaedro estrellado que revienta: se estrella como una lámpara contra el suelo.
+    Estrella,
+    RecogeArma,
+    RecogeSalud,
+    /// Cada segundo de la cuenta atrás, y el final.
+    Cuenta,
+    Salida,
+    /// Al superar un nivel, y al ganar la partida.
+    Superado,
+    Victoria,
 }
 
 use Sonido::*;
 
 /// En el mismo orden que el enumerado.
-pub const SONIDOS: [Sonido; 16] = [
+pub const SONIDOS: [Sonido; 23] = [
     TiroNormal,
     TiroRapido,
     TiroTridente,
@@ -60,6 +70,13 @@ pub const SONIDOS: [Sonido; 16] = [
     EstallaPropio,
     Alarma,
     Paso,
+    Estrella,
+    RecogeArma,
+    RecogeSalud,
+    Cuenta,
+    Salida,
+    Superado,
+    Victoria,
 ];
 
 /// Algo que ha sonado en el mundo.
@@ -169,6 +186,21 @@ fn desde(cuando: f32) -> usize {
 const CRISTAL: [f32; 5] = [2093.0, 3170.0, 4310.0, 5630.0, 7040.0];
 const METAL: [f32; 5] = [233.0, 391.0, 617.0, 941.0, 1390.0];
 
+/// Unas notas seguidas, cada una con su octava alta para que brillen.
+fn notas(segundos: f32, entre: f32, caida: f32, aspereza: f32, tonos: &[f32]) -> Onda {
+    (tonos.iter().enumerate()).fold(Onda::new(segundos), |onda, (i, t)| {
+        let cuando = i as f32 * entre;
+        onda.tono(cuando, *t, *t, caida, 0.6, aspereza).tono(
+            cuando,
+            t * 2.0,
+            t * 2.0,
+            caida * 0.6,
+            0.2,
+            0.0,
+        )
+    })
+}
+
 fn fabricar(sonido: Sonido) -> Vec<f32> {
     match sonido {
         // Los del jugador: de agudo y corto a grave y largo, según el arma.
@@ -257,6 +289,38 @@ fn fabricar(sonido: Sonido) -> Vec<f32> {
             .timbre(0.0, &[1480.0, 2350.0], 0.012, 0.3)
             .soplo(0.0, 3500.0, 900.0, 0.006, 0.12)
             .acabada(0.13),
+        // El golpe y una lluvia de trozos, cada vez más pequeños y espaciados.
+        Estrella => (0..14)
+            .fold(Onda::new(1.7), |onda, i| {
+                let parte = i as f32 / 14.0;
+                let agudo = [0.62, 1.31, 0.87, 1.52, 1.08][i % 5] * (0.8 + 0.5 * parte);
+                let cuando = 0.02 + 1.05 * parte.powf(1.6);
+                let fuerza = 0.5 * (1.0 - 0.75 * parte);
+                onda.timbre(cuando, &CRISTAL.map(|t| t * agudo), 0.10, fuerza)
+            })
+            .soplo(0.0, 11_000.0, 1500.0, 0.14, 0.55)
+            .tono(0.0, 210.0, 45.0, 0.12, 0.9, 0.4)
+            .acabada(0.70),
+        // Tres notas que suben deprisa.
+        RecogeArma => notas(0.55, 0.055, 0.12, 0.25, &[523.3, 784.0, 1046.5]).acabada(0.40),
+        // Dos, más suaves y largas.
+        RecogeSalud => notas(0.8, 0.10, 0.17, 0.0, &[659.3, 987.8]).acabada(0.42),
+        Cuenta => notas(0.22, 0.0, 0.05, 0.15, &[660.0]).acabada(0.38),
+        Salida => notas(0.6, 0.0, 0.15, 0.15, &[1320.0]).acabada(0.45),
+        Superado => notas(1.0, 0.11, 0.17, 0.2, &[523.3, 659.3, 784.0, 1046.5]).acabada(0.50),
+        // Una fanfarria que acaba en un acorde.
+        Victoria => notas(
+            3.2,
+            0.16,
+            0.17,
+            0.25,
+            &[523.3, 523.3, 523.3, 698.5, 880.0, 784.0, 880.0],
+        )
+        .tono(1.12, 523.3, 523.3, 0.55, 0.5, 0.2)
+        .tono(1.12, 698.5, 698.5, 0.55, 0.5, 0.2)
+        .tono(1.12, 880.0, 880.0, 0.55, 0.5, 0.2)
+        .tono(1.12, 1046.5, 1046.5, 0.55, 0.6, 0.2)
+        .acabada(0.65),
         // Una explosión y algo que se apaga.
         EstallaPropio => Onda::new(1.8)
             .soplo(0.0, 4500.0, 130.0, 0.3, 0.55)
@@ -415,6 +479,8 @@ impl Drop for Tarjeta {
 
 /// Por donde el juego pide que suene algo.
 pub struct Altavoz {
+    #[cfg(test)]
+    pub historia: Vec<Sonido>,
     pedidos: Option<Sender<Pedido>>,
     azar: Azar,
 }
@@ -423,6 +489,8 @@ impl Altavoz {
     /// Uno que no suena.
     pub fn mudo() -> Self {
         Self {
+            #[cfg(test)]
+            historia: Vec::new(),
             pedidos: None,
             azar: Azar::new(),
         }
@@ -440,6 +508,8 @@ impl Altavoz {
             }
         });
         Self {
+            #[cfg(test)]
+            historia: Vec::new(),
             pedidos: Some(pedidos),
             azar: Azar::new(),
         }
@@ -447,6 +517,8 @@ impl Altavoz {
 
     /// Hace sonar lo que ha pasado en un instante, oído desde un sitio.
     pub fn sonar(&mut self, sucesos: &[Suceso], yo: V3, frente: f32) {
+        #[cfg(test)]
+        self.historia.extend(sucesos.iter().map(|s| s.sonido));
         let Some(pedidos) = &self.pedidos else { return };
         for (i, suceso) in sucesos.iter().enumerate() {
             // Muchos iguales a la vez solo harían más ruido.

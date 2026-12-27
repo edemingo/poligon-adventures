@@ -26,7 +26,7 @@ class Mapa:
     def texto(s,titulo,enem,jefe=False):
         n=s.n; t=f"# {titulo}\nhorizontales = {n}\nverticales = {n}\n\n"
         t+="# En este nivel solo está el gran icosaedro estrellado\njefe = 1\n" if jefe else "# Enemigos de este nivel\n"
-        for q,v in zip(("tetraedros","hexaedros","octaedros","dodecaedros"),enem): t+=f"{q} = {v}\n"
+        for q,v in zip(("tetraedros","hexaedros","octaedros","dodecaedros","estrellados"),enem): t+=f"{q} = {v}\n"
         t+=f"\n# El icosaedro empieza en {n//2+1},{n//2+1}, que tiene que quedar libre.\n\n# Bloques, cada uno con sus dos rampas\n"
         r=lambda a,b: str(a) if a==b else f"{a}-{b}"
         i=0; fila=[]
@@ -126,9 +126,9 @@ N=[
  (5,"Pasillos con plazas",laberinto(15,4,[(5,centro),(5,centro),(3,esquina),(3,doble)],.10,5),(8,9,7,4)),
  (6,"Ciudad alta",ciudad(5,6,9),(8,7,6,5)),
  (7,"Grandes avenidas",laberinto(11,6,[(3,centro),(3,centro),(2,esquina),(2,esquina),(2,doble)],.12,7),(8,6,7,6)),
- (8,"Laberinto profundo",laberinto(17,4,[(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.06,8),(8,6,8,7)),
- (9,"Metrópolis",ciudad(7,9,26),(9,5,8,9)),
- (10,"Fortalezas",laberinto(13,6,[(3,centro),(3,centro),(3,centro),(3,centro),(2,esquina),(2,esquina)],.12,10),(9,5,9,11)),
+ (8,"Laberinto profundo",laberinto(17,4,[(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.06,8),(8,6,8,7,1)),
+ (9,"Metrópolis",ciudad(7,9,26),(9,5,8,9,2)),
+ (10,"Fortalezas",laberinto(13,6,[(3,centro),(3,centro),(3,centro),(3,centro),(2,esquina),(2,esquina)],.12,10),(9,5,9,11,3)),
  (11,"El gran laberinto, con el jefe final",laberinto(21,4,[(5,centro),(5,centro),(5,centro),(3,esquina),(3,esquina),(3,doble),(3,doble)],.08,11),(0,0,0,0)),
 ]
 for k,t,m,e in N:

@@ -5,7 +5,7 @@ use crate::atencion::Atencion;
 use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
-use crate::enemigos::{Acto, Enemigo, Jugador, TIPOS, repartir_turnos};
+use crate::enemigos::{Acto, Enemigo, Jugador, TIPOS, repartir_turnos, se_ven};
 use crate::jefe::{IMPACTO_JEFE, Jefe};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
@@ -44,6 +44,8 @@ const ABANICO: f32 = 0.16;
 const ENTRE_PASOS: f32 = 0.095;
 /// Segundos al empezar en los que colocarse no cuenta como un paso.
 const PRIMER_PASO: f32 = 0.1;
+/// Huecos a los que tiene que pasar un disparo de un enemigo para que reaccione.
+const ROZA: f32 = 1.3;
 /// Color de la combustión en el centro de una explosión.
 const FUEGO: u32 = 0xFF9A3C;
 
@@ -653,6 +655,11 @@ impl Mundo {
             }
             self.recogido = Some((ayuda.premio, 0.0));
             self.destello(self.centro(), ayuda.color, 1.2);
+            let sonido = match ayuda.premio {
+                Premio::Salud => Sonido::RecogeSalud,
+                Premio::Arma(_) => Sonido::RecogeArma,
+            };
+            self.suena(sonido, self.centro(), 1.0);
         }
     }
 
@@ -831,12 +838,27 @@ impl Mundo {
                 if self.impacta(d, paso) {
                     return false;
                 }
+                self.rozar(d);
             }
             d.vida > 0.0
         });
         // Volver a empezar puede haber dejado alguno nuevo.
         disparos.append(&mut self.disparos);
         self.disparos = disparos;
+    }
+
+    /// Los enemigos por los que pasa cerca un disparo del jugador reaccionan como si les diera,
+    /// si no hay un muro en medio.
+    fn rozar(&mut self, d: &Disparo) {
+        if d.dano.is_some() {
+            return;
+        }
+        for e in &mut self.enemigos {
+            let centro = e.cuerpo.centro();
+            if largo(resta(centro, d.sitio)) < ROZA && se_ven(&self.tablero, d.sitio, centro) {
+                e.recibir(suma(d.origen, d.desvio), self.config.alerta_enemigos);
+            }
+        }
     }
 
     /// Comprueba si un disparo ha dado en algo, y hace lo que toque.
@@ -876,7 +898,7 @@ impl Mundo {
                 self.herir_jefe(d.impactos, d.rumbo);
             }
             Some(Blanco::Enemigo(i)) => {
-                let (habia, tono) = (self.enemigos.len(), self.enemigos[i].tipo.tono());
+                let (habia, tipo) = (self.enemigos.len(), self.enemigos[i].tipo);
                 // De donde salió el disparo, aunque el jugador ya no esté ahí.
                 let origen = suma(d.origen, d.desvio);
                 self.enemigos[i].recibir(origen, self.config.alerta_enemigos);
@@ -887,9 +909,19 @@ impl Mundo {
                     }
                 }
                 let sonido = if self.enemigos.len() < habia {
-                    Sonido::EstallaEnemigo
+                    if tipo.caza() {
+                        Sonido::Estrella
+                    } else {
+                        Sonido::EstallaEnemigo
+                    }
                 } else {
                     Sonido::HiereEnemigo
+                };
+                // El de los estrellados ya es solo suyo.
+                let tono = if sonido == Sonido::Estrella {
+                    1.0
+                } else {
+                    tipo.tono()
                 };
                 self.suena(sonido, antes, tono);
             }
@@ -1153,7 +1185,6 @@ mod tests {
     use crate::armas::ARMAS;
     use crate::atencion::Senal;
     use crate::enemigos::Tipo;
-    use crate::enemigos::se_ven;
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
     const DT: f32 = 1.0 / 60.0;
@@ -1647,6 +1678,62 @@ mod tests {
         m.disparos.clear();
         let quienes = tiran(&mut m, 1.0);
         assert!(quienes.contains(&0) && quienes.len() <= 2, "{quienes:?}");
+    }
+
+    #[test]
+    fn tambien_reaccionan_a_los_disparos_que_pasan_cerca() {
+        // Dispara a un lado del enemigo, a cierta distancia.
+        let tras = |mapa: &str, lado: f32| {
+            let mut m = con_vista(mapa, Tipo::Octaedro, [5.5, 1.5], 0.5);
+            let [x, y, z] = m.enemigos[0].cuerpo.centro();
+            let mira = apunta(&m, [x + lado, y, z]);
+            let ordenes = Ordenes {
+                disparar: true,
+                mira,
+                ..Default::default()
+            };
+            m.avanzar(DT, &ordenes);
+            pasar(&mut m, 0.4, Ordenes::default());
+            assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 8);
+            m.enemigos[0].atencion.senal().map(|s| s.0)
+        };
+        assert_eq!(tras("", 1.0), Some(Senal::Alerta));
+        assert_eq!(tras("", 3.0), None);
+        // Con un muro en medio no se entera.
+        assert_eq!(tras("6.5,1-3", 1.0), None);
+    }
+
+    #[test]
+    fn suenan_las_ayudas_y_los_estrellados_al_romperse() {
+        for (premio, sonido) in [
+            (Premio::Salud, Sonido::RecogeSalud),
+            (Premio::Arma(Arma::Canon), Sonido::RecogeArma),
+        ] {
+            let mut m = mundo("");
+            m.cuerpo.solido.perder([0.0, 1.0, 0.0]);
+            let aqui = ayuda(&m, premio, m.cuerpo.sitio);
+            m.ayudas.push(aqui);
+            m.avanzar(DT, &Ordenes::default());
+            assert!(m.ayudas.is_empty() && m.sucesos.iter().any(|s| s.sonido == sonido));
+        }
+        for (tipo, sonido) in [
+            (Tipo::Estrellado, Sonido::Estrella),
+            (Tipo::Dodecaedro, Sonido::EstallaEnemigo),
+        ] {
+            let mut m = con_enemigo("", tipo, [5.5, 1.5]);
+            while m.enemigos[0].cuerpo.solido.quedan() > 0 {
+                m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+            }
+            let mira = apunta(&m, m.enemigos[0].cuerpo.centro());
+            let ordenes = Ordenes {
+                disparar: true,
+                mira,
+                ..Default::default()
+            };
+            m.avanzar(DT, &ordenes);
+            pasar(&mut m, 0.4, Ordenes::default());
+            assert!(m.enemigos.is_empty() && m.sucesos.iter().any(|s| s.sonido == sonido));
+        }
     }
 
     #[test]

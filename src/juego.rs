@@ -4,7 +4,8 @@ use crate::armas::{ARMAS, Arma, Arsenal, Premio};
 use crate::config::Config;
 use crate::escena::{Camara, Escena};
 use crate::mundo::{self, Final, Mundo, Ordenes};
-use crate::sonido::Altavoz;
+use crate::partidas::{self, HUECOS, Hueco, Partida, Partidas};
+use crate::sonido::{Altavoz, Sonido, Suceso};
 use crate::{Guion, Niveles};
 use eframe::egui::{
     self, Align2, CentralPanel, Color32, CursorGrab, CursorIcon, Event, FontId, Frame, Key,
@@ -34,6 +35,19 @@ struct Juego {
     gatillo: bool,
     /// Segundos que lleva parado el juego.
     parado: f32,
+    partidas: Partidas,
+    /// La pantalla de las partidas guardadas, si está abierta.
+    ranuras: Option<Ranuras>,
+}
+
+/// Lo que se está haciendo en la pantalla de las partidas guardadas.
+#[derive(Clone, Default)]
+struct Ranuras {
+    /// Guardar o cargar.
+    guardar: bool,
+    /// El hueco lleno que se ha pulsado una vez: con otra se pisa.
+    pisar: Option<usize>,
+    mensaje: String,
 }
 
 /// Lo que se elige con los botones.
@@ -41,6 +55,8 @@ struct Juego {
 enum Opcion {
     Seguir,
     Otra,
+    Guardar,
+    Cargar,
     Cerrar,
 }
 
@@ -66,7 +82,7 @@ Arrows or W A S D: roll towards the crosshair, sideways or back
 Space: jump      Tab or 1 - 4: change weapon      Esc: pause";
 
 impl Juego {
-    fn new(niveles: Niveles, guion: Option<Guion>) -> Self {
+    fn new(niveles: Niveles, guion: Option<Guion>, partidas: Partidas) -> Self {
         let (config, tablero) = niveles[0].clone();
         let mundo = Mundo::new(&config, tablero);
         let mut camara = Camara::new(config.apertura);
@@ -87,6 +103,8 @@ impl Juego {
             jugando: false,
             gatillo: false,
             parado: 0.0,
+            partidas,
+            ranuras: None,
         }
     }
 
@@ -122,11 +140,75 @@ impl Juego {
             None if self.es_el_ultimo() => None,
             None => (self.mundo.fin() == Some(Final::Victoria)).then_some(CUENTA),
         };
+        if let Some(falta) = self.cuenta {
+            // Un aviso en cada segundo; el primero es el de haber superado el nivel.
+            let antes = falta + segundos;
+            if falta == CUENTA {
+                self.avisar(Sonido::Superado);
+            } else if falta <= 0.0 {
+                self.avisar(Sonido::Salida);
+            } else if falta.ceil() < antes.ceil() && falta.ceil() < CUENTA {
+                self.avisar(Sonido::Cuenta);
+            }
+        }
         if self.cuenta.is_some_and(|falta| falta <= 0.0) {
             // Las armas pasan de un nivel a otro.
             self.al_entrar = self.mundo.arsenal.clone();
             self.empezar(self.nivel + 1);
         }
+    }
+
+    /// Hace sonar algo que no pasa en ningún sitio.
+    fn avisar(&mut self, sonido: Sonido) {
+        let sitio = self.mundo.centro();
+        let suceso = Suceso {
+            sonido,
+            sitio,
+            tono: 1.0,
+        };
+        self.altavoz.sonar(&[suceso], sitio, 0.0);
+    }
+
+    /// Lo que se guardaría ahora: el nivel, desde el principio. Si ya se ha superado, el
+    /// siguiente.
+    fn por_guardar(&self) -> Partida {
+        let (nivel, arsenal) = if self.cuenta.is_some() {
+            (self.nivel + 1, &self.mundo.arsenal)
+        } else {
+            (self.nivel, &self.al_entrar)
+        };
+        Partida::new(nivel, &self.niveles[nivel].0.mapa, arsenal)
+    }
+
+    /// Se ha pulsado un hueco de la pantalla de las partidas.
+    fn pulsar_ranura(&mut self, ctx: &egui::Context, i: usize) {
+        let Some(mut ranuras) = self.ranuras.take() else {
+            return;
+        };
+        let hueco = self.partidas.huecos()[i].clone();
+        if ranuras.guardar {
+            if hueco != Hueco::Vacio && ranuras.pisar != Some(i) {
+                (ranuras.pisar, ranuras.mensaje) = (Some(i), String::new());
+            } else {
+                ranuras.pisar = None;
+                ranuras.mensaje = match self.partidas.guardar(i, self.por_guardar()) {
+                    Ok(()) => format!("Game saved in slot {}", i + 1),
+                    Err(e) => {
+                        eprintln!("aviso: {e}");
+                        "The game could not be saved".into()
+                    }
+                };
+            }
+        } else if let Hueco::Lleno(partida) = &hueco
+            && let Some(nivel) = partida.nivel_en(&self.niveles)
+        {
+            self.al_entrar = partida.arsenal();
+            self.al_entrar.completar(&self.niveles[nivel].0);
+            self.empezar(nivel);
+            self.jugar(ctx, true);
+            return;
+        }
+        self.ranuras = Some(ranuras);
     }
 
     /// Atrapa o suelta el ratón.
@@ -229,8 +311,14 @@ impl Juego {
             ui.input(|i| (i.key_pressed(Key::Escape), i.focused, i.stable_dt.min(0.1)));
         if self.jugando && (escape || !foco || self.fin().is_some()) {
             self.jugar(&ctx, false);
+            if self.fin() == Some(Final::Victoria) {
+                self.avisar(Sonido::Victoria);
+            }
         } else if !self.jugando {
             self.parado += segundos;
+            if escape {
+                self.ranuras = None;
+            }
         } else {
             let ordenes = self.ordenes(ui);
             self.mundo.avanzar(segundos, &ordenes);
@@ -247,6 +335,7 @@ impl Juego {
         if !self.empezada {
             let opcion = self.portada(ui, zona);
             self.elegir(&ctx, opcion);
+            self.pantalla_ranuras(ui, zona);
             return;
         }
         if let Some(escena) = &self.escena {
@@ -259,8 +348,11 @@ impl Juego {
             }
             ctx.request_repaint();
         } else {
-            let opcion = self.cartel(ui, zona);
-            self.elegir(&ctx, opcion);
+            if self.ranuras.is_none() {
+                let opcion = self.cartel(ui, zona);
+                self.elegir(&ctx, opcion);
+            }
+            self.pantalla_ranuras(ui, zona);
         }
     }
 
@@ -269,6 +361,12 @@ impl Juego {
             None => return,
             Some(Opcion::Cerrar) => ctx.send_viewport_cmd(ViewportCommand::Close),
             Some(Opcion::Seguir) => self.jugar(ctx, true),
+            Some(o @ (Opcion::Guardar | Opcion::Cargar)) => {
+                self.ranuras = Some(Ranuras {
+                    guardar: o == Opcion::Guardar,
+                    ..Default::default()
+                });
+            }
             Some(Opcion::Otra) => {
                 // Al perder se repite el nivel; después del último, se vuelve al primero.
                 let ganada = self.fin() == Some(Final::Victoria);
@@ -544,6 +642,9 @@ impl Juego {
             let entero = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             pintor.image(logo.id(), sitio, entero, Color32::WHITE);
         }
+        if self.ranuras.is_some() {
+            return None;
+        }
         let abajo = zona.center_bottom();
         if self.mundo.hay_que_eliminar() {
             let sitio = abajo - vec2(0.0, 188.0);
@@ -597,6 +698,103 @@ impl Juego {
         elegida
     }
 
+    /// Las diez partidas guardadas, para cargar una o para guardar en ella.
+    fn pantalla_ranuras(&mut self, ui: &egui::Ui, zona: Rect) {
+        let Some(ranuras) = self.ranuras.clone() else {
+            return;
+        };
+        let (pintor, verde) = (ui.painter(), opaco(self.config.color));
+        pintor.rect_filled(zona, 0.0, Color32::from_black_alpha(190));
+        let titulo = if ranuras.guardar {
+            "Save game"
+        } else {
+            "Load game"
+        };
+        let centro = zona.center();
+        let sitio = centro - vec2(0.0, 240.0);
+        texto(pintor, sitio, Align2::CENTER_CENTER, 38.0, titulo);
+        let sitio = centro - vec2(0.0, 196.0);
+        let mensaje = if ranuras.mensaje.is_empty() {
+            "Each game keeps its level, from the start, and your weapons"
+        } else {
+            &ranuras.mensaje
+        };
+        texto(pintor, sitio, Align2::CENTER_CENTER, 17.0, mensaje);
+        let mut pulsada = None;
+        for i in 0..=HUECOS {
+            let volver = i == HUECOS;
+            let (lineas, lleno, vale) = match self.partidas.huecos().get(i) {
+                None => (["BACK".into(), String::new()], true, true),
+                Some(Hueco::Vacio) => (["Empty".into(), String::new()], false, ranuras.guardar),
+                Some(Hueco::Ilegible(_)) => {
+                    let lineas = ["Unreadable".into(), partidas::FICHERO.into()];
+                    (lineas, false, ranuras.guardar)
+                }
+                Some(Hueco::Lleno(p)) => {
+                    let vale = ranuras.guardar || p.nivel_en(&self.niveles).is_some();
+                    (p.resumen(&self.niveles), true, vale)
+                }
+            };
+            let lineas = if ranuras.pisar == Some(i) {
+                ["Overwrite?".to_owned(), "Click again to confirm".to_owned()]
+            } else {
+                lineas
+            };
+            let sitio = hueco_partida(zona, i);
+            let sentido = if vale { Sense::click() } else { Sense::hover() };
+            let boton = ui.interact(sitio, ui.scope_id().with(("ranura", i)), sentido);
+            let nombre = if volver {
+                lineas[0].clone()
+            } else {
+                format!("Slot {}: {}", i + 1, lineas[0])
+            };
+            boton.widget_info(|| WidgetInfo::labeled(Role::Button, vale, nombre.clone()));
+            let encima = vale && (boton.hovered() || boton.has_focus());
+            let (fondo, letras) = if encima {
+                (verde, Color32::BLACK)
+            } else if lleno && vale {
+                (Color32::from_black_alpha(200), Color32::WHITE)
+            } else {
+                (Color32::from_black_alpha(200), Color32::from_gray(150))
+            };
+            pintor.rect_filled(sitio, 6.0, fondo);
+            let borde = if vale {
+                Stroke::new(2.0, verde)
+            } else {
+                Stroke::new(1.0, Color32::from_gray(90))
+            };
+            pintor.rect_stroke(sitio, 6.0, borde, egui::StrokeKind::Inside);
+            let pon = |sitio, ancla, tamano, linea: &str| {
+                pintor.text(sitio, ancla, linea, FontId::proportional(tamano), letras);
+            };
+            if volver {
+                pon(sitio.center(), Align2::CENTER_CENTER, 22.0, &lineas[0]);
+            } else {
+                let izquierda = sitio.left_center();
+                let numero = izquierda + vec2(26.0, 0.0);
+                pon(numero, Align2::CENTER_CENTER, 24.0, &format!("{}", i + 1));
+                let alto = if lineas[1].is_empty() { 0.0 } else { -11.0 };
+                let arriba = izquierda + vec2(54.0, alto);
+                pon(arriba, Align2::LEFT_CENTER, 18.0, &lineas[0]);
+                pon(
+                    izquierda + vec2(54.0, 13.0),
+                    Align2::LEFT_CENTER,
+                    13.0,
+                    &lineas[1],
+                );
+            }
+            if boton.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                pulsada = Some(i);
+            }
+        }
+        match pulsada {
+            None => return,
+            Some(HUECOS) => self.ranuras = None,
+            Some(i) => self.pulsar_ranura(ui.ctx(), i),
+        }
+        ui.ctx().request_repaint();
+    }
+
     /// La cuenta atrás para el nivel siguiente. Mientras, se puede seguir rodando.
     fn anuncio(&self, ui: &egui::Ui, zona: Rect, falta: f32) {
         let (pintor, centro) = (ui.painter(), zona.center());
@@ -625,7 +823,7 @@ impl Juego {
         let fin = self.fin();
         let (titulo, fila) = match fin {
             Some(Final::Victoria) => ("Victory!", FINAL),
-            Some(Final::Derrota) => ("Game over", FINAL),
+            Some(Final::Derrota) => ("Game over", DERROTA),
             None => ("Paused", PAUSA),
         };
         let centro = zona.center();
@@ -678,19 +876,38 @@ struct Fila {
 }
 
 const PORTADA: Fila = Fila {
-    botones: &[("START", Opcion::Seguir), ("EXIT", Opcion::Cerrar)],
+    botones: &[
+        ("START", Opcion::Seguir),
+        ("LOAD", Opcion::Cargar),
+        ("EXIT", Opcion::Cerrar),
+    ],
     desde_abajo: Some(144.0),
 };
 const PAUSA: Fila = Fila {
     botones: &[
         ("RESUME", Opcion::Seguir),
         ("RESTART", Opcion::Otra),
+        ("SAVE", Opcion::Guardar),
+        ("LOAD", Opcion::Cargar),
         ("EXIT", Opcion::Cerrar),
     ],
     desde_abajo: None,
 };
 const FINAL: Fila = Fila {
-    botones: &[("PLAY AGAIN", Opcion::Otra), ("EXIT", Opcion::Cerrar)],
+    botones: &[
+        ("PLAY AGAIN", Opcion::Otra),
+        ("LOAD", Opcion::Cargar),
+        ("EXIT", Opcion::Cerrar),
+    ],
+    desde_abajo: None,
+};
+const DERROTA: Fila = Fila {
+    botones: &[
+        ("PLAY AGAIN", Opcion::Otra),
+        ("SAVE", Opcion::Guardar),
+        ("LOAD", Opcion::Cargar),
+        ("EXIT", Opcion::Cerrar),
+    ],
     desde_abajo: None,
 };
 
@@ -701,8 +918,25 @@ impl Fila {
             None => zona.center() - vec2(0.0, 60.0),
         };
         let lado = i as f32 - (self.botones.len() - 1) as f32 / 2.0;
-        Rect::from_center_size(centro + vec2(lado * 180.0, 0.0), vec2(150.0, 42.0))
+        // Si son muchos, más juntos: caben en la ventana más pequeña.
+        let (entre, ancho) = if self.botones.len() > 3 {
+            (154.0, 140.0)
+        } else {
+            (180.0, 150.0)
+        };
+        Rect::from_center_size(centro + vec2(lado * entre, 0.0), vec2(ancho, 42.0))
     }
+}
+
+/// Una de las partidas guardadas: dos columnas de cinco. Después de la última va el de volver.
+fn hueco_partida(zona: Rect, i: usize) -> Rect {
+    let centro = zona.center();
+    if i == HUECOS {
+        return Rect::from_center_size(centro + vec2(0.0, 235.0), vec2(150.0, 42.0));
+    }
+    let (columna, fila) = ((i / 5) as f32 - 0.5, (i % 5) as f32 - 2.0);
+    let sitio = centro + vec2(columna * 384.0, fila * 70.0 + 10.0);
+    Rect::from_center_size(sitio, vec2(370.0, 60.0))
 }
 
 /// El hueco de un arma, abajo en el centro.
@@ -807,7 +1041,7 @@ pub fn abrir(niveles: Niveles, guion: Option<Guion>) -> Result<(), String> {
         multisampling: 4,
         ..Default::default()
     };
-    let mut juego = Juego::new(niveles, guion);
+    let mut juego = Juego::new(niveles, guion, Partidas::leer(partidas::FICHERO.into()));
     eframe::run_native(
         NOMBRE,
         opciones,
@@ -883,6 +1117,10 @@ mod tests {
         }
     }
 
+    fn sin_partidas() -> Partidas {
+        Partidas::leer(partidas::tests::fichero_de_prueba())
+    }
+
     fn juego() -> Juego {
         let config = Config {
             // Desde la zona segura no se dispara.
@@ -891,7 +1129,7 @@ mod tests {
         }
         .sin_enemigos();
         let tablero = Tablero::new(&config, Some("")).unwrap();
-        Juego::new(vec![(config, tablero)], None)
+        Juego::new(vec![(config, tablero)], None, sin_partidas())
     }
 
     #[test]
@@ -901,7 +1139,7 @@ mod tests {
         assert_eq!(j.mundo.cuerpo.sitio, j.mundo.tablero.inicio());
         // Un clic en otro sitio no hace nada, y EXIT cierra.
         assert!(!pasar(&ctx, &mut j, 2, vec![boton(true), boton(false)]));
-        assert!(pulsar(&ctx, &mut j, &PORTADA, 1));
+        assert!(pulsar(&ctx, &mut j, &PORTADA, 2));
         assert!(!j.jugando && !j.empezada);
         assert!(!pulsar(&ctx, &mut j, &PORTADA, 0));
         pasar(&ctx, &mut j, 5, vec![]);
@@ -978,7 +1216,7 @@ mod tests {
             (config, tablero)
         };
         let ctx = egui::Context::default();
-        let mut j = Juego::new(vec![nivel(11), nivel(13), nivel(15)], None);
+        let mut j = Juego::new(vec![nivel(11), nivel(13), nivel(15)], None, sin_partidas());
         pulsar(&ctx, &mut j, &PORTADA, 0);
         for (i, lado) in [11, 13].into_iter().enumerate() {
             pasar(&ctx, &mut j, 60, vec![]);
@@ -989,6 +1227,8 @@ mod tests {
             j.mundo.arsenal.recoger(Arma::Canon, 10);
             pasar(&ctx, &mut j, 1, vec![]);
             assert_eq!((j.cuenta, j.fin()), (Some(CUENTA), None));
+            assert!(j.altavoz.historia.contains(&Sonido::Superado));
+            j.altavoz.historia.clear();
             // La pausa detiene la cuenta, y mientras cuenta se puede rodar.
             pasar(&ctx, &mut j, 120, vec![]);
             pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
@@ -1002,6 +1242,9 @@ mod tests {
             assert!(j.nivel == i && j.mundo.cuerpo.sitio != j.mundo.tablero.inicio());
             pasar(&ctx, &mut j, 30, vec![tecla(Key::W, false)]);
             assert!(j.nivel == i + 1 && j.jugando && j.mundo.vidas == 3);
+            // Ha sonado cada segundo: 4, 3, 2, 1 y la salida.
+            let suena = |s| j.altavoz.historia.iter().filter(|h| **h == s).count();
+            assert_eq!([suena(Sonido::Cuenta), suena(Sonido::Salida)], [4, 1]);
             // Las armas se conservan.
             assert_eq!(j.mundo.arsenal.quedan(Arma::Canon), 10 * (i + 1));
         }
@@ -1015,8 +1258,87 @@ mod tests {
         j.mundo.enemigos.clear();
         pasar(&ctx, &mut j, 60, vec![tecla(Key::Escape, false)]);
         assert!(!j.jugando && j.fin() == Some(Final::Victoria));
+        let suena = |s| j.altavoz.historia.iter().filter(|h| **h == s).count();
+        assert_eq!([suena(Sonido::Victoria), suena(Sonido::Superado)], [1, 0]);
         pulsar(&ctx, &mut j, &FINAL, 0);
         assert!(j.jugando && j.nivel == 0);
+    }
+
+    #[test]
+    fn se_guarda_en_un_hueco_y_se_sigue_en_otra_partida() {
+        let nivel = |mapa: &str| {
+            let mut config = Config {
+                mapa: mapa.into(),
+                ..Config::default()
+            }
+            .sin_enemigos();
+            config.clases[0].cuantos = 1;
+            let tablero = Tablero::new(&config, Some("")).unwrap();
+            (config, tablero)
+        };
+        let niveles = || vec![nivel("a"), nivel("b"), nivel("c")];
+        let fichero = partidas::tests::fichero_de_prueba();
+        let nuevo = || Juego::new(niveles(), None, Partidas::leer(fichero.clone()));
+        let ranura = |ctx: &egui::Context, j: &mut Juego, i: usize| {
+            let zona = Rect::from_min_size(Default::default(), vec2(800.0, 600.0));
+            let pos = hueco_partida(zona, i).center();
+            pasar(ctx, j, 2, vec![Event::PointerMoved(pos)]);
+            pasar(ctx, j, 1, vec![boton_en(pos, true)]);
+            pasar(ctx, j, 1, vec![boton_en(pos, false)]);
+        };
+        let lleno = |j: &Juego, i: usize| match &j.partidas.huecos()[i] {
+            Hueco::Lleno(p) => p.nivel_en(&j.niveles),
+            _ => None,
+        };
+        let (ctx, mut j) = (egui::Context::default(), nuevo());
+        pulsar(&ctx, &mut j, &PORTADA, 0);
+        // En la cuenta atrás se guarda el nivel siguiente, con las armas de ahora.
+        j.mundo.enemigos.clear();
+        j.mundo.arsenal.recoger(Arma::Canon, 7);
+        pasar(&ctx, &mut j, 5, vec![]);
+        pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
+        pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, false)]);
+        pulsar(&ctx, &mut j, &PAUSA, 2);
+        ranura(&ctx, &mut j, 9);
+        assert!(
+            !j.jugando && lleno(&j, 9) == Some(1),
+            "{:?}",
+            j.partidas.huecos()
+        );
+        // Uno lleno pide otra pulsación. Escape vuelve a la pausa.
+        j.empezar(0);
+        ranura(&ctx, &mut j, 9);
+        assert_eq!(lleno(&j, 9), Some(1));
+        ranura(&ctx, &mut j, 9);
+        assert_eq!(lleno(&j, 9), Some(0));
+        (j.nivel, j.al_entrar) = (1, j.mundo.arsenal.clone());
+        j.al_entrar.recoger(Arma::Canon, 7);
+        ranura(&ctx, &mut j, 3);
+        assert_eq!(lleno(&j, 3), Some(1));
+        pasar(&ctx, &mut j, 1, vec![tecla(Key::Escape, true)]);
+        assert!(j.ranuras.is_none() && !j.jugando);
+
+        // Otro día, desde la portada. Los vacíos no hacen nada, y BACK vuelve.
+        let (ctx, mut j) = (egui::Context::default(), nuevo());
+        pulsar(&ctx, &mut j, &PORTADA, 1);
+        ranura(&ctx, &mut j, 0);
+        assert!(!j.jugando && j.ranuras.is_some());
+        ranura(&ctx, &mut j, HUECOS);
+        assert!(!j.empezada && j.ranuras.is_none());
+        pulsar(&ctx, &mut j, &PORTADA, 1);
+        ranura(&ctx, &mut j, 3);
+        assert!(j.jugando && j.ranuras.is_none() && j.nivel == 1);
+        pasar(&ctx, &mut j, 3, vec![]);
+        assert!(j.mundo.arsenal.quedan(Arma::Canon) == 7 && j.mundo.disparos.is_empty());
+        std::fs::remove_file(fichero).unwrap();
+        // Todo cabe en una ventana pequeña.
+        let zona = Rect::from_min_size(Default::default(), vec2(800.0, 600.0));
+        for i in 0..=HUECOS {
+            let hueco = hueco_partida(zona, i);
+            assert!(zona.contains_rect(hueco));
+            assert!((0..i).all(|k| !hueco.intersects(hueco_partida(zona, k))));
+        }
+        assert!((0..5).all(|i| zona.contains_rect(PAUSA.sitio(zona, i))));
     }
 
     #[test]
@@ -1081,7 +1403,7 @@ mod tests {
         pulsar(&ctx, &mut j, &PAUSA, 1);
         assert!(j.jugando && j.mundo.reloj == 0.0);
         pausar(&mut j);
-        assert!(pulsar(&ctx, &mut j, &PAUSA, 2) && !j.jugando);
+        assert!(pulsar(&ctx, &mut j, &PAUSA, 4) && !j.jugando);
 
         // Al acabar, los botones no hacen caso hasta pasado un momento.
         pulsar(&ctx, &mut j, &PAUSA, 0);
@@ -1091,7 +1413,7 @@ mod tests {
         pulsar(&ctx, &mut j, &FINAL, 0);
         assert!(!j.jugando && j.mundo.fin().is_some());
         pasar(&ctx, &mut j, 60, vec![]);
-        assert!(pulsar(&ctx, &mut j, &FINAL, 1));
+        assert!(pulsar(&ctx, &mut j, &FINAL, 2));
         pulsar(&ctx, &mut j, &FINAL, 0);
         assert!(j.jugando && j.mundo.fin().is_none());
     }

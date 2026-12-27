@@ -1,2 +1,5 @@
 # Lo que genera cargo al compilar.
 target/
+# Las partidas guardadas de cada uno.
+partidas.txt
+partidas.tmp

@@ -68,7 +68,7 @@ impl Tipo {
     }
 
     /// Los que buscan al jugador aunque no lo vean.
-    fn caza(self) -> bool {
+    pub fn caza(self) -> bool {
         matches!(self, Self::Estrellado | Self::GranEstrellado)
     }
 
