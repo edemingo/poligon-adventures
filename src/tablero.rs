@@ -4,6 +4,7 @@
 
 use crate::config::Config;
 use crate::mates::Azar;
+use crate::mundo::RADIO;
 use std::ops::RangeInclusive;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -22,8 +23,12 @@ pub struct Tablero {
     /// Cuadros por lado de cada hueco.
     pub divisiones: usize,
     altura_muro: f32,
-    altura_obstaculo: f32,
+    pub altura_obstaculo: f32,
+    /// Medio lado de la zona segura que hay en la salida.
+    pub medio_seguro: f32,
     cuadros: Vec<Cuadro>,
+    /// Los cuadros en los que se puede estar: los muros no lo impiden.
+    cabe: Vec<bool>,
 }
 
 /// Lo que ocupa el icosaedro alrededor de su centro, en huecos.
@@ -40,6 +45,8 @@ impl Tablero {
             altura_muro: config.altura_muros,
             altura_obstaculo: config.altura_obstaculos,
             cuadros: vec![Cuadro::Libre; config.columnas * config.filas * d * d],
+            medio_seguro: RADIO * config.zona_segura,
+            cabe: Vec::new(),
         };
         match mapa {
             Some(texto) => tablero
@@ -56,6 +63,10 @@ impl Tablero {
                 z as usize + 1
             ));
         }
+        let ancho = tablero.ancho();
+        tablero.cabe = (0..tablero.cuadros.len())
+            .map(|i| tablero.se_puede_estar(tablero.centro_de(i % ancho, i / ancho)))
+            .collect();
         Ok(tablero)
     }
 
@@ -231,9 +242,112 @@ impl Tablero {
         [x, z].map(|c| (c as f32 + 0.5) / self.divisiones as f32)
     }
 
-    /// Si no hay muros que impidan estar en un cuadro. Los obstáculos se saltan.
+    /// Si no hay muros que impidan estar en un sitio. Los obstáculos se saltan.
+    fn se_puede_estar(&self, sitio: [f32; 2]) -> bool {
+        self.tope(sitio, CUERPO) <= self.altura_obstaculo
+    }
+
     fn cabe(&self, x: usize, z: usize) -> bool {
-        self.tope(self.centro_de(x, z), CUERPO) <= self.altura_obstaculo
+        self.cabe[z * self.ancho() + x]
+    }
+
+    /// Si un sitio está en la zona segura, o a menos de cierta distancia de ella.
+    pub fn a_salvo(&self, sitio: [f32; 2], margen: f32) -> bool {
+        let inicio = self.inicio();
+        self.medio_seguro > 0.0
+            && (0..2).all(|i| (sitio[i] - inicio[i]).abs() < self.medio_seguro + margen)
+    }
+
+    /// Altura de lo que hay en un sitio para un enemigo, que no puede pisar la zona segura.
+    pub fn tope_enemigo(&self, sitio: [f32; 2]) -> f32 {
+        if self.a_salvo(sitio, CUERPO) {
+            f32::INFINITY
+        } else {
+            self.tope(sitio, CUERPO)
+        }
+    }
+
+    fn cabe_enemigo(&self, x: usize, z: usize) -> bool {
+        self.cabe(x, z) && !self.a_salvo(self.centro_de(x, z), CUERPO)
+    }
+
+    /// Si un enemigo puede ir de un sitio a otro en línea recta.
+    pub fn recto(&self, a: [f32; 2], b: [f32; 2]) -> bool {
+        let pasos = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.1).ceil().max(1.0);
+        (1..=pasos as usize).all(|i| {
+            let parte = i as f32 / pasos;
+            let sitio = [0, 1].map(|e| a[e] + (b[e] - a[e]) * parte);
+            self.tope_enemigo(sitio) <= self.altura_obstaculo
+        })
+    }
+
+    /// El cuadro más cercano a un sitio en el que puede estar un enemigo.
+    fn cuadro_cerca(&self, sitio: [f32; 2]) -> Option<(usize, usize)> {
+        let [x, z] = sitio.map(|c| (c * self.divisiones as f32) as isize);
+        let mut mejor: Option<(f32, (usize, usize))> = None;
+        for f in (z - 2).max(0)..=(z + 2).min(self.largo() as isize - 1) {
+            for c in (x - 2).max(0)..=(x + 2).min(self.ancho() as isize - 1) {
+                let (c, f) = (c as usize, f as usize);
+                let [a, b] = self.centro_de(c, f);
+                let lejos = (a - sitio[0]).hypot(b - sitio[1]);
+                if self.cabe_enemigo(c, f) && mejor.is_none_or(|(d, _)| lejos < d) {
+                    mejor = Some((lejos, (c, f)));
+                }
+            }
+        }
+        mejor.map(|(_, cuadro)| cuadro)
+    }
+
+    /// El camino más corto de un enemigo de un sitio a otro, de cuadro en cuadro y sin salir de donde se
+    /// permita. Vacío si no lo hay.
+    pub fn camino(
+        &self,
+        desde: [f32; 2],
+        hasta: [f32; 2],
+        permitido: impl Fn([f32; 2]) -> bool,
+    ) -> Vec<[f32; 2]> {
+        let (Some(desde), Some(hasta)) = (self.cuadro_cerca(desde), self.cuadro_cerca(hasta))
+        else {
+            return Vec::new();
+        };
+        // Se busca desde el final, y así cada cuadro sabe cuál es el siguiente.
+        let (ancho, largo) = (self.ancho(), self.largo());
+        let indice = |(x, z): (usize, usize)| z * ancho + x;
+        let mut siguiente = vec![usize::MAX; ancho * largo];
+        siguiente[indice(hasta)] = indice(hasta);
+        let mut pendientes = std::collections::VecDeque::from([hasta]);
+        while let Some((x, z)) = pendientes.pop_front() {
+            if (x, z) == desde {
+                break;
+            }
+            for vecino in [
+                (x.wrapping_sub(1), z),
+                (x + 1, z),
+                (x, z.wrapping_sub(1)),
+                (x, z + 1),
+            ] {
+                let (c, f) = vecino;
+                if c < ancho
+                    && f < largo
+                    && siguiente[indice(vecino)] == usize::MAX
+                    && self.cabe_enemigo(c, f)
+                    && permitido(self.centro_de(c, f))
+                {
+                    siguiente[indice(vecino)] = indice((x, z));
+                    pendientes.push_back(vecino);
+                }
+            }
+        }
+        let mut camino = Vec::new();
+        let mut i = indice(desde);
+        while siguiente[i] != usize::MAX {
+            camino.push(self.centro_de(i % ancho, i / ancho));
+            if i == indice(hasta) {
+                return camino;
+            }
+            i = siguiente[i];
+        }
+        Vec::new()
     }
 
     /// Si hay sitios donde cabría el icosaedro pero a los que no puede llegar.
@@ -350,6 +464,33 @@ mod tests {
                 50
             );
         }
+    }
+
+    #[test]
+    fn encuentra_el_camino_rodeando_los_muros() {
+        let t = con("4,2-7").unwrap();
+        let (a, b) = ([1.5, 5.5], [7.5, 5.5]);
+        assert!(!t.recto(a, b) && t.recto(a, [1.5, 0.5]));
+        let camino = t.camino(a, b, |_| true);
+        assert!(camino.iter().any(|[x, z]| *x > 3.0 && *x < 4.0 && *z < 1.0));
+        assert!(camino.iter().all(|p| t.se_puede_estar(*p)));
+        assert_eq!(camino.last(), Some(&b));
+        assert!(t.camino(a, b, |[x, _]| x < 5.0).is_empty());
+        assert!(con("4,1-7").unwrap().camino(a, b, |_| true).is_empty());
+    }
+
+    #[test]
+    fn los_enemigos_rodean_la_zona_segura() {
+        let t = con("").unwrap();
+        // Mide lo que el icosaedro y la mitad más: 0,8 x 1,5.
+        assert!(t.a_salvo([5.09, 4.09], 0.0) && !t.a_salvo([5.11, 3.5], 0.0));
+        let (a, b) = ([1.5, 3.5], [7.5, 3.5]);
+        assert!(!t.recto(a, b));
+        let camino = t.camino(a, b, |_| true);
+        assert!(!camino.is_empty() && camino.iter().all(|p| !t.a_salvo(*p, CUERPO)));
+        // Para el icosaedro no hay nada.
+        assert_eq!(t.tope([4.5, 3.5], CUERPO), 0.0);
+        assert!(!t.aislados());
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Parámetros del juego: del programa, del fichero, del mapa y de la línea de comandos.
 
+use crate::enemigos::{TIPOS, Tipo};
 use std::fmt::Display;
 use std::ops::RangeInclusive;
 use std::str::FromStr;
@@ -22,6 +23,17 @@ const COLORES: [(&str, u32); 10] = [
     ("gris", 0x9A9DA6),
     ("negro", 0x000000),
 ];
+
+/// Lo que se puede cambiar de cada tipo de enemigo.
+#[derive(Clone, Debug)]
+pub struct Clase {
+    pub cuantos: usize,
+    /// Cuánto más lento es que el jugador, en tanto por ciento.
+    pub lentitud: f32,
+    /// Caras que quita con cada impacto.
+    pub dano: usize,
+    pub color: u32,
+}
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -53,6 +65,23 @@ pub struct Config {
     pub color_muros: u32,
     pub color_obstaculos: u32,
     pub color_dianas: u32,
+    pub color_zona: u32,
+    /// Veces que se puede volver a empezar, contando la primera.
+    pub vidas: usize,
+    /// Lado de la zona segura de la salida, en veces lo que mide el icosaedro; 0, sin ella.
+    pub zona_segura: f32,
+    /// Segundos quieto y sin recibir daño para empezar a recuperar caras, y los que tarda
+    /// cada una.
+    pub espera_curacion: f32,
+    pub ritmo_curacion: f32,
+    /// Por tipo de enemigo, en el orden de `TIPOS`.
+    pub clases: [Clase; 6],
+    /// Huecos a los que ve un enemigo.
+    pub vision_enemigos: f32,
+    /// Segundos entre dos disparos de un enemigo.
+    pub espera_enemigos: f32,
+    /// Radio de la zona que vigila un hexaedro.
+    pub zona_hexaedros: f32,
 }
 
 impl Default for Config {
@@ -66,7 +95,7 @@ impl Default for Config {
             obstaculos: 15,
             altura_muros: 1.2,
             altura_obstaculos: 0.25,
-            dianas: 8,
+            dianas: 0,
             velocidad: 4.0,
             disparos: 3,
             cadencia: 3.0,
@@ -81,11 +110,40 @@ impl Default for Config {
             color_muros: 0x5B6172,
             color_obstaculos: 0xC79A5B,
             color_dianas: 0xF38B47,
+            color_zona: 0xFDD835,
+            vidas: 3,
+            zona_segura: 1.5,
+            espera_curacion: 5.0,
+            ritmo_curacion: 2.0,
+            clases: TIPOS.map(|tipo| {
+                let (cuantos, lentitud, dano, color) = match tipo {
+                    Tipo::Tetraedro => (3, 25.0, 1, 0x3D8BFF),
+                    Tipo::Hexaedro => (3, 20.0, 1, 0xFF8A2B),
+                    Tipo::Octaedro => (2, 20.0, 1, 0xFFD92E),
+                    Tipo::Dodecaedro => (1, 20.0, 2, 0xFF3B30),
+                    Tipo::Estrellado | Tipo::GranEstrellado => (0, 15.0, 3, 0xB04DFF),
+                };
+                Clase {
+                    cuantos,
+                    lentitud,
+                    dano,
+                    color,
+                }
+            }),
+            vision_enemigos: 8.0,
+            espera_enemigos: 3.0,
+            zona_hexaedros: 3.0,
         }
     }
 }
 
 impl Config {
+    #[cfg(test)]
+    pub fn sin_enemigos(mut self) -> Self {
+        self.clases.iter_mut().for_each(|c| c.cuantos = 0);
+        self
+    }
+
     fn aplicar(&mut self, nombre: &str, valor: &str) -> Result<(), String> {
         match nombre {
             "horizontales" => self.columnas = numero(nombre, valor, 3..=50)?,
@@ -114,9 +172,36 @@ impl Config {
             "color-muros" => self.color_muros = color(valor)?,
             "color-obstaculos" => self.color_obstaculos = color(valor)?,
             "color-dianas" => self.color_dianas = color(valor)?,
-            _ => return Err(format!("parámetro desconocido: '{nombre}'")),
+            "zona-segura" => self.zona_segura = numero(nombre, valor, 0.0..=10.0)?,
+            "espera-curacion" => self.espera_curacion = numero(nombre, valor, 0.0..=600.0)?,
+            "ritmo-curacion" => self.ritmo_curacion = numero(nombre, valor, 0.1..=600.0)?,
+            "color-zona" => self.color_zona = color(valor)?,
+            "vidas" => self.vidas = numero(nombre, valor, 1..=99)?,
+            "vision-enemigos" => self.vision_enemigos = numero(nombre, valor, 1.0..=50.0)?,
+            "espera-enemigos" => self.espera_enemigos = numero(nombre, valor, 0.2..=60.0)?,
+            "zona-hexaedros" => self.zona_hexaedros = numero(nombre, valor, 1.0..=20.0)?,
+            _ => return self.aplicar_clase(nombre, valor),
         }
         Ok(())
+    }
+
+    /// Los parámetros de cada tipo de enemigo: "octaedros", "lentitud-octaedros",
+    /// "dano-octaedros" y "color-octaedros".
+    fn aplicar_clase(&mut self, nombre: &str, valor: &str) -> Result<(), String> {
+        for (clase, tipo) in self.clases.iter_mut().zip(TIPOS) {
+            let Some(prefijo) = nombre.strip_suffix(tipo.nombre()) else {
+                continue;
+            };
+            match prefijo {
+                "" => clase.cuantos = numero(nombre, valor, 0..=50)?,
+                "lentitud-" => clase.lentitud = numero(nombre, valor, 0.0..=90.0)?,
+                "dano-" => clase.dano = numero(nombre, valor, 0..=20)?,
+                "color-" => clase.color = color(valor)?,
+                _ => continue,
+            }
+            return Ok(());
+        }
+        Err(format!("parámetro desconocido: '{nombre}'"))
     }
 
     fn aplicar_fichero(&mut self, texto: &str) -> Result<(), String> {
@@ -246,6 +331,16 @@ mod tests {
         assert_eq!((c.velocidad, c.dianas, c.cadencia), (2.0, 3, 4.0));
         let c = leer(fichero, "dianas = 3", &["--plantilla=ninguna"]).unwrap();
         assert_eq!((c.mapa.as_str(), c.dianas), ("", 2));
+    }
+
+    #[test]
+    fn cada_tipo_de_enemigo_tiene_sus_parametros() {
+        let fichero = "estrellados = 1\ngrandes-estrellados = 2\nlentitud-tetraedros = 30\n\
+                       dano-dodecaedros = 5\ncolor-grandes-estrellados = 010203";
+        let c = leer(fichero, "", &[]).unwrap().clases;
+        assert_eq!((c[4].cuantos, c[5].cuantos), (1, 2));
+        assert_eq!((c[0].lentitud, c[3].dano, c[5].color), (30.0, 5, 0x010203));
+        assert!(leer("x-octaedros = 1", "", &[]).is_err());
     }
 
     #[test]

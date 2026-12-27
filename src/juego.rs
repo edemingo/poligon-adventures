@@ -3,7 +3,7 @@
 use crate::Guion;
 use crate::config::Config;
 use crate::escena::{Camara, Escena};
-use crate::mundo::{Mundo, Ordenes};
+use crate::mundo::{Final, Mundo, Ordenes};
 use crate::tablero::Tablero;
 use eframe::egui::{
     self, Align2, CentralPanel, Color32, CursorGrab, Event, FontId, Frame, Key, PointerButton,
@@ -133,9 +133,7 @@ impl Juego {
                 i.stable_dt.min(0.1),
             )
         });
-        if self.jugando
-            && (escape || !foco || self.mundo.ganada() && self.mundo.destellos.is_empty())
-        {
+        if self.jugando && (escape || !foco || self.mundo.fin().is_some()) {
             self.jugar(&ctx, false);
         } else if !self.jugando {
             if dos {
@@ -143,7 +141,7 @@ impl Juego {
             } else if uno && self.empezada {
                 self.otra_partida();
                 self.jugar(&ctx, true);
-            } else if clic && !self.mundo.ganada() {
+            } else if clic && self.mundo.fin().is_none() {
                 self.jugar(&ctx, true);
             }
         } else {
@@ -167,7 +165,7 @@ impl Juego {
         }
     }
 
-    /// La mira, la energía y las dianas que quedan.
+    /// La mira, la energía, las vidas y lo que queda por eliminar.
     fn marcadores(&self, ui: &egui::Ui, zona: Rect) {
         let pintor = ui.painter();
         let [_, r, g, b] = self.config.color.to_be_bytes();
@@ -219,15 +217,26 @@ impl Juego {
                 Stroke::new(3.0, Color32::from_black_alpha(220)),
             );
         }
-        if self.mundo.total_dianas > 0 {
-            let rotas = self.mundo.total_dianas - self.mundo.dianas.len();
-            texto(
-                pintor,
-                zona.left_top() + vec2(16.0, 14.0),
-                Align2::LEFT_TOP,
-                20.0,
-                &format!("Dianas: {rotas} de {}", self.mundo.total_dianas),
-            );
+        let mundo = &self.mundo;
+        let mut lineas = vec![format!("Vidas: {}", mundo.vidas), {
+            let s = &mundo.cuerpo.solido;
+            format!("Caras: {} de {}", s.quedan(), s.total())
+        }];
+        if mundo.total_enemigos > 0 {
+            lineas.push(format!("Enemigos: {}", mundo.enemigos.len()));
+        }
+        if mundo.total_dianas > 0 {
+            lineas.push(format!("Dianas: {}", mundo.dianas.len()));
+        }
+        let esquina = zona.left_top() + vec2(16.0, 14.0);
+        texto(pintor, esquina, Align2::LEFT_TOP, 20.0, &lineas.join("\n"));
+
+        // Al recibir un impacto, el borde de la ventana se pone rojo un instante.
+        let golpe = 1.0 - mundo.herido / 0.35;
+        if golpe > 0.0 {
+            let rojo = Color32::from_rgba_unmultiplied(230, 40, 30, (golpe * 140.0) as u8);
+            let trazo = Stroke::new(9.0, rojo);
+            pintor.rect_stroke(zona, 0.0, trazo, egui::StrokeKind::Inside);
         }
     }
 
@@ -263,16 +272,14 @@ impl Juego {
     fn cartel(&self, ui: &egui::Ui, zona: Rect) {
         let pintor = ui.painter();
         pintor.rect_filled(zona, 0.0, Color32::from_black_alpha(130));
-        let (titulo, pie) = if self.mundo.ganada() {
-            (
-                "¡Has roto todas las dianas!",
-                "1 - Jugar otra vez      2 - Cerrar programa",
-            )
-        } else {
-            (
+        let otra = "1 - Jugar otra vez      2 - Cerrar programa";
+        let (titulo, pie) = match self.mundo.fin() {
+            Some(Final::Victoria) => ("¡Victoria!", otra),
+            Some(Final::Derrota) => ("Fin de la partida", otra),
+            None => (
                 "Pausa",
                 "Clic - Seguir      1 - Empezar de nuevo      2 - Cerrar programa",
-            )
+            ),
         };
         let centro = zona.center();
         texto(
@@ -394,9 +401,11 @@ mod tests {
 
     fn juego() -> Juego {
         let config = Config {
-            dianas: 0,
+            // Desde la zona segura no se dispara.
+            zona_segura: 0.0,
             ..Config::default()
-        };
+        }
+        .sin_enemigos();
         let tablero = Tablero::new(&config, Some("")).unwrap();
         Juego::new(config, tablero, None)
     }
@@ -405,7 +414,7 @@ mod tests {
     fn el_clic_que_empieza_no_dispara_y_el_siguiente_si() {
         let (ctx, mut j) = (egui::Context::default(), juego());
         pasar(&ctx, &mut j, 3, vec![tecla(Key::W, true)]);
-        assert_eq!(j.mundo.sitio, j.mundo.tablero.inicio());
+        assert_eq!(j.mundo.cuerpo.sitio, j.mundo.tablero.inicio());
         pasar(&ctx, &mut j, 5, vec![boton(true)]);
         assert!(j.jugando && j.mundo.disparos.is_empty());
         pasar(&ctx, &mut j, 2, vec![boton(false)]);
@@ -432,7 +441,7 @@ mod tests {
                 let raton = Event::MouseMoved(vec2(cuarto, 0.0));
                 pasar(&ctx, &mut j, 20, vec![boton(false), raton, tecla(t, true)]);
                 let [x, z] = j.mundo.tablero.inicio();
-                [j.mundo.sitio[0] - x, j.mundo.sitio[1] - z]
+                [j.mundo.cuerpo.sitio[0] - x, j.mundo.cuerpo.sitio[1] - z]
             });
             let [x, z] = sitios[0];
             assert!((x - sitios[1][0]).abs() < 1e-3 && (z - sitios[1][1]).abs() < 1e-3);

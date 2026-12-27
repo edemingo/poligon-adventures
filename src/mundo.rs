@@ -1,13 +1,21 @@
-//! Lo que pasa en la partida: rodar, saltar, disparar y romper dianas. Sin gráficos.
+//! Lo que pasa en la partida: el jugador, los disparos, los impactos y las vidas. Sin gráficos.
 
+use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
+use crate::cuerpo::Cuerpo;
+use crate::enemigos::{Acto, Enemigo, Jugador, TIPOS};
 use crate::mates::*;
-use crate::solido::{RADIO, Solido};
-use crate::tablero::{CUERPO, Tablero};
+use crate::solido::{Forma, Solido};
+use crate::tablero::{CUERPO, Cuadro, Tablero};
 
-/// Altura del salto, en huecos, y segundos que dura.
-const ALTURA_SALTO: f32 = 0.6;
-const TIEMPO_SALTO: f32 = 0.55;
+/// Distancia del centro del icosaedro a sus vértices, en huecos.
+pub const RADIO: f32 = 0.4;
+/// Lo que se acerca un disparo al centro de un cuerpo para darle.
+const IMPACTO: f32 = 0.42;
+/// Segundos que se ve la explosión antes de volver a empezar.
+const ELIMINADO: f32 = 1.8;
+/// Lo más cerca de la salida que aparece un enemigo.
+const LEJOS_DE_LA_SALIDA: f32 = 5.5;
 /// Segundos que se recuerda una orden dada un poco antes de tiempo.
 const RECORDAR: f32 = 0.12;
 /// Lo más que se avanza de una vez sin mirar si hay algo.
@@ -19,7 +27,9 @@ const VIDA_DISPARO: f32 = 10.0;
 const ENTRAR: f32 = 3.0;
 pub const RADIO_DIANA: f32 = 0.32;
 pub const ALTURA_DIANA: f32 = 0.6;
-pub const TIEMPO_DESTELLO: f32 = 0.45;
+const TIEMPO_DESTELLO: f32 = 0.45;
+/// Color de la combustión en el centro de una explosión.
+const FUEGO: u32 = 0xFF9A3C;
 
 /// Lo que pide quien juega en un instante.
 #[derive(Clone, Copy, Default)]
@@ -55,12 +65,15 @@ pub struct Disparo {
     entrada: f32,
     recorrido: f32,
     vida: f32,
+    pub color: u32,
+    /// Las caras que quita, si es de un enemigo.
+    dano: Option<usize>,
 }
 
 impl Disparo {
     /// El que entra con más suavidad en la línea de la mira sin chocar antes con nada: si la
     /// mira ve por encima de un muro, el disparo también lo pasa.
-    fn new(centro: V3, mira: &Mira, tablero: &Tablero) -> Self {
+    fn new(centro: V3, mira: &Mira, tablero: &Tablero, color: u32) -> Self {
         let libre = |disparo: &Self| {
             let mut prueba = Self { ..*disparo };
             while prueba.recorrido < prueba.entrada {
@@ -72,7 +85,7 @@ impl Disparo {
             }
             true
         };
-        let entero = Self::que_entra(centro, mira);
+        let entero = Self::que_entra(centro, mira, color);
         ([1.0, 0.6, 0.35, 0.2, 0.1, 0.05].into_iter())
             .map(|parte| Self {
                 entrada: entero.entrada * parte,
@@ -82,7 +95,7 @@ impl Disparo {
             .unwrap_or(entero)
     }
 
-    fn que_entra(centro: V3, mira: &Mira) -> Self {
+    fn que_entra(centro: V3, mira: &Mira, color: u32) -> Self {
         let cerca = escalar(resta(centro, mira.ojo), mira.rayo);
         let origen = suma(mira.ojo, por(mira.rayo, cerca));
         let desvio = resta(centro, origen);
@@ -97,6 +110,22 @@ impl Disparo {
             entrada: entrada.max(0.01),
             recorrido: 0.0,
             vida: VIDA_DISPARO,
+            color,
+            dano: None,
+        }
+    }
+
+    /// El de un enemigo, derecho a su blanco.
+    fn enemigo(centro: V3, blanco: V3, color: u32, dano: usize) -> Self {
+        let hasta = resta(blanco, centro);
+        let mira = Mira {
+            ojo: centro,
+            rayo: unitario(hasta),
+            hasta: largo(hasta),
+        };
+        Self {
+            dano: Some(dano),
+            ..Self::que_entra(centro, &mira, color)
         }
     }
 
@@ -110,21 +139,58 @@ impl Disparo {
     }
 }
 
+/// Resplandor que crece y se apaga.
 pub struct Destello {
     pub sitio: V3,
-    /// Segundos que lleva.
-    pub edad: f32,
-    pub diana: bool,
+    pub color: u32,
+    pub radio: f32,
+    edad: f32,
+}
+
+impl Destello {
+    /// Parte de su tiempo que lleva, de 0 a 1.
+    pub fn parte(&self) -> f32 {
+        self.edad / TIEMPO_DESTELLO
+    }
+}
+
+/// Trozo alargado que salta en una explosión.
+pub struct Particula {
+    pub sitio: V3,
+    pub velocidad: V3,
+    pub color: u32,
+    edad: f32,
+    vida: f32,
+}
+
+impl Particula {
+    /// Lo que le queda, de 1 a 0.
+    pub fn resto(&self) -> f32 {
+        1.0 - self.edad / self.vida
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Final {
+    Victoria,
+    Derrota,
+}
+
+/// Lo que puede haber en un punto.
+enum Blanco {
+    Tablero,
+    Enemigo(usize),
+    Barrera(usize),
+    Losa(usize),
+    Diana(usize),
 }
 
 pub struct Mundo {
     pub tablero: Tablero,
-    pub solido: Solido,
-    /// Posición sobre el tablero y altura del punto en el que se apoya.
-    pub sitio: [f32; 2],
-    pub pies: f32,
-    subida: f32,
-    en_el_aire: bool,
+    pub cuerpo: Cuerpo,
+    color: u32,
+    /// Desplazamiento por segundo, para saber hacia dónde va.
+    marcha: [f32; 2],
     quiere_saltar: f32,
     quiere_disparar: f32,
     velocidad: f32,
@@ -135,11 +201,27 @@ pub struct Mundo {
     recarga: f32,
     /// Segundos que faltan para poder disparar otra vez.
     espera: f32,
+    pub vidas: usize,
+    /// Segundos que faltan para volver a empezar, si lo han eliminado.
+    eliminado: Option<f32>,
+    /// Segundos que lleva quieto y sin recibir daño.
+    quieto: f32,
+    espera_curacion: f32,
+    ritmo_curacion: f32,
+    /// Segundos desde el último impacto recibido.
+    pub herido: f32,
+    pub enemigos: Vec<Enemigo>,
+    pub total_enemigos: usize,
+    pub barreras: Vec<Barrera>,
+    pub losas: Vec<Losa>,
     pub disparos: Vec<Disparo>,
     pub dianas: Vec<[f32; 2]>,
     pub total_dianas: usize,
+    color_dianas: u32,
     pub destellos: Vec<Destello>,
+    pub particulas: Vec<Particula>,
     pub reloj: f32,
+    azar: Azar,
 }
 
 /// Vector horizontal que apunta hacia un ángulo.
@@ -148,16 +230,25 @@ pub fn hacia(angulo: f32) -> [f32; 2] {
     [s, -c]
 }
 
+fn icosaedro(sitio: [f32; 2]) -> Cuerpo {
+    Cuerpo::new(Solido::new(Forma::icosaedro(), RADIO), sitio)
+}
+
 impl Mundo {
     pub fn new(config: &Config, tablero: Tablero) -> Self {
-        let dianas = repartir(&tablero, config.dianas);
+        let mut sitios = huecos(&tablero, 1.5);
+        let dianas = coger(&mut sitios, config.dianas, 0.0, &tablero, "dianas");
+        let mut enemigos = Vec::new();
+        for (clase, tipo) in config.clases.iter().zip(TIPOS) {
+            let lejos = LEJOS_DE_LA_SALIDA;
+            let sitios = coger(&mut sitios, clase.cuantos, lejos, &tablero, tipo.nombre());
+            enemigos.extend((sitios.into_iter()).map(|sitio| Enemigo::new(tipo, sitio, config)));
+        }
         let capacidad = config.disparos as f32;
         Self {
-            solido: Solido::new(),
-            sitio: tablero.inicio(),
-            pies: 0.0,
-            subida: 0.0,
-            en_el_aire: false,
+            cuerpo: icosaedro(tablero.inicio()),
+            color: config.color,
+            marcha: [0.0; 2],
             quiere_saltar: 0.0,
             quiere_disparar: 0.0,
             velocidad: config.velocidad,
@@ -166,11 +257,24 @@ impl Mundo {
             cadencia: config.cadencia,
             recarga: config.cadencia * (1.0 - config.recarga_lenta / 100.0),
             espera: 0.0,
+            vidas: config.vidas,
+            eliminado: None,
+            quieto: 0.0,
+            espera_curacion: config.espera_curacion,
+            ritmo_curacion: config.ritmo_curacion,
+            herido: f32::INFINITY,
+            total_enemigos: enemigos.len(),
+            enemigos,
+            barreras: Vec::new(),
+            losas: Vec::new(),
             disparos: Vec::new(),
             total_dianas: dianas.len(),
             dianas,
+            color_dianas: config.color_dianas,
             destellos: Vec::new(),
+            particulas: Vec::new(),
             reloj: 0.0,
+            azar: Azar::new(),
             tablero,
         }
     }
@@ -180,34 +284,86 @@ impl Mundo {
         self.energia / self.capacidad
     }
 
+    /// Con energía para un disparo, y fuera de la zona segura: desde ella no se dispara.
     pub fn puede_disparar(&self) -> bool {
         // El margen perdona los errores de redondeo de la recarga.
-        self.energia > 0.999
+        self.energia > 0.999 && !self.a_salvo()
     }
 
-    pub fn ganada(&self) -> bool {
-        self.total_dianas > 0 && self.dianas.is_empty()
+    /// Cómo ha acabado la partida, si ha acabado y ya se ha visto la última explosión.
+    pub fn fin(&self) -> Option<Final> {
+        if self.vidas == 0 {
+            return (self.eliminado == Some(0.0)).then_some(Final::Derrota);
+        }
+        let habia = self.total_enemigos + self.total_dianas > 0;
+        let quedan = !self.enemigos.is_empty() || !self.dianas.is_empty();
+        let quieto = self.destellos.is_empty() && self.particulas.is_empty();
+        (habia && !quedan && quieto && self.vivo()).then_some(Final::Victoria)
+    }
+
+    /// Si está en el tablero, y no esperando a volver.
+    pub fn vivo(&self) -> bool {
+        self.eliminado.is_none()
+    }
+
+    /// Si está en la zona segura: ni lo ven ni lo alcanzan.
+    pub fn a_salvo(&self) -> bool {
+        self.tablero.a_salvo(self.cuerpo.sitio, 0.0)
     }
 
     /// Centro del icosaedro.
     pub fn centro(&self) -> V3 {
-        [
-            self.sitio[0],
-            self.pies + self.solido.altura(),
-            self.sitio[1],
-        ]
+        self.cuerpo.centro()
+    }
+
+    /// Altura de lo más alto que toca el icosaedro en un sitio: el tablero y las barreras.
+    fn tope(tablero: &Tablero, barreras: &[Barrera], sitio: [f32; 2]) -> f32 {
+        (barreras.iter())
+            .filter(|b| b.separacion(sitio) < CUERPO)
+            .fold(tablero.tope(sitio, CUERPO), |tope, b| tope.max(b.altura()))
     }
 
     pub fn avanzar(&mut self, segundos: f32, ordenes: &Ordenes) {
         self.reloj += segundos;
-        self.saltar(segundos, ordenes.saltar);
-        self.mover(segundos, ordenes);
-        self.disparar(segundos, ordenes);
+        self.herido += segundos;
+        if let Some(falta) = self.eliminado {
+            self.eliminado = Some((falta - segundos).max(0.0));
+            if falta <= segundos && self.vidas > 0 {
+                self.volver();
+            }
+        } else {
+            self.saltar(segundos, ordenes.saltar);
+            self.mover(segundos, ordenes);
+            self.disparar(segundos, ordenes);
+            self.curar(segundos, ordenes);
+        }
+        self.mover_enemigos(segundos);
         self.mover_disparos(segundos);
+        self.mover_losas(segundos);
+        for barrera in &mut self.barreras {
+            barrera.edad += segundos;
+        }
+        self.barreras.retain(|b| !b.acabada());
         for destello in &mut self.destellos {
             destello.edad += segundos;
         }
         self.destellos.retain(|d| d.edad < TIEMPO_DESTELLO);
+        for p in &mut self.particulas {
+            p.edad += segundos;
+            p.velocidad[1] -= 5.0 * segundos;
+            p.sitio = suma(p.sitio, por(p.velocidad, segundos));
+            p.sitio[1] = p.sitio[1].max(0.02);
+        }
+        self.particulas.retain(|p| p.edad < p.vida);
+    }
+
+    /// Vuelve entero al punto de partida. Los enemigos siguen como estaban.
+    fn volver(&mut self) {
+        self.cuerpo = icosaedro(self.tablero.inicio());
+        self.eliminado = None;
+        self.quieto = 0.0;
+        self.energia = self.capacidad;
+        (self.espera, self.quiere_saltar, self.quiere_disparar) = (0.0, 0.0, 0.0);
     }
 
     fn saltar(&mut self, segundos: f32, pide: bool) {
@@ -216,33 +372,17 @@ impl Mundo {
         } else {
             self.quiere_saltar - segundos
         };
-        let gravedad = 8.0 * ALTURA_SALTO / (TIEMPO_SALTO * TIEMPO_SALTO);
-        if !self.en_el_aire && self.quiere_saltar > 0.0 {
+        if self.quiere_saltar > 0.0 && self.cuerpo.saltar() {
             self.quiere_saltar = 0.0;
-            self.en_el_aire = true;
-            self.subida = gravedad * TIEMPO_SALTO / 2.0;
         }
-        let suelo = self.tablero.tope(self.sitio, CUERPO);
-        if !self.en_el_aire && suelo < self.pies {
-            // Se ha salido de encima de un obstáculo.
-            self.en_el_aire = true;
-            self.subida = 0.0;
-        }
-        if self.en_el_aire {
-            self.pies += self.subida * segundos - gravedad * segundos * segundos / 2.0;
-            self.subida -= gravedad * segundos;
-            if self.pies <= suelo {
-                self.pies = suelo;
-                self.subida = 0.0;
-                self.en_el_aire = false;
-            }
-        }
+        let suelo = Self::tope(&self.tablero, &self.barreras, self.cuerpo.sitio);
+        self.cuerpo.caer(segundos, suelo);
     }
 
     fn mover(&mut self, segundos: f32, ordenes: &Ordenes) {
         let [lado, frente] = ordenes.mover;
         let largo = lado.hypot(frente);
-        let antes = self.sitio;
+        let mut paso = [0.0; 2];
         if largo > 0.0 {
             let ([fx, fz], [lx, lz]) = (
                 hacia(ordenes.frente),
@@ -250,28 +390,18 @@ impl Mundo {
             );
             // En diagonal no se va más deprisa.
             let distancia = self.velocidad * segundos / largo;
-            let paso = [
+            paso = [
                 (fx * frente + lx * lado) * distancia,
                 (fz * frente + lz * lado) * distancia,
             ];
-            let veces = (self.velocidad * segundos / PASO).ceil().max(1.0);
-            for _ in 0..veces as usize {
-                // Cada eje por su lado: contra una pared, resbala a lo largo de ella.
-                for eje in 0..2 {
-                    let mut nuevo = self.sitio;
-                    nuevo[eje] += paso[eje] / veces;
-                    if self.tablero.tope(nuevo, CUERPO) <= self.pies {
-                        self.sitio = nuevo;
-                    }
-                }
-            }
         }
-        let (dx, dz) = (self.sitio[0] - antes[0], self.sitio[1] - antes[1]);
-        if dx.hypot(dz) > 0.05 * self.velocidad * segundos {
-            self.solido.rodar(dx, dz);
-        } else {
-            self.solido.asentar(segundos);
-        }
+        let otros: Vec<_> = (self.enemigos.iter())
+            .map(|e| (e.cuerpo.sitio, e.cuerpo.pies))
+            .collect();
+        let antes = self.cuerpo.sitio;
+        let tope = |sitio| Self::tope(&self.tablero, &self.barreras, sitio);
+        self.cuerpo.mover(paso, segundos, tope, &otros);
+        self.marcha = [0, 1].map(|i| (self.cuerpo.sitio[i] - antes[i]) / segundos.max(1e-6));
     }
 
     fn disparar(&mut self, segundos: f32, ordenes: &Ordenes) {
@@ -290,48 +420,288 @@ impl Mundo {
             self.quiere_disparar = 0.0;
             self.energia = (self.energia - 1.0).max(0.0);
             self.espera = 1.0 / self.cadencia;
-            self.disparos
-                .push(Disparo::new(self.centro(), &ordenes.mira, &self.tablero));
+            let disparo = Disparo::new(self.centro(), &ordenes.mira, &self.tablero, self.color);
+            self.disparos.push(disparo);
         }
+    }
+
+    /// Quieto un rato y sin recibir daño, va recuperando caras.
+    fn curar(&mut self, segundos: f32, ordenes: &Ordenes) {
+        if ordenes.mover != [0.0; 2] || ordenes.saltar {
+            self.quieto = 0.0;
+            return;
+        }
+        self.quieto += segundos;
+        if self.quieto >= self.espera_curacion + self.ritmo_curacion {
+            self.quieto -= self.ritmo_curacion;
+            if let Some(sitio) = self.cuerpo.solido.recuperar() {
+                self.destello(suma(self.centro(), sitio), self.color, 0.35);
+            }
+        }
+    }
+
+    fn mover_enemigos(&mut self, segundos: f32) {
+        let a_salvo = self.a_salvo();
+        if a_salvo {
+            // Al entrar en la zona segura le pierden la pista.
+            self.enemigos.iter_mut().for_each(Enemigo::perder_de_vista);
+        }
+        let jugador = (self.vivo() && !a_salvo).then(|| Jugador {
+            sitio: self.cuerpo.sitio,
+            centro: self.centro(),
+        });
+        let mut enemigos = std::mem::take(&mut self.enemigos);
+        for i in 0..enemigos.len() {
+            let mut otros: Vec<_> = (enemigos.iter().enumerate())
+                .filter(|(j, _)| *j != i)
+                .map(|(_, e)| (e.cuerpo.sitio, e.cuerpo.pies))
+                .collect();
+            if self.vivo() {
+                otros.push((self.cuerpo.sitio, self.cuerpo.pies));
+            }
+            let e = &mut enemigos[i];
+            let acto = e.avanzar(segundos, &self.tablero, jugador, &otros, &mut self.azar);
+            let (Some(acto), Some(jugador)) = (acto, jugador) else {
+                continue;
+            };
+            let centro = e.cuerpo.centro();
+            match acto {
+                Acto::Disparar => {
+                    let disparo = Disparo::enemigo(centro, jugador.centro, e.color, e.dano);
+                    self.disparos.push(disparo);
+                }
+                Acto::Levantar => {
+                    // Delante de donde va; si está quieto, entre los dos.
+                    let [x, z] = self.marcha;
+                    let rumbo = if x.hypot(z) > 0.5 {
+                        [x, z]
+                    } else {
+                        [0, 1].map(|i| e.cuerpo.sitio[i] - jugador.sitio[i])
+                    };
+                    let largo = rumbo[0].hypot(rumbo[1]).max(1e-3);
+                    let rumbo = rumbo.map(|c| c / largo);
+                    self.barreras.extend(Barrera::new(
+                        &self.tablero,
+                        jugador.sitio,
+                        rumbo,
+                        e.color,
+                    ));
+                }
+                Acto::Lanzar => {
+                    let [x, _, z] = resta(jugador.centro, centro);
+                    let largo = x.hypot(z).max(1e-3);
+                    let rumbo = [x / largo, z / largo];
+                    self.losas.push(Losa {
+                        sitio: [
+                            centro[0] + rumbo[0] * 0.3,
+                            e.cuerpo.pies + LOSA[1] + 0.05,
+                            centro[2] + rumbo[1] * 0.3,
+                        ],
+                        rumbo,
+                        edad: 0.0,
+                        dano: e.dano,
+                        color: e.color,
+                    });
+                }
+            }
+        }
+        self.enemigos = enemigos;
+    }
+
+    /// Lo que hay en un punto, o a menos de cierta distancia si no es del tablero.
+    fn que_hay(&self, punto: V3, margen: f32) -> Option<Blanco> {
+        let [x, y, z] = punto;
+        let cerca = |centro: V3, radio: f32| largo(resta(punto, centro)) < radio + margen;
+        let enemigo = |e: &Enemigo| cerca(e.cuerpo.centro(), IMPACTO);
+        let diana = |[a, b]: &[f32; 2]| cerca([*a, ALTURA_DIANA, *b], RADIO_DIANA);
+        if let Some(i) = self.enemigos.iter().position(enemigo) {
+            Some(Blanco::Enemigo(i))
+        } else if let Some(i) = self.dianas.iter().position(diana) {
+            Some(Blanco::Diana(i))
+        } else if let Some(i) = self.losas.iter().position(|l| l.contiene(punto, margen)) {
+            Some(Blanco::Losa(i))
+        } else if let Some(i) = (self.barreras.iter()).position(|b| b.contiene(punto, margen)) {
+            Some(Blanco::Barrera(i))
+        } else {
+            let choca = (self.tablero.altura(x, z)).is_some_and(|altura| y <= altura);
+            choca.then_some(Blanco::Tablero)
+        }
+    }
+
+    /// Si en un punto hay algo a lo que apuntar.
+    pub fn hay_algo(&self, punto: V3) -> bool {
+        self.que_hay(punto, 0.0).is_some()
     }
 
     fn mover_disparos(&mut self, segundos: f32) {
         let pasos = (VELOCIDAD_DISPARO * segundos / PASO).ceil().max(1.0) as usize;
         let paso = VELOCIDAD_DISPARO * segundos / pasos as f32;
-        let (tablero, dianas, destellos) = (&self.tablero, &mut self.dianas, &mut self.destellos);
-        self.disparos.retain_mut(|d| {
+        let mut disparos = std::mem::take(&mut self.disparos);
+        disparos.retain_mut(|d| {
             d.vida -= segundos;
             for _ in 0..pasos {
                 d.avanzar(paso);
-                let [x, y, z] = d.sitio;
-                let tocada = (dianas.iter()).position(|[a, b]| {
-                    largo(resta(d.sitio, [*a, ALTURA_DIANA, *b])) < RADIO_DIANA + 0.08
-                });
-                let choca = tablero.altura(x, z).is_some_and(|altura| y <= altura);
-                if tocada.is_some() || choca {
-                    let sitio = match tocada {
-                        Some(i) => {
-                            let [x, z] = dianas.remove(i);
-                            [x, ALTURA_DIANA, z]
-                        }
-                        // Un paso atrás, para que el destello no quede dentro del muro.
-                        None => suma(d.sitio, por(d.rumbo, -paso)),
-                    };
-                    destellos.push(Destello {
-                        sitio,
-                        edad: 0.0,
-                        diana: tocada.is_some(),
-                    });
+                if self.impacta(d, paso) {
                     return false;
                 }
             }
             d.vida > 0.0
         });
+        // Volver a empezar puede haber dejado alguno nuevo.
+        disparos.append(&mut self.disparos);
+        self.disparos = disparos;
+    }
+
+    /// Comprueba si un disparo ha dado en algo, y hace lo que toque.
+    fn impacta(&mut self, d: &Disparo, paso: f32) -> bool {
+        // Un paso atrás, para que el destello no quede dentro de un muro.
+        let antes = suma(d.sitio, por(d.rumbo, -paso));
+        let [x, y, z] = d.sitio;
+        if let Some(dano) = d.dano {
+            // Los de los enemigos pasan entre ellos y a través de sus barreras, pero no
+            // entran en la zona segura.
+            if self.tablero.a_salvo([x, z], 0.0) {
+                self.destello(antes, d.color, 0.3);
+                return true;
+            }
+            if self.vivo() && largo(resta(d.sitio, self.centro())) < IMPACTO + 0.05 {
+                self.herir(dano, por(d.rumbo, -1.0));
+                return true;
+            }
+            let choca = (self.tablero.altura(x, z)).is_some_and(|altura| y <= altura);
+            if choca {
+                self.destello(antes, d.color, 0.5);
+            }
+            return choca;
+        }
+        match self.que_hay(d.sitio, 0.06) {
+            None => return false,
+            Some(Blanco::Tablero) => self.destello(antes, d.color, 0.5),
+            Some(Blanco::Enemigo(i)) => self.herir_enemigo(i, por(d.rumbo, -1.0)),
+            Some(Blanco::Barrera(i)) => {
+                let barrera = self.barreras.remove(i);
+                self.destello(antes, d.color, 0.5);
+                let (min, max, alto) = (barrera.min, barrera.max, barrera.altura());
+                for _ in 0..5 {
+                    let sitio = [
+                        min[0] + (max[0] - min[0]) * self.azar.parte(),
+                        alto * self.azar.parte(),
+                        min[1] + (max[1] - min[1]) * self.azar.parte(),
+                    ];
+                    self.particulas(sitio, [0.0; 3], barrera.color, 8);
+                }
+            }
+            Some(Blanco::Losa(i)) => {
+                let losa = self.losas.remove(i);
+                self.destello(losa.sitio, losa.color, 0.7);
+                self.particulas(losa.sitio, [0.0; 3], losa.color, 24);
+            }
+            Some(Blanco::Diana(i)) => {
+                let [x, z] = self.dianas.remove(i);
+                self.destello([x, ALTURA_DIANA, z], self.color_dianas, 1.4);
+            }
+        }
+        true
+    }
+
+    fn mover_losas(&mut self, segundos: f32) {
+        let mut losas = std::mem::take(&mut self.losas);
+        losas.retain_mut(|losa| {
+            let pasos = 4;
+            for _ in 0..pasos {
+                losa.avanzar(segundos / pasos as f32);
+                let [x, _, z] = losa.sitio;
+                let muro = self.tablero.altura(x, z) == Some(self.tablero.altura_de(Cuadro::Muro));
+                let da = self.vivo() && losa.contiene(self.centro(), CUERPO);
+                let para = self.tablero.a_salvo([x, z], LOSA[2]);
+                if da {
+                    self.herir(losa.dano, [-losa.rumbo[0], 0.0, -losa.rumbo[1]]);
+                }
+                if da || muro || para || losa.acabada() {
+                    self.particulas(losa.sitio, [0.0; 3], losa.color, 16);
+                    return false;
+                }
+            }
+            true
+        });
+        self.losas = losas;
+    }
+
+    /// El jugador recibe un impacto que viene de una dirección.
+    fn herir(&mut self, dano: usize, desde: V3) {
+        let centro = self.centro();
+        if dano == 0 || self.a_salvo() {
+            return;
+        }
+        (self.herido, self.quieto) = (0.0, 0.0);
+        if self.cuerpo.solido.quedan() == 0 {
+            self.reventar(centro, self.color);
+            self.vidas -= 1;
+            self.eliminado = Some(ELIMINADO);
+            self.disparos.clear();
+            self.losas.clear();
+            self.enemigos.iter_mut().for_each(Enemigo::olvidar);
+            return;
+        }
+        for _ in 0..dano {
+            if let Some((sitio, normal)) = self.cuerpo.solido.perder(desde) {
+                self.saltar_cara(suma(centro, sitio), normal, self.color);
+            }
+        }
+    }
+
+    fn herir_enemigo(&mut self, i: usize, desde: V3) {
+        let e = &mut self.enemigos[i];
+        let (centro, color) = (e.cuerpo.centro(), e.color);
+        match e.cuerpo.solido.perder(desde) {
+            Some((sitio, normal)) => self.saltar_cara(suma(centro, sitio), normal, color),
+            None => {
+                self.enemigos.remove(i);
+                self.reventar(centro, color);
+            }
+        }
+    }
+
+    /// La pequeña explosión de una cara al perderla: trozos alargados y una llama en el centro.
+    fn saltar_cara(&mut self, sitio: V3, normal: V3, color: u32) {
+        self.particulas(sitio, por(normal, 1.6), color, 18);
+        self.destello(sitio, FUEGO, 0.28);
+    }
+
+    /// La explosión de un cuerpo entero.
+    fn reventar(&mut self, sitio: V3, color: u32) {
+        self.particulas(sitio, [0.0, 1.0, 0.0], color, 60);
+        self.particulas(sitio, [0.0; 3], FUEGO, 15);
+        self.destello(sitio, color, 1.6);
+        self.destello(sitio, FUEGO, 0.8);
+    }
+
+    fn destello(&mut self, sitio: V3, color: u32, radio: f32) {
+        self.destellos.push(Destello {
+            sitio,
+            color,
+            radio,
+            edad: 0.0,
+        });
+    }
+
+    fn particulas(&mut self, sitio: V3, empuje: V3, color: u32, cuantas: usize) {
+        for _ in 0..cuantas {
+            let velocidad = suma(por(self.azar.flecha(), 2.4), empuje);
+            self.particulas.push(Particula {
+                sitio,
+                velocidad,
+                color,
+                edad: 0.0,
+                vida: 0.35 + 0.35 * self.azar.parte(),
+            });
+        }
     }
 }
 
-/// Coloca las dianas en huecos a los que se puede llegar, lejos de la salida y separadas.
-fn repartir(tablero: &Tablero, cuantas: usize) -> Vec<[f32; 2]> {
+/// Los centros de los huecos a los que se puede llegar, barajados, sin los más cercanos a la
+/// salida.
+fn huecos(tablero: &Tablero, lejos: f32) -> Vec<[f32; 2]> {
     let llega = tablero.alcanzables();
     let mitad = tablero.divisiones / 2;
     let mut sitios = Vec::new();
@@ -342,18 +712,44 @@ fn repartir(tablero: &Tablero, cuantas: usize) -> Vec<[f32; 2]> {
                 f * tablero.divisiones + mitad,
             );
             let sitio = [c as f32 + 0.5, f as f32 + 0.5];
-            let [a, b] = tablero.inicio();
-            if llega[z * tablero.ancho() + x] && (sitio[0] - a).hypot(sitio[1] - b) >= 1.5 {
+            // Encima de un obstáculo, un enemigo empezaría metido en él.
+            let libre = tablero.tope(sitio, CUERPO) == 0.0;
+            if libre && llega[z * tablero.ancho() + x] && de_la_salida(tablero, sitio) >= lejos {
                 sitios.push(sitio);
             }
         }
     }
     Azar::new().barajar(&mut sitios);
-    sitios.truncate(cuantas);
-    if sitios.len() < cuantas {
-        eprintln!("aviso: solo caben {} dianas de {cuantas}", sitios.len());
-    }
     sitios
+}
+
+fn de_la_salida(tablero: &Tablero, [x, z]: [f32; 2]) -> f32 {
+    let [a, b] = tablero.inicio();
+    (x - a).hypot(z - b)
+}
+
+/// Saca de la lista unos cuantos sitios, a poder ser lejos de la salida.
+fn coger(
+    sitios: &mut Vec<[f32; 2]>,
+    cuantos: usize,
+    lejos: f32,
+    tablero: &Tablero,
+    nombre: &str,
+) -> Vec<[f32; 2]> {
+    let mut cogidos = Vec::new();
+    for lejos in [lejos, 0.0] {
+        sitios.retain(|s| {
+            let vale = cogidos.len() < cuantos && de_la_salida(tablero, *s) >= lejos;
+            if vale {
+                cogidos.push(*s);
+            }
+            !vale
+        });
+    }
+    if cogidos.len() < cuantos {
+        eprintln!("aviso: solo caben {} {nombre} de {cuantos}", cogidos.len());
+    }
+    cogidos
 }
 
 /// Hasta dónde se puede alejar la cámara de un punto sin que un muro la tape.
@@ -372,6 +768,7 @@ pub fn despejado(tablero: &Tablero, desde: V3, rumbo: V3, distancia: f32) -> f32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::enemigos::Tipo;
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
     const DT: f32 = 1.0 / 60.0;
@@ -380,11 +777,25 @@ mod tests {
         let config = Config {
             columnas: 11,
             filas: 11,
-            dianas: 0,
+            // Las pruebas empiezan en la salida: con zona segura no pasaría nada.
+            zona_segura: 0.0,
             ..Config::default()
-        };
+        }
+        .sin_enemigos();
         let tablero = Tablero::new(&config, Some(mapa)).unwrap();
         Mundo::new(&config, tablero)
+    }
+
+    /// Un mundo de 11 x 11 con un enemigo en un sitio.
+    fn con_enemigo(mapa: &str, tipo: Tipo, sitio: [f32; 2]) -> Mundo {
+        let mut m = mundo(mapa);
+        m.enemigos = vec![Enemigo::new(tipo, sitio, &Config::default())];
+        m.total_enemigos = 1;
+        m
+    }
+
+    fn separacion(a: [f32; 2], b: [f32; 2]) -> f32 {
+        (a[0] - b[0]).hypot(a[1] - b[1])
     }
 
     fn pasar(m: &mut Mundo, segundos: f32, ordenes: Ordenes) {
@@ -428,7 +839,7 @@ mod tests {
                     ..Default::default()
                 },
             );
-            cerca(m.sitio, llega);
+            cerca(m.cuerpo.sitio, llega);
         }
     }
 
@@ -443,8 +854,12 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!((m.sitio[1] - 4.3).abs() < 0.05, "{:?}", m.sitio);
-        assert!((m.sitio[0] - 5.5 - 4.0 / 2f32.sqrt()).abs() < 0.05);
+        assert!(
+            (m.cuerpo.sitio[1] - 4.3).abs() < 0.05,
+            "{:?}",
+            m.cuerpo.sitio
+        );
+        assert!((m.cuerpo.sitio[0] - 5.5 - 4.0 / 2f32.sqrt()).abs() < 0.05);
         // Tampoco se sale del tablero.
         let mut m = mundo("");
         pasar(
@@ -455,7 +870,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert!((m.sitio[0] - 10.7).abs() < 0.05);
+        assert!((m.cuerpo.sitio[0] - 10.7).abs() < 0.05);
     }
 
     #[test]
@@ -477,7 +892,12 @@ mod tests {
                     },
                 );
             }
-            assert_eq!(m.sitio[1] < 3.0, pasa, "{mapa} {saltando} {:?}", m.sitio);
+            assert_eq!(
+                m.cuerpo.sitio[1] < 3.0,
+                pasa,
+                "{mapa} {saltando} {:?}",
+                m.cuerpo.sitio
+            );
         }
     }
 
@@ -498,9 +918,9 @@ mod tests {
         );
         pasar(&mut m, 0.6, andar);
         pasar(&mut m, 0.5, Ordenes::default());
-        assert_eq!(m.pies, 0.25);
+        assert_eq!(m.cuerpo.pies, 0.25);
         pasar(&mut m, 1.0, andar);
-        assert_eq!(m.pies, 0.0);
+        assert_eq!(m.cuerpo.pies, 0.0);
     }
 
     #[test]
@@ -553,7 +973,7 @@ mod tests {
             );
             pasar(&mut m, 0.5, Ordenes::default());
             assert_eq!(m.dianas.len(), queda, "{mapa}");
-            assert_eq!(m.ganada(), queda == 0);
+            assert_eq!((m.vidas > 0 && m.dianas.is_empty()), queda == 0);
             assert!(m.disparos.is_empty());
         }
     }
@@ -565,10 +985,330 @@ mod tests {
             filas: 5,
             dianas: 100,
             ..Config::default()
-        };
+        }
+        .sin_enemigos();
         let tablero = Tablero::new(&config, Some("2,1-5")).unwrap();
         let m = Mundo::new(&config, tablero);
         assert!(m.dianas.iter().all(|[x, _]| *x > 2.0));
         assert!((1..15).contains(&m.dianas.len()));
+    }
+
+    #[test]
+    fn cada_impacto_quita_una_cara_y_el_siguiente_a_la_ultima_elimina() {
+        let mut m = con_enemigo("", Tipo::Octaedro, [3.5, 3.5]);
+        for quedan in (0..20).rev() {
+            m.herir(1, [1.0, 0.0, 0.0]);
+            assert_eq!(m.cuerpo.solido.quedan(), quedan);
+        }
+        assert!(m.vivo() && !m.particulas.is_empty() && !m.destellos.is_empty());
+        m.enemigos[0].cuerpo.solido.perder([1.0, 0.0, 0.0]);
+        m.cuerpo.sitio = [8.5, 8.5];
+        m.herir(1, [1.0, 0.0, 0.0]);
+        assert!(!m.vivo() && m.vidas == 2 && m.fin().is_none());
+        // Vuelve entero a la salida, y los enemigos siguen como estaban.
+        pasar(&mut m, ELIMINADO + 0.1, Ordenes::default());
+        assert!(m.vivo());
+        assert_eq!(m.cuerpo.sitio, m.tablero.inicio());
+        assert_eq!(m.cuerpo.solido.quedan(), 20);
+        assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 7);
+        for _ in 0..2 {
+            m.herir(50, [1.0, 0.0, 0.0]);
+            assert!(m.vivo(), "aunque quite muchas, falta un disparo más");
+            m.herir(1, [1.0, 0.0, 0.0]);
+            pasar(&mut m, ELIMINADO + 0.1, Ordenes::default());
+        }
+        assert_eq!((m.vidas, m.fin()), (0, Some(Final::Derrota)));
+    }
+
+    #[test]
+    fn un_enemigo_aguanta_un_disparo_por_cara_y_uno_mas() {
+        for (tipo, caras) in TIPOS.into_iter().zip([4, 6, 8, 12, 12, 20]) {
+            let mut m = con_enemigo("", tipo, [5.5, 2.5]);
+            m.enemigos[0].cuerpo.solido.asentar(9.0);
+            for quedan in (0..caras).rev() {
+                m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+                assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), quedan);
+            }
+            assert!(m.fin().is_none());
+            m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+            pasar(&mut m, 1.0, Ordenes::default());
+            assert_eq!(m.fin(), Some(Final::Victoria));
+        }
+    }
+
+    #[test]
+    fn el_disparo_propio_da_al_enemigo() {
+        let mut m = con_enemigo("", Tipo::Hexaedro, [5.5, 2.5]);
+        let mira = apunta(&m, m.enemigos[0].cuerpo.centro());
+        let dispara = Ordenes {
+            disparar: true,
+            mira,
+            ..Default::default()
+        };
+        m.avanzar(DT, &dispara);
+        pasar(&mut m, 0.3, Ordenes::default());
+        assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 5);
+    }
+
+    #[test]
+    fn los_que_disparan_quitan_sus_caras_cada_tres_segundos() {
+        for (tipo, dano) in [
+            (Tipo::Hexaedro, 1),
+            (Tipo::Octaedro, 1),
+            (Tipo::Dodecaedro, 2),
+            (Tipo::Estrellado, 3),
+        ] {
+            let mut m = con_enemigo("", tipo, [5.5, 2.0]);
+            pasar(&mut m, 1.2, Ordenes::default());
+            assert_eq!(m.cuerpo.solido.quedan(), 20 - dano, "{tipo:?}");
+            pasar(&mut m, 2.0, Ordenes::default());
+            assert_eq!(m.cuerpo.solido.quedan(), 20 - dano, "{tipo:?}");
+            pasar(&mut m, 1.0, Ordenes::default());
+            assert_eq!(m.cuerpo.solido.quedan(), 20 - 2 * dano, "{tipo:?}");
+        }
+        // Detrás de un muro no ven ni disparan.
+        let mut m = con_enemigo("1-11,4", Tipo::Dodecaedro, [5.5, 2.0]);
+        pasar(&mut m, 5.0, Ordenes::default());
+        assert_eq!(m.cuerpo.solido.quedan(), 20);
+    }
+
+    #[test]
+    fn cada_uno_va_a_su_velocidad() {
+        for (tipo, parte) in TIPOS.into_iter().zip([0.75, 0.8, 0.8, 0.8, 0.85, 0.85]) {
+            let mut m = con_enemigo("", tipo, [5.5, 0.5]);
+            pasar(&mut m, 0.1, Ordenes::default());
+            let antes = m.enemigos[0].cuerpo.sitio;
+            pasar(&mut m, 0.3, Ordenes::default());
+            let rapidez = separacion(antes, m.enemigos[0].cuerpo.sitio) / 0.3;
+            assert!((rapidez - 4.0 * parte).abs() < 0.05, "{tipo:?} {rapidez}");
+        }
+    }
+
+    #[test]
+    fn el_hexaedro_no_sale_de_su_zona_y_el_octaedro_persigue_por_detras_de_los_muros() {
+        let mut m = con_enemigo("", Tipo::Hexaedro, [3.5, 3.5]);
+        m.cuerpo.sitio = [9.5, 9.5];
+        for _ in 0..1200 {
+            m.avanzar(DT, &Ordenes::default());
+            assert!(separacion(m.enemigos[0].cuerpo.sitio, [3.5, 3.5]) < 3.2);
+        }
+
+        // Lo ve por el hueco del muro; luego se esconde, y va a buscarlo donde lo vio.
+        let mut m = con_enemigo("1-9,7", Tipo::Octaedro, [10.5, 1.5]);
+        m.cuerpo.sitio = [10.5, 9.0];
+        pasar(&mut m, 0.2, Ordenes::default());
+        assert!(m.enemigos[0].ve);
+        m.cuerpo.sitio = [2.5, 9.5];
+        pasar(&mut m, 4.0, Ordenes::default());
+        assert!(
+            m.enemigos[0].ve,
+            "lo encuentra: {:?}",
+            m.enemigos[0].cuerpo.sitio
+        );
+        assert!(m.enemigos[0].cuerpo.sitio[1] > 6.0);
+    }
+
+    #[test]
+    fn el_estrellado_caza_sin_ver_y_salta_los_obstaculos() {
+        let mapa = "2-11,4 o1,4.3";
+        let mut m = con_enemigo(mapa, Tipo::GranEstrellado, [9.5, 1.5]);
+        m.cuerpo.sitio = [9.5, 9.5];
+        pasar(&mut m, 8.0, Ordenes::default());
+        assert!(m.enemigos[0].cuerpo.sitio[1] > 4.0);
+        // Un octaedro que no lo ha visto no sabe dónde está.
+        let m = con_enemigo(mapa, Tipo::Octaedro, [9.5, 1.5]);
+        assert!(!m.enemigos[0].ve);
+    }
+
+    #[test]
+    fn el_tetraedro_corta_el_paso_con_barreras_que_se_rompen() {
+        let mut m = con_enemigo("", Tipo::Tetraedro, [5.5, 0.6]);
+        // El jugador va hacia +x: la barrera le sale delante.
+        let anda = Ordenes {
+            mover: [1.0, 0.0],
+            ..Default::default()
+        };
+        for _ in 0..200 {
+            m.avanzar(DT, &anda);
+        }
+        assert_eq!(m.barreras.len(), 1);
+        let barrera = m.barreras[0].min[0];
+        assert!((m.cuerpo.sitio[0] - (barrera - CUERPO)).abs() < 0.06);
+        // Tampoco la puede saltar, pero con un disparo se rompe.
+        let salta = Ordenes {
+            saltar: true,
+            ..anda
+        };
+        pasar(&mut m, 0.6, salta);
+        assert!(m.cuerpo.sitio[0] < barrera);
+        let mira = apunta(&m, m.barreras[0].centro());
+        m.enemigos.clear();
+        m.avanzar(
+            DT,
+            &Ordenes {
+                disparar: true,
+                mira,
+                ..Default::default()
+            },
+        );
+        pasar(&mut m, 0.2, Ordenes::default());
+        assert!(m.barreras.is_empty());
+        // Las que no se rompen acaban bajando solas.
+        let nueva = Barrera::new(&m.tablero, [5.5, 5.5], [0.0, 1.0], 0);
+        m.barreras.extend(nueva);
+        assert_eq!(m.barreras.len(), 1);
+        pasar(&mut m, 10.1, Ordenes::default());
+        assert!(m.barreras.is_empty());
+    }
+
+    #[test]
+    fn el_tetraedro_lanza_una_losa_de_cerca_que_se_puede_romper_o_esquivar() {
+        let lanzada = || {
+            let mut m = con_enemigo("", Tipo::Tetraedro, [5.5, 3.7]);
+            while m.losas.is_empty() {
+                m.avanzar(DT, &Ordenes::default());
+                assert!(m.reloj < 3.0);
+            }
+            m
+        };
+        let mut m = lanzada();
+        pasar(&mut m, 0.5, Ordenes::default());
+        assert_eq!(m.cuerpo.solido.quedan(), 19);
+        assert!(m.losas.is_empty());
+
+        let mut m = lanzada();
+        m.cuerpo.sitio[0] += 1.2;
+        pasar(&mut m, 1.0, Ordenes::default());
+        assert_eq!(m.cuerpo.solido.quedan(), 20);
+
+        let mut m = lanzada();
+        let mira = apunta(&m, m.losas[0].sitio);
+        let dispara = Ordenes {
+            disparar: true,
+            mira,
+            ..Default::default()
+        };
+        pasar(&mut m, 0.1, dispara);
+        assert!(m.losas.is_empty());
+        assert_eq!(m.cuerpo.solido.quedan(), 20);
+    }
+
+    #[test]
+    fn en_la_zona_segura_ni_lo_ven_ni_lo_alcanzan() {
+        let config = Config {
+            columnas: 11,
+            filas: 11,
+            vision_enemigos: 50.0,
+            ..Config::default()
+        }
+        .sin_enemigos();
+        let tablero = Tablero::new(&config, Some("")).unwrap();
+        for tipo in TIPOS {
+            let mut m = Mundo::new(&config, tablero.clone());
+            m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &config)];
+            for _ in 0..600 {
+                m.avanzar(DT, &Ordenes::default());
+                assert!(!m.enemigos[0].ve && m.disparos.is_empty());
+                assert!(m.losas.is_empty() && m.barreras.is_empty());
+                assert!(!m.tablero.a_salvo(m.enemigos[0].cuerpo.sitio, CUERPO - 0.01));
+            }
+            // Fuera lo ven. Si vuelve a entrar, lo que ya venía se deshace en el borde.
+            m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &config)];
+            m.cuerpo.sitio = [5.5, 4.8];
+            while m.disparos.is_empty() && m.losas.is_empty() && m.reloj < 30.0 {
+                m.avanzar(DT, &Ordenes::default());
+                m.cuerpo.sitio = [5.5, 4.8];
+            }
+            assert!(m.enemigos[0].ve, "{tipo:?}");
+            assert!(m.reloj < 30.0, "{tipo:?}");
+            m.cuerpo.sitio = [5.5, 5.5];
+            pasar(&mut m, 2.0, Ordenes::default());
+            assert!(!m.enemigos[0].ve && m.disparos.is_empty() && m.losas.is_empty());
+            assert_eq!(m.cuerpo.solido.quedan(), 20, "{tipo:?}");
+        }
+    }
+
+    #[test]
+    fn desde_la_zona_segura_no_se_dispara() {
+        let config = Config::default().sin_enemigos();
+        let tablero = Tablero::new(&config, Some("")).unwrap();
+        let mut m = Mundo::new(&config, tablero);
+        let dispara = Ordenes {
+            disparar: true,
+            mira: apunta(&m, [10.5, 0.5, 2.0]),
+            ..Default::default()
+        };
+        pasar(&mut m, 1.0, dispara);
+        assert!(m.disparos.is_empty() && m.brillo() == 1.0);
+        // Al salir, sí.
+        m.cuerpo.sitio[1] -= 1.0;
+        m.avanzar(DT, &dispara);
+        assert_eq!(m.disparos.len(), 1);
+    }
+
+    #[test]
+    fn quieto_cinco_segundos_recupera_una_cara_cada_dos() {
+        let quedan = |m: &Mundo| m.cuerpo.solido.quedan();
+        let mut m = mundo("");
+        m.herir(4, [1.0, 0.0, 0.0]);
+        pasar(&mut m, 6.9, Ordenes::default());
+        assert_eq!(quedan(&m), 16);
+        pasar(&mut m, 0.2, Ordenes::default());
+        assert_eq!(quedan(&m), 17);
+        pasar(&mut m, 2.0, Ordenes::default());
+        assert_eq!(quedan(&m), 18);
+        // Un impacto o un movimiento, y hay que volver a esperar los cinco.
+        m.herir(1, [1.0, 0.0, 0.0]);
+        pasar(&mut m, 6.9, Ordenes::default());
+        assert_eq!(quedan(&m), 17);
+        let anda = Ordenes {
+            mover: [1.0, 0.0],
+            ..Default::default()
+        };
+        pasar(&mut m, 0.1, anda);
+        pasar(&mut m, 6.9, Ordenes::default());
+        assert_eq!(quedan(&m), 17);
+        // Hasta tenerlas todas, y ni una más. Los enemigos no se curan.
+        m.enemigos = vec![Enemigo::new(Tipo::Hexaedro, [1.5, 1.5], &Config::default())];
+        m.enemigos[0].cuerpo.solido.perder([1.0, 0.0, 0.0]);
+        m.cuerpo.sitio = [10.5, 10.5];
+        pasar(&mut m, 20.0, Ordenes::default());
+        assert_eq!((quedan(&m), m.enemigos[0].cuerpo.solido.quedan()), (20, 5));
+    }
+
+    #[test]
+    fn nadie_se_mete_en_otro_ni_en_un_muro() {
+        let mut config = Config {
+            columnas: 12,
+            filas: 12,
+            bloqueados: 25,
+            obstaculos: 12,
+            ..Config::default()
+        };
+        for clase in &mut config.clases {
+            clase.cuantos = 3;
+        }
+        let tablero = Tablero::new(&config, None).unwrap();
+        let mut m = Mundo::new(&config, tablero);
+        assert_eq!(m.enemigos.len(), 18);
+        for i in 0..1800 {
+            let frente = (i / 90) as f32;
+            let ordenes = Ordenes {
+                mover: [0.0, 1.0],
+                saltar: i % 50 == 0,
+                frente,
+                ..Default::default()
+            };
+            m.avanzar(DT, &ordenes);
+            for (n, e) in m.enemigos.iter().enumerate() {
+                let c = &e.cuerpo;
+                assert!(m.tablero.tope(c.sitio, CUERPO) <= c.pies + 1e-3);
+                for otro in &m.enemigos[..n] {
+                    let d = separacion(c.sitio, otro.cuerpo.sitio);
+                    let alturas = (c.pies - otro.cuerpo.pies).abs();
+                    assert!(d > 0.6 || alturas > 0.3, "{d}");
+                }
+            }
+        }
     }
 }

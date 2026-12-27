@@ -57,7 +57,17 @@ fn main() {
         (8.8, Fin),
     ]
     .into_iter()
-    .peekable();
+    .collect::<Vec<_>>();
+    // Con FOTOS=n, en vez de eso se queda quieto y hace n fotos, cada medio segundo.
+    if let Some(n) = (std::env::var("FOTOS").ok()).and_then(|n| n.parse::<usize>().ok()) {
+        guion = vec![(0.5, Boton(true)), (0.6, Boton(false))];
+        for i in 0..n {
+            let nombre: &'static str = Box::leak(format!("f{i:02}").into_boxed_str());
+            guion.push((1.0 + i as f32 / 2.0, Foto(nombre)));
+        }
+        guion.push((1.5 + n as f32 / 2.0, Fin));
+    }
+    let mut guion = guion.into_iter().peekable();
     let inicio = Instant::now();
     let guion = move |ctx: &Context, entrada: &mut eframe::egui::RawInput| {
         // Lo que se haga de verdad con el ratón o el teclado no cambia el guion.

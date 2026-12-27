@@ -1,67 +1,256 @@
-//! El icosaedro: sus caras y cómo rueda sobre ellas.
+//! Los cuerpos geométricos: sus caras, cómo ruedan sobre ellas y cómo las pierden.
 
 use crate::mates::*;
-
-/// Distancia del centro a los vértices, en huecos.
-pub const RADIO: f32 = 0.4;
 
 /// Radianes por segundo con los que cae sobre una cara al pararse.
 const ASENTAR: f32 = 5.0;
 
-pub type Cara = [V3; 3];
+/// Una cara, o una punta en los estrellados: lo que se pierde con cada impacto.
+#[derive(Clone)]
+struct Cara {
+    triangulos: Vec<[V3; 3]>,
+    /// Si los triángulos salen del centro de la cara, y solo su lado de fuera es una arista.
+    abanico: bool,
+    normal: V3,
+    centro: V3,
+}
 
-/// Las 20 caras de un icosaedro regular de radio 1, vistas desde fuera en sentido antihorario.
-pub fn caras() -> Vec<Cara> {
-    let aureo = (1.0 + 5f32.sqrt()) / 2.0;
+/// Un cuerpo de radio 1 centrado en el origen.
+#[derive(Clone)]
+pub struct Forma {
+    caras: Vec<Cara>,
+    /// Lo que puede tocar el suelo.
+    vertices: Vec<V3>,
+    /// Direcciones que mira hacia abajo cuando descansa.
+    apoyos: Vec<V3>,
+}
+
+fn aureo() -> f32 {
+    (1.0 + 5f32.sqrt()) / 2.0
+}
+
+/// Los 12 vértices de un icosaedro, que son también las normales de un dodecaedro.
+fn vertices_12() -> Vec<V3> {
     let mut v = Vec::new();
     for a in [-1.0, 1.0] {
-        for b in [-aureo, aureo] {
+        for b in [-aureo(), aureo()] {
             v.extend([[0.0, a, b], [a, b, 0.0], [b, 0.0, a]].map(unitario));
         }
     }
-    // Son cara los tríos de vértices vecinos: los que están a una arista de distancia.
-    let vecinos = |a: V3, b: V3| largo(resta(a, b)) < 1.2;
-    let mut caras = Vec::new();
-    for i in 0..12 {
-        for j in i + 1..12 {
-            for k in j + 1..12 {
-                let [a, b, c] = [v[i], v[j], v[k]];
-                if vecinos(a, b) && vecinos(b, c) && vecinos(a, c) {
-                    let fuera = escalar(vectorial(resta(b, a), resta(c, a)), a) > 0.0;
-                    caras.push(if fuera { [a, b, c] } else { [a, c, b] });
-                }
-            }
-        }
-    }
-    caras
+    v
 }
 
+/// Los 20 vértices de un dodecaedro, que son también las normales de un icosaedro.
+fn vertices_20() -> Vec<V3> {
+    let mut v = vertices_8();
+    for a in [-1.0 / aureo(), 1.0 / aureo()] {
+        for b in [-aureo(), aureo()] {
+            v.extend([[a, 0.0, b], [b, a, 0.0], [0.0, b, a]].map(unitario));
+        }
+    }
+    v
+}
+
+fn vertices_8() -> Vec<V3> {
+    (0..8)
+        .map(|i| unitario([0, 1, 2].map(|eje| if i >> eje & 1 == 0 { -1.0 } else { 1.0 })))
+        .collect()
+}
+
+fn vertices_6() -> Vec<V3> {
+    let mut v = vec![[0.0; 3]; 6];
+    for (i, vertice) in v.iter_mut().enumerate() {
+        vertice[i / 2] = if i % 2 == 0 { -1.0 } else { 1.0 };
+    }
+    v
+}
+
+/// Los vértices más lejanos en una dirección, en sentido antihorario vistos desde fuera.
+fn poligono(normal: V3, vertices: &[V3]) -> Vec<V3> {
+    let lejos = (vertices.iter()).fold(f32::MIN, |m, v| m.max(escalar(*v, normal)));
+    let mut cara: Vec<V3> = (vertices.iter().copied())
+        .filter(|v| escalar(*v, normal) > lejos - 1e-3)
+        .collect();
+    let u = unitario(resta(cara[0], por(normal, lejos)));
+    let w = vectorial(normal, u);
+    let angulo = |v: &V3| escalar(*v, w).atan2(escalar(*v, u));
+    cara.sort_by(|a, b| angulo(a).total_cmp(&angulo(b)));
+    cara
+}
+
+fn media(puntos: &[V3]) -> V3 {
+    let total = puntos.iter().fold([0.0; 3], |a, b| suma(a, *b));
+    por(total, 1.0 / puntos.len() as f32)
+}
+
+impl Forma {
+    fn convexa(normales: Vec<V3>, vertices: Vec<V3>) -> Self {
+        let caras = (normales.iter())
+            .map(|&normal| {
+                let borde = poligono(normal, &vertices);
+                let centro = media(&borde);
+                let abanico = borde.len() > 3;
+                let triangulos = if abanico {
+                    (0..borde.len())
+                        .map(|i| [centro, borde[i], borde[(i + 1) % borde.len()]])
+                        .collect()
+                } else {
+                    vec![[borde[0], borde[1], borde[2]]]
+                };
+                Cara {
+                    triangulos,
+                    abanico,
+                    normal,
+                    centro,
+                }
+            })
+            .collect();
+        Self {
+            caras,
+            vertices,
+            apoyos: normales,
+        }
+    }
+
+    /// Una punta sobre cada cara de un cuerpo que mide `nucleo` por dentro.
+    fn estrellada(puntas: Vec<V3>, interior: Vec<V3>, nucleo: f32) -> Self {
+        let dentro: Vec<V3> = interior.iter().map(|v| por(*v, nucleo)).collect();
+        let caras = (puntas.iter())
+            .map(|&punta| {
+                let borde = poligono(punta, &dentro);
+                Cara {
+                    triangulos: (0..borde.len())
+                        .map(|i| [borde[i], borde[(i + 1) % borde.len()], punta])
+                        .collect(),
+                    abanico: false,
+                    normal: punta,
+                    centro: por(suma(media(&borde), punta), 0.5),
+                }
+            })
+            .collect();
+        Self {
+            caras,
+            vertices: puntas,
+            apoyos: interior,
+        }
+    }
+
+    pub fn tetraedro() -> Self {
+        let vertices: Vec<V3> = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]]
+            .map(|v| unitario(v.map(|c| c as f32)))
+            .into();
+        let normales = vertices.iter().map(|v| por(*v, -1.0)).collect();
+        Self::convexa(normales, vertices)
+    }
+
+    pub fn hexaedro() -> Self {
+        Self::convexa(vertices_6(), vertices_8())
+    }
+
+    pub fn octaedro() -> Self {
+        Self::convexa(vertices_8(), vertices_6())
+    }
+
+    pub fn dodecaedro() -> Self {
+        Self::convexa(vertices_12(), vertices_20())
+    }
+
+    pub fn icosaedro() -> Self {
+        Self::convexa(vertices_20(), vertices_12())
+    }
+
+    /// Pequeño dodecaedro estrellado: 12 puntas de cinco lados sobre un dodecaedro.
+    pub fn estrellado() -> Self {
+        Self::estrellada(vertices_12(), vertices_20(), 0.5628)
+    }
+
+    /// Gran dodecaedro estrellado: 20 puntas de tres lados.
+    pub fn gran_estrellado() -> Self {
+        Self::estrellada(vertices_20(), vertices_12(), 0.4195)
+    }
+}
+
+#[derive(Clone)]
 pub struct Solido {
-    caras: Vec<Cara>,
+    forma: Forma,
+    radio: f32,
     giro: Giro,
+    /// Las caras que conserva, y las que ha perdido, por orden.
+    vivas: Vec<bool>,
+    perdidas: Vec<usize>,
+}
+
+/// Un triángulo tal como está ahora, alrededor del centro del cuerpo.
+pub struct Triangulo {
+    pub esquinas: [V3; 3],
+    pub abanico: bool,
+    /// Si es de una cara que conserva.
+    pub viva: bool,
 }
 
 impl Solido {
-    /// Un icosaedro apoyado en una cara.
-    pub fn new() -> Self {
+    /// Un cuerpo entero, apoyado en una cara.
+    pub fn new(forma: Forma, radio: f32) -> Self {
         let mut solido = Self {
-            caras: caras(),
+            vivas: vec![true; forma.caras.len()],
+            perdidas: Vec::new(),
+            forma,
+            radio,
             giro: Giro::NINGUNO,
         };
         solido.asentar(f32::INFINITY);
         solido
     }
 
-    /// Las caras tal como están ahora, alrededor de su centro y con su tamaño.
-    pub fn caras(&self) -> impl Iterator<Item = Cara> {
-        self.caras
-            .iter()
-            .map(|cara| cara.map(|v| por(self.giro.girar(v), RADIO)))
+    pub fn total(&self) -> usize {
+        self.vivas.len()
+    }
+
+    /// Caras que le quedan.
+    pub fn quedan(&self) -> usize {
+        self.total() - self.perdidas.len()
+    }
+
+    pub fn triangulos(&self) -> impl Iterator<Item = Triangulo> {
+        (self.forma.caras.iter().zip(&self.vivas)).flat_map(|(cara, viva)| {
+            cara.triangulos.iter().map(|t| Triangulo {
+                esquinas: t.map(|v| por(self.giro.girar(v), self.radio)),
+                abanico: cara.abanico,
+                viva: *viva,
+            })
+        })
+    }
+
+    /// Pierde la cara que más mira hacia una dirección. Devuelve su centro, respecto al del
+    /// cuerpo, y hacia dónde miraba.
+    pub fn perder(&mut self, hacia: V3) -> Option<(V3, V3)> {
+        let mira = |i: &usize| escalar(self.giro.girar(self.forma.caras[*i].normal), hacia);
+        let i = (0..self.vivas.len())
+            .filter(|i| self.vivas[*i])
+            .max_by(|a, b| mira(a).total_cmp(&mira(b)))?;
+        self.vivas[i] = false;
+        self.perdidas.push(i);
+        Some((
+            self.centro_de(i),
+            self.giro.girar(self.forma.caras[i].normal),
+        ))
+    }
+
+    /// Recupera la última cara perdida. Devuelve su centro, respecto al del cuerpo.
+    pub fn recuperar(&mut self) -> Option<V3> {
+        let i = self.perdidas.pop()?;
+        self.vivas[i] = true;
+        Some(self.centro_de(i))
+    }
+
+    fn centro_de(&self, cara: usize) -> V3 {
+        por(self.giro.girar(self.forma.caras[cara].centro), self.radio)
     }
 
     /// Altura del centro sobre el suelo: la del vértice más bajo.
     pub fn altura(&self) -> f32 {
-        self.caras().flatten().map(|v| -v[1]).fold(0.0, f32::max)
+        let bajo = (self.forma.vertices.iter()).map(|v| -self.giro.girar(*v)[1]);
+        bajo.fold(0.0, f32::max) * self.radio
     }
 
     /// Rueda sin resbalar: vuelca sobre el vértice o la arista en que se apoya.
@@ -69,17 +258,17 @@ impl Solido {
         let distancia = dx.hypot(dz);
         if distancia > 1e-6 {
             let eje = [dz / distancia, 0.0, -dx / distancia];
-            self.giro = self.giro.luego(Giro::new(eje, distancia / self.altura()));
+            self.giro = (self.giro).luego(Giro::new(eje, distancia / self.altura()));
         }
     }
 
     /// Cae poco a poco sobre la cara que tiene más cerca del suelo.
     pub fn asentar(&mut self, segundos: f32) {
         const ABAJO: V3 = [0.0, -1.0, 0.0];
-        let normal = (self.caras())
-            .map(|[a, b, c]| unitario(suma(suma(a, b), c)))
+        let normal = (self.forma.apoyos.iter())
+            .map(|n| self.giro.girar(*n))
             .max_by(|a, b| escalar(*a, ABAJO).total_cmp(&escalar(*b, ABAJO)))
-            .expect("tiene 20 caras");
+            .expect("tiene caras");
         let eje = vectorial(normal, ABAJO);
         let angulo = largo(eje).atan2(escalar(normal, ABAJO));
         if angulo > 1e-4 {
@@ -93,45 +282,96 @@ impl Solido {
 mod tests {
     use super::*;
 
+    fn todas() -> [(Forma, usize, usize); 7] {
+        [
+            (Forma::tetraedro(), 4, 3),
+            (Forma::hexaedro(), 6, 4),
+            (Forma::octaedro(), 8, 3),
+            (Forma::dodecaedro(), 12, 5),
+            (Forma::icosaedro(), 20, 3),
+            (Forma::estrellado(), 12, 5),
+            (Forma::gran_estrellado(), 20, 3),
+        ]
+    }
+
     #[test]
-    fn es_un_icosaedro_regular() {
-        let caras = caras();
-        assert_eq!(caras.len(), 20);
-        for [a, b, c] in caras {
-            for (p, q) in [(a, b), (b, c), (c, a)] {
-                assert!((largo(resta(p, q)) - 1.05146).abs() < 1e-3);
+    fn cada_cuerpo_tiene_sus_caras_y_son_regulares() {
+        for (n, (forma, caras, lados)) in todas().into_iter().enumerate() {
+            assert_eq!(forma.caras.len(), caras);
+            let mut aristas = Vec::new();
+            for cara in &forma.caras {
+                let cuantos = if cara.abanico || n > 4 { lados } else { 1 };
+                assert_eq!(cara.triangulos.len(), cuantos);
+                for [a, b, c] in &cara.triangulos {
+                    // Miran hacia fuera.
+                    let normal = vectorial(resta(*b, *a), resta(*c, *a));
+                    assert!(escalar(normal, media(&[*a, *b, *c])) > 0.0);
+                    aristas.push(largo(resta(*b, if n > 4 { *a } else { *c })));
+                    if n > 4 {
+                        // Las puntas de una estrella de cinco puntas: lado áureo.
+                        let razon = largo(resta(*c, *a)) / largo(resta(*b, *a));
+                        assert!((razon - aureo()).abs() < 2e-3, "{razon}");
+                    }
+                }
             }
+            assert!(aristas.iter().all(|a| (a - aristas[0]).abs() < 1e-3));
+        }
+    }
+
+    #[test]
+    fn pierde_las_caras_de_una_en_una_empezando_por_la_que_recibe() {
+        for (forma, caras, _) in todas() {
+            let mut s = Solido::new(forma, 0.4);
+            let lado = unitario([1.0, 0.2, 0.1]);
+            for quedan in (0..caras).rev() {
+                let (centro, _) = s.perder(lado).unwrap();
+                if quedan == caras - 1 {
+                    assert!(escalar(centro, lado) > 0.0);
+                }
+                assert_eq!(s.quedan(), quedan);
+            }
+            assert!(s.perder(lado).is_none());
+            for quedan in 1..=caras {
+                assert!(s.recuperar().is_some());
+                assert_eq!(s.quedan(), quedan);
+            }
+            assert!(s.recuperar().is_none() && s.triangulos().all(|t| t.viva));
         }
     }
 
     #[test]
     fn se_para_apoyado_en_una_cara() {
-        let mut s = Solido::new();
-        // Distancia del centro a las caras de un icosaedro.
-        let plano = RADIO * 0.79465;
-        assert!((s.altura() - plano).abs() < 1e-3);
-        s.rodar(0.13, 0.05);
-        assert!(s.altura() > plano + 0.005);
-        for _ in 0..60 {
-            s.asentar(1.0 / 60.0);
+        for (forma, _, _) in todas() {
+            let mut s = Solido::new(forma, 0.4);
+            let plano = s.altura();
+            s.rodar(0.07, 0.03);
+            assert!(s.altura() > plano + 0.002);
+            for _ in 0..90 {
+                s.asentar(1.0 / 60.0);
+            }
+            assert!((s.altura() - plano).abs() < 1e-3);
         }
-        assert!((s.altura() - plano).abs() < 1e-3);
     }
 
     /// El vértice en que se apoya no se mueve del sitio mientras avanza.
     #[test]
     fn rueda_sin_resbalar() {
-        let mut s = Solido::new();
-        let paso = 0.001;
-        for _ in 0..3000 {
-            let vertices = |s: &Solido| s.caras().flatten().collect::<Vec<_>>();
-            let antes = vertices(&s);
-            let apoyo = (0..60)
-                .min_by(|a, b| antes[*a][1].total_cmp(&antes[*b][1]))
-                .unwrap();
-            s.rodar(paso, 0.0);
-            let movido = vertices(&s)[apoyo][0] - antes[apoyo][0] + paso;
-            assert!(movido.abs() < 2e-5, "{movido}");
+        for (forma, _, _) in todas() {
+            let mut s = Solido::new(forma, 0.4);
+            let paso = 0.001;
+            for _ in 0..3000 {
+                let vertices = |s: &Solido| -> Vec<V3> {
+                    let girar = |v: &V3| por(s.giro.girar(*v), s.radio);
+                    s.forma.vertices.iter().map(girar).collect()
+                };
+                let antes = vertices(&s);
+                let apoyo = (0..antes.len())
+                    .min_by(|a, b| antes[*a][1].total_cmp(&antes[*b][1]))
+                    .unwrap();
+                s.rodar(paso, 0.0);
+                let movido = vertices(&s)[apoyo][0] - antes[apoyo][0] + paso;
+                assert!(movido.abs() < 5e-5, "{movido}");
+            }
         }
     }
 }

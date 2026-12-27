@@ -1,6 +1,9 @@
 //! ICO Adventures: un icosaedro de cristal que rueda por un tablero y dispara hacia el punto de mira.
 
+mod barreras;
 mod config;
+mod cuerpo;
+mod enemigos;
 mod escena;
 mod juego;
 mod mates;

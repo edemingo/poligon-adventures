@@ -1,7 +1,7 @@
 # ICO Adventures
 
 Diriges un icosaedro de cristal verde que rueda sobre sus caras y dispara hacia el punto de
-mira. La partida se gana rompiendo todas las dianas. Todavía no hay forma de perder.
+mira. Se gana eliminando a todos los enemigos y se pierde al quedarse sin vidas.
 
     cargo run
 
@@ -26,6 +26,43 @@ mira. La partida se gana rompiendo todas las dianas. Todavía no hay forma de pe
   y se recuperan 2,4 por segundo. Empieza en cuanto pasa el tiempo entre disparos.
 - El icosaedro brilla en proporción a la barra: con dos tercios de energía, dos tercios de
   luz. Vacío, no ilumina nada.
+
+## Caras y vidas
+
+- Las caras son la vida. Cada impacto arranca la cara que lo recibe, que salta en pedazos; de
+  ella solo quedan las aristas. El icosaedro tiene 20.
+- Sin caras todavía se aguanta: hace falta un impacto más para eliminarlo. Un impacto que quite
+  varias caras nunca elimina si quedaba alguna.
+- Hay tres vidas. Al perder una se vuelve entero al punto de partida, con los enemigos tal como
+  estaban.
+- El cuadrado amarillo de la salida es una zona segura: dentro, los enemigos no te ven, no entran
+  y sus disparos se deshacen en el borde. Desde ella tampoco
+  se puede disparar: la mira se pone roja.
+- Quieto 5 segundos y sin recibir daño, se empieza a recuperar una cara cada 2 segundos, hasta
+  tener las 20. Moverse, saltar o recibir un impacto pone la cuenta a cero; disparar, no. Los
+  enemigos no se curan.
+- Con los enemigos pasa lo mismo: un disparo por cara y otro más para eliminarlos.
+
+## Enemigos
+
+| Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
+|---|---|---|---|---|---|
+| Tetraedro | Azul | 4 | −25 % | 1 | No dispara. Persigue si te ve y levanta barreras |
+| Hexaedro | Naranja | 6 | −20 % | 1 | Vigila una zona y no sale de ella; si te ve, dispara |
+| Octaedro | Amarillo | 8 | −20 % | 1 | Patrulla todo el mapa y persigue hasta perderte de vista |
+| Dodecaedro | Rojo | 12 | −20 % | 2 | Como el octaedro |
+| Dodecaedro estrellado | Morado | 12 puntas | −15 % | 3 | Sabe dónde estás y va a por ti |
+| Gran dodecaedro estrellado | Morado | 20 puntas | −15 % | 3 | Lo mismo |
+
+- Los dos estrellados están desactivados: `estrellados` y `grandes-estrellados` valen 0.
+- Ven a 8 huecos si no hay un muro en medio, y disparan una vez cada 3 segundos. Cuanto más
+  brillan, menos les falta para el siguiente disparo.
+- Al perderte de vista, van adonde te vieron por última vez y luego vuelven a su ronda.
+- Las barreras del tetraedro salen delante de donde vas. No se pueden saltar, pero se rompen de
+  un disparo y desaparecen solas a los 10 segundos. Solo te paran a ti: los enemigos y sus
+  disparos las atraviesan.
+- Muy cerca, el tetraedro lanza una losa: se la ve crecer medio segundo antes. Se puede esquivar
+  de lado o romper de un disparo.
 
 ## Muros y obstáculos
 
@@ -59,6 +96,8 @@ El icosaedro sale del hueco central, que tiene que quedar libre: en uno de 20 x 
 sirven si solo llevan coordenadas: hay que quitarles los parámetros que este juego no tiene.
 
 ## Configuración
+
+Hay unas dianas de práctica, desactivadas: con `dianas = 8` aparecen ocho.
 
 Todos los parámetros están explicados en `icosaedro.conf`, y valen también dentro de un
 mapa, salvo `plantilla`, `bloqueados` y `obstaculos`, y en la línea de comandos:

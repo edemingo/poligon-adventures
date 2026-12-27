@@ -1,9 +1,11 @@
 //! Cámara y dibujo en 3D con OpenGL.
 
+use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
+use crate::cuerpo::Cuerpo;
+use crate::enemigos::se_ven;
 use crate::mates::*;
-use crate::mundo::{self, ALTURA_DIANA, Mira, Mundo, RADIO_DIANA, TIEMPO_DESTELLO};
-use crate::solido::RADIO;
+use crate::mundo::{self, ALTURA_DIANA, Mira, Mundo, RADIO, RADIO_DIANA};
 use crate::tablero::{Cuadro, Tablero};
 use eframe::egui::{self, Pos2, Rect, vec2};
 use eframe::egui_glow::{CallbackFn, ShaderVersion};
@@ -116,7 +118,7 @@ impl Camara {
         [x * c, s, z * c]
     }
 
-    /// La línea de la mira, hasta el punto del tablero o de una diana que se ve en ella.
+    /// La línea de la mira, hasta lo que se ve en ella.
     pub fn mira_en(&self, mundo: &Mundo) -> Mira {
         let (ojo, rayo) = (self.ojo, self.rayo());
         // Lo que hay entre la cámara y el icosaedro no cuenta: dispararía hacia atrás.
@@ -124,10 +126,7 @@ impl Camara {
         let mut hasta = (hueco[0] * x + hueco[2] * z + 0.35) / self.alza.cos();
         while hasta < LEJOS {
             let punto = suma(ojo, por(rayo, hasta));
-            let diana =
-                |[x, z]: &[f32; 2]| largo(resta(punto, [*x, ALTURA_DIANA, *z])) < RADIO_DIANA;
-            let suelo = mundo.tablero.altura(punto[0], punto[2]);
-            if suelo.is_some_and(|altura| punto[1] <= altura) || mundo.dianas.iter().any(diana) {
+            if mundo.hay_algo(punto) {
                 return Mira { ojo, rayo, hasta };
             }
             hasta += 0.04;
@@ -187,6 +186,13 @@ const LISA: V3 = [0.0; 3];
 const SUELO: V3 = [1.0, 0.0, 0.0];
 const PROPIA: V3 = [0.0, 1.0, 0.0];
 
+/// En el cristal, lo lejos que está cada esquina de los tres lados: los bordes se marcan.
+const ESQUINAS: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+/// Lo mismo, si solo es un borde el lado que no toca a la primera esquina.
+const BORDE: [V3; 3] = [[1.0; 3], [0.0, 1.0, 1.0], [0.0, 1.0, 1.0]];
+/// Se suma al brillo de una cara que se ha perdido: de ella solo quedan las aristas.
+const PERDIDA: f32 = 2.0;
+
 fn rgb(color: u32) -> V3 {
     let [_, r, g, b] = color.to_be_bytes().map(|c| c as f32 / 255.0);
     [r, g, b]
@@ -232,6 +238,51 @@ impl Malla {
         }
     }
 
+    /// Una cara de cristal de cuatro lados, con sus bordes marcados.
+    fn cristal(&mut self, esquinas: [V3; 4], color: V3, brillo: f32) {
+        let centro = por(esquinas.into_iter().fold([0.0; 3], suma), 0.25);
+        for i in 0..4 {
+            let cara = [centro, esquinas[i], esquinas[(i + 1) % 4]];
+            self.triangulo(cara, color, brillo, BORDE);
+        }
+    }
+
+    /// Una caja de cristal, dada por su centro y sus tres medios lados.
+    fn bloque(&mut self, centro: V3, lados: [V3; 3], color: V3, brillo: f32) {
+        for i in 0..3 {
+            for signo in [1.0, -1.0] {
+                let fuera = suma(centro, por(lados[i], signo));
+                let (u, v) = (por(lados[(i + 1) % 3], signo), lados[(i + 2) % 3]);
+                let punto = |a: f32, b: f32| suma(fuera, suma(por(u, a), por(v, b)));
+                let esquinas = [
+                    punto(-1.0, -1.0),
+                    punto(1.0, -1.0),
+                    punto(1.0, 1.0),
+                    punto(-1.0, 1.0),
+                ];
+                self.cristal(esquinas, color, brillo);
+            }
+        }
+    }
+
+    /// Mancha de luz alargada entre dos puntos.
+    fn estela(&mut self, camara: &Camara, a: V3, b: V3, medio: f32, color: V3, fuerza: f32) {
+        let [_, _, adelante] = camara.ejes();
+        let lado = vectorial(resta(b, a), adelante);
+        let lado = por(lado, medio / largo(lado).max(1e-6));
+        let esquinas = [
+            (a, -1.0, [-1.0, -1.0]),
+            (a, 1.0, [1.0, -1.0]),
+            (b, 1.0, [1.0, 1.0]),
+            (b, -1.0, [-1.0, 1.0]),
+        ];
+        for i in [0, 1, 2, 0, 2, 3] {
+            let (punto, signo, [x, y]) = esquinas[i];
+            let sitio = suma(punto, por(lado, signo));
+            self.vertice(sitio, adelante, color, fuerza, [x, y, 0.1]);
+        }
+    }
+
     /// Mancha de luz redonda que siempre mira a la cámara.
     fn halo(&mut self, camara: &Camara, centro: V3, radio: f32, color: V3, fuerza: f32) {
         let [derecha, arriba, adelante] = camara.ejes();
@@ -257,6 +308,23 @@ fn malla_tablero(config: &Config, tablero: &Tablero) -> Malla {
         rgb(config.color_suelo),
         Some(SUELO),
     );
+
+    // El borde de la zona segura, que se ve aunque no haya luz.
+    let ([x, z], medio) = (tablero.inicio(), tablero.medio_seguro);
+    if medio > 0.0 {
+        const GROSOR: f32 = 0.05;
+        for (dx, dz, a, b) in [
+            (-1.0, 0.0, 0.0, medio),
+            (1.0, 0.0, 0.0, medio),
+            (0.0, -1.0, medio, 0.0),
+            (0.0, 1.0, medio, 0.0),
+        ] {
+            let (cx, cz) = (x + dx * medio, z + dz * medio);
+            let (a, b) = (a + GROSOR / 2.0, b + GROSOR / 2.0);
+            let (min, max) = ([cx - a, 0.0, cz - b], [cx + a, 0.015, cz + b]);
+            malla.caja(min, max, rgb(config.color_zona), Some(PROPIA));
+        }
+    }
 
     // Junta los cuadros iguales en rectángulos: primero a lo ancho y luego hacia abajo.
     let (w, h) = (tablero.ancho(), tablero.largo());
@@ -314,30 +382,98 @@ fn malla_dianas(mundo: &Mundo, color: V3) -> Malla {
 }
 
 /// Un cristal es transparente: sus caras se dibujan aparte, las de detrás primero.
-fn malla_icosaedro(mundo: &Mundo, color: V3) -> Malla {
-    let mut malla = Malla::default();
-    let centro = mundo.centro();
-    for cara in mundo.solido.caras() {
-        let esquinas = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-        malla.triangulo(cara.map(|v| suma(v, centro)), color, 1.0, esquinas);
+fn poner_cuerpo(malla: &mut Malla, cuerpo: &Cuerpo, color: V3, brillo: f32) {
+    let centro = cuerpo.centro();
+    for t in cuerpo.solido.triangulos() {
+        let bordes = if t.abanico { BORDE } else { ESQUINAS };
+        let brillo = if t.viva { brillo } else { brillo + PERDIDA };
+        malla.triangulo(t.esquinas.map(|v| suma(v, centro)), color, brillo, bordes);
     }
-    malla
 }
 
-/// Lo que solo es luz: el interior y el halo del icosaedro, los disparos y los destellos.
-fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3, diana: V3) -> Malla {
+fn poner_barrera(malla: &mut Malla, barrera: &Barrera) {
+    let [x, z] = [0, 1].map(|i| (barrera.max[i] - barrera.min[i]) / 2.0);
+    let lados = [
+        [x, 0.0, 0.0],
+        [0.0, barrera.altura() / 2.0, 0.0],
+        [0.0, 0.0, z],
+    ];
+    malla.bloque(barrera.centro(), lados, rgb(barrera.color), 0.5);
+}
+
+fn poner_losa(malla: &mut Malla, sitio: V3, [x, z]: [f32; 2], color: V3, tamano: f32) {
+    let lados = [
+        por([-z, 0.0, x], LOSA[0] * tamano),
+        por([0.0, 1.0, 0.0], LOSA[1] * tamano),
+        por([x, 0.0, z], LOSA[2]),
+    ];
+    malla.bloque(sitio, lados, color, 0.8);
+}
+
+/// Todo lo que es de cristal: el icosaedro, los enemigos, las barreras y las losas. Lo más
+/// lejano va primero.
+fn malla_cristal(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
+    let mut cosas: Vec<(f32, Malla)> = Vec::new();
+    let mut poner = |sitio: V3, dibuja: &dyn Fn(&mut Malla)| {
+        let mut malla = Malla::default();
+        dibuja(&mut malla);
+        cosas.push((largo(resta(sitio, camara.ojo)), malla));
+    };
+    if mundo.vivo() {
+        poner(mundo.centro(), &|malla| {
+            poner_cuerpo(malla, &mundo.cuerpo, color, mundo.brillo());
+        });
+    }
+    for e in &mundo.enemigos {
+        let centro = e.cuerpo.centro();
+        poner(centro, &|malla| {
+            poner_cuerpo(malla, &e.cuerpo, rgb(e.color), e.brillo());
+        });
+        // Antes de lanzar una losa se la ve crecer.
+        if e.aviso.is_some() {
+            let [x, _, z] = resta(mundo.centro(), centro);
+            let lejos = x.hypot(z).max(1e-3);
+            let rumbo = [x / lejos, z / lejos];
+            let sitio = suma(centro, [rumbo[0] * 0.3, 0.1, rumbo[1] * 0.3]);
+            poner(sitio, &|malla| {
+                poner_losa(malla, sitio, rumbo, rgb(e.color), e.lista());
+            });
+        }
+    }
+    for barrera in &mundo.barreras {
+        poner(barrera.centro(), &|malla| poner_barrera(malla, barrera));
+    }
+    for losa in &mundo.losas {
+        let Losa { sitio, rumbo, .. } = *losa;
+        poner(sitio, &|malla| {
+            poner_losa(malla, sitio, rumbo, rgb(losa.color), 1.0);
+        });
+    }
+    cosas.sort_by(|a, b| b.0.total_cmp(&a.0));
+    Malla(cosas.into_iter().flat_map(|(_, malla)| malla.0).collect())
+}
+
+/// Lo que solo es luz: el interior y el halo de los cuerpos, los disparos, los destellos y
+/// los trozos que saltan.
+fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
     let mut malla = Malla::default();
-    let (brillo, centro) = (mundo.brillo(), mundo.centro());
     let blanco = [1.0; 3];
-    malla.halo(camara, centro, RADIO * 3.2, color, 0.45 * brillo);
-    malla.halo(
-        camara,
-        centro,
-        RADIO * 1.05,
-        suma(por(color, 0.75), por(blanco, 0.25)),
-        0.75 * brillo,
-    );
+    let mut cuerpo = |centro: V3, color: V3, brillo: f32, halo: f32| {
+        malla.halo(camara, centro, RADIO * halo, color, 0.45 * brillo);
+        let dentro = suma(por(color, 0.75), por(blanco, 0.25));
+        malla.halo(camara, centro, RADIO * 1.05, dentro, 0.75 * brillo);
+    };
+    if mundo.vivo() {
+        cuerpo(mundo.centro(), color, mundo.brillo(), 3.2);
+    }
+    for e in &mundo.enemigos {
+        // El resplandor se vería a través de los muros, y los delataría.
+        if se_ven(&mundo.tablero, camara.ojo, e.cuerpo.centro()) {
+            cuerpo(e.cuerpo.centro(), rgb(e.color), 0.7 * e.brillo(), 2.6);
+        }
+    }
     for d in &mundo.disparos {
+        let color = rgb(d.color);
         for i in 0..6 {
             let cola = suma(d.sitio, por(d.rumbo, i as f32 * -0.09));
             let resto = 1.0 - i as f32 / 6.0;
@@ -346,28 +482,22 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3, diana: V3) -> Malla {
         malla.halo(camara, d.sitio, 0.12, blanco, 1.0);
     }
     for d in &mundo.destellos {
-        let parte = d.edad / TIEMPO_DESTELLO;
-        let (radio, color) = if d.diana { (1.4, diana) } else { (0.5, color) };
-        malla.halo(
-            camara,
-            d.sitio,
-            radio * (0.3 + 0.7 * parte),
-            color,
-            1.0 - parte,
-        );
-        malla.halo(
-            camara,
-            d.sitio,
-            radio * 0.4,
-            blanco,
-            (1.0 - 2.0 * parte).max(0.0),
-        );
+        let parte = d.parte();
+        let radio = d.radio * (0.3 + 0.7 * parte);
+        malla.halo(camara, d.sitio, radio, rgb(d.color), 1.0 - parte);
+        let nucleo = (1.0 - 2.0 * parte).max(0.0);
+        malla.halo(camara, d.sitio, d.radio * 0.4, blanco, nucleo);
+    }
+    for p in &mundo.particulas {
+        let cola = suma(p.sitio, por(p.velocidad, -0.07));
+        let color = suma(por(rgb(p.color), 0.8), por(blanco, 0.2));
+        malla.estela(camara, cola, p.sitio, 0.022, color, 1.6 * p.resto());
     }
     malla
 }
 
 /// Luces que caben en el shader.
-const LUCES: usize = 8;
+const LUCES: usize = 16;
 
 const VERTICES: &str = "
 precision highp float;
@@ -405,9 +535,8 @@ uniform highp int u_modo;
 uniform vec3 u_ojo;
 uniform vec3 u_lineas;
 uniform float u_divisiones;
-uniform float u_brillo;
-uniform vec4 u_luces[8];
-uniform vec3 u_colores[8];
+uniform vec4 u_luces[LUCES];
+uniform vec3 u_colores[LUCES];
 uniform vec4 u_sombra;
 out vec4 f_color;
 
@@ -434,15 +563,24 @@ void main() {
         float frontal = abs(dot(normal, mirada));
         float borde = 1.0 - frontal;
         float luz = 0.22 + 0.16 * max(normal.y, 0.0);
-        vec3 color = v_color.rgb * (luz + u_brillo * (0.25 + 0.45 * frontal));
+        bool perdida = v_color.a > 1.5;
+        float brillo = perdida ? v_color.a - 2.0 : v_color.a;
+        vec3 color = v_color.rgb * (luz + brillo * (0.25 + 0.45 * frontal));
         float lado = min(v_extra.x, min(v_extra.y, v_extra.z));
         float arista = 1.0 - smoothstep(0.0, 0.02 + fwidth(lado), lado);
         vec3 claro = mix(v_color.rgb, vec3(1.0), 0.55);
-        color = mix(color, claro * (0.4 + 0.6 * u_brillo), arista * 0.9);
+        color = mix(color, claro * (0.4 + 0.6 * brillo), arista * 0.9);
+        if (perdida) {
+            // De una cara perdida solo queda el hueco entre sus aristas.
+            f_color = vec4(color, 0.55 * arista);
+            return;
+        }
+        // Por dentro se ve mas oscuro: asi se distingue el hueco de una cara perdida.
+        if (!gl_FrontFacing) color *= 0.4;
         // Reflejo de la luz de arriba.
         float reflejo = pow(max(dot(reflect(-mirada, normal), normalize(vec3(0.4, 1.0, 0.3))), 0.0), 24.0);
         color += 0.35 * reflejo;
-        f_color = vec4(color, clamp(0.30 + 0.30 * borde * borde + 0.5 * arista + 0.3 * reflejo, 0.0, 1.0));
+        f_color = vec4(color, clamp(0.40 + 0.30 * borde * borde + 0.5 * arista + 0.3 * reflejo, 0.0, 1.0));
         return;
     }
     vec3 color = v_color.rgb;
@@ -457,7 +595,7 @@ void main() {
         luz *= 1.0 - 0.45 * (1.0 - smoothstep(0.1, u_sombra.w, distance(v_sitio.xz, u_sombra.xz)));
     }
     vec3 total = color * luz;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < LUCES; i++) {
         if (u_luces[i].w <= 0.0) continue;
         vec3 hasta = u_luces[i].xyz - v_sitio;
         float d2 = dot(hasta, hasta);
@@ -535,7 +673,10 @@ fn compilar(gl: &glow::Context) -> Result<glow::Program, String> {
             (glow::FRAGMENT_SHADER, FRAGMENTOS),
         ] {
             let shader = gl.create_shader(tipo)?;
-            gl.shader_source(shader, &format!("{cabecera}{codigo}"));
+            gl.shader_source(
+                shader,
+                &format!("{cabecera}#define LUCES {LUCES}\n{codigo}"),
+            );
             gl.compile_shader(shader);
             if !gl.get_shader_compile_status(shader) {
                 return Err(gl.get_shader_info_log(shader));
@@ -556,9 +697,8 @@ struct Imagen {
     matriz: [f32; 16],
     ojo: V3,
     dianas: Malla,
-    icosaedro: Malla,
+    cristal: Malla,
     luz: Malla,
-    brillo: f32,
     luces: [f32; LUCES * 4],
     colores: [f32; LUCES * 3],
     /// Sitio y radio de la sombra.
@@ -587,7 +727,6 @@ impl Pintor {
             gl.uniform_3_f32_slice(u("u_ojo").as_ref(), &imagen.ojo);
             gl.uniform_3_f32_slice(u("u_lineas").as_ref(), &self.lineas);
             gl.uniform_1_f32(u("u_divisiones").as_ref(), self.divisiones);
-            gl.uniform_1_f32(u("u_brillo").as_ref(), imagen.brillo);
             gl.uniform_4_f32_slice(u("u_luces").as_ref(), &imagen.luces);
             gl.uniform_3_f32_slice(u("u_colores").as_ref(), &imagen.colores);
             gl.uniform_4_f32_slice(u("u_sombra").as_ref(), &imagen.sombra);
@@ -613,7 +752,7 @@ impl Pintor {
             gl.depth_mask(false);
             gl.enable(glow::BLEND);
             gl.blend_equation(glow::FUNC_ADD);
-            self.movil.cargar(gl, &imagen.icosaedro);
+            self.movil.cargar(gl, &imagen.cristal);
             let cristal = |caras| {
                 modo(1);
                 gl.enable(glow::CULL_FACE);
@@ -668,31 +807,42 @@ impl Escena {
 
     pub fn dibujar(&self, ui: &egui::Ui, zona: Rect, mundo: &Mundo, camara: &Camara) {
         let (mut luces, mut colores) = ([0.0; LUCES * 4], [0.0; LUCES * 3]);
-        let destello = |d: &mundo::Destello| {
-            let fuerza = 1.0 - d.edad / TIEMPO_DESTELLO;
-            if d.diana {
-                (d.sitio, 1.6 * fuerza, self.color_dianas)
-            } else {
-                (d.sitio, 0.6 * fuerza, self.color)
-            }
-        };
         // La primera es la del icosaedro: su fuerza es la energía que le queda.
-        let todas = std::iter::once((mundo.centro(), 1.1 * mundo.brillo(), self.color))
-            .chain(mundo.disparos.iter().map(|d| (d.sitio, 0.7, self.color)))
-            .chain(mundo.destellos.iter().map(destello));
-        for (i, ([x, y, z], fuerza, color)) in todas.take(LUCES).enumerate() {
+        let propia = if mundo.vivo() {
+            1.1 * mundo.brillo()
+        } else {
+            0.0
+        };
+        let mut todas = vec![(mundo.centro(), propia, self.color)];
+        todas.extend((mundo.disparos.iter()).map(|d| (d.sitio, 0.7, rgb(d.color))));
+        todas.extend((mundo.destellos.iter()).map(|d| {
+            let fuerza = d.radio.min(1.4) * (1.0 - d.parte());
+            (d.sitio, fuerza, rgb(d.color))
+        }));
+        todas.extend((mundo.enemigos.iter()).map(|e| {
+            let fuerza = 0.55 * e.brillo();
+            (e.cuerpo.centro(), fuerza, rgb(e.color))
+        }));
+        // Si no caben todas, las que alumbran más cerca.
+        let lejos = |sitio: V3| largo(resta(sitio, mundo.centro()));
+        todas[1..].sort_by(|a, b| lejos(a.0).total_cmp(&lejos(b.0)));
+        for (i, ([x, y, z], fuerza, color)) in todas.into_iter().take(LUCES).enumerate() {
             luces[i * 4..][..4].copy_from_slice(&[x, y, z, fuerza]);
             colores[i * 3..][..3].copy_from_slice(&color);
         }
-        let [x, z] = mundo.sitio;
-        let suelo = mundo.tablero.altura(x, z).unwrap_or(0.0);
+        let [x, z] = mundo.cuerpo.sitio;
+        // Sin icosaedro no hay sombra: bajo el suelo no se ve.
+        let suelo = if mundo.vivo() {
+            mundo.tablero.altura(x, z).unwrap_or(0.0)
+        } else {
+            -9.0
+        };
         let imagen = Imagen {
             matriz: camara.matriz(zona.aspect_ratio()),
             ojo: camara.ojo,
             dianas: malla_dianas(mundo, self.color_dianas),
-            icosaedro: malla_icosaedro(mundo, self.color),
-            luz: malla_luz(mundo, camara, self.color, self.color_dianas),
-            brillo: mundo.brillo(),
+            cristal: malla_cristal(mundo, camara, self.color),
+            luz: malla_luz(mundo, camara, self.color),
             luces,
             colores,
             sombra: [x, suelo, z, RADIO * 1.1],
@@ -724,9 +874,11 @@ mod tests {
         let config = Config {
             columnas: 15,
             filas: 15,
-            dianas: 0,
+            // Desde la zona segura no se dispara.
+            zona_segura: 0.0,
             ..Config::default()
-        };
+        }
+        .sin_enemigos();
         Mundo::new(&config, Tablero::new(&config, Some(mapa)).unwrap())
     }
 
@@ -847,6 +999,7 @@ mod tests {
     fn las_caras_de_las_mallas_miran_hacia_fuera() {
         let mut malla = Malla::default();
         malla.caja([0.0; 3], [1.0; 3], [1.0; 3], Some(LISA));
+        malla.bloque([0.5; 3], ESQUINAS.map(|e| por(e, 0.5)), [1.0; 3], 1.0);
         for v in malla.0.chunks_exact(POR_VERTICE) {
             let fuera = resta([v[0], v[1], v[2]], [0.5; 3]);
             assert!(escalar(fuera, [v[3], v[4], v[5]]) > 0.4);

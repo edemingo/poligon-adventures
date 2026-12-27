@@ -86,6 +86,21 @@ impl Azar {
         ((self.0 >> 16) % hasta.max(1) as u64) as usize
     }
 
+    /// Un número de 0 a 1.
+    pub fn parte(&mut self) -> f32 {
+        self.menor(1 << 20) as f32 / (1 << 20) as f32
+    }
+
+    /// Una dirección cualquiera, y de paso un largo de 0 a 1.
+    pub fn flecha(&mut self) -> V3 {
+        loop {
+            let v = [0; 3].map(|_| self.parte() * 2.0 - 1.0);
+            if (0.01..1.0).contains(&largo(v)) {
+                return v;
+            }
+        }
+    }
+
     pub fn barajar<T>(&mut self, lista: &mut [T]) {
         for i in (1..lista.len()).rev() {
             lista.swap(i, self.menor(i + 1));
