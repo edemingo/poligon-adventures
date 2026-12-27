@@ -320,6 +320,8 @@ Deja en `dist/` la carpeta `ICO-Adventures` y la misma carpeta comprimida, que e
     icosaedro.conf            la configuración, con los trucos apagados
     levels/                   las series de niveles
     MANUAL.md
+    LICENSE                   la licencia del juego, MIT
+    LICENCIAS-DE-TERCEROS.txt las de las bibliotecas y tipos de letra que lleva dentro
 
 - El juego busca `icosaedro.conf` y `levels` junto al `.AppImage`, se abra desde donde se abra, y deja
   ahí `partidas.txt`. Hay que mover la carpeta entera: sin `levels` al lado, sale un laberinto al azar.

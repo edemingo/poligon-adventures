@@ -28,6 +28,8 @@ traer appimagetool appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppI
 traer runtime type2-runtime/releases/download/20251108/runtime-x86_64 \
     2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
+# Sin las carpetas de este equipo en los mensajes de error del ejecutable.
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"$'\x1f'"--remap-path-prefix=$PWD=."
 cargo build --release --locked --target-dir target
 
 # Lo que va dentro del .AppImage.
@@ -41,7 +43,8 @@ ARCH=x86_64 $HERRAMIENTAS/appimagetool --appimage-extract-and-run --no-appstream
     --runtime-file $HERRAMIENTAS/runtime $MONTAJE/AppDir $JUEGO/ICO-Adventures.AppImage
 
 # Y lo que va a su lado. Los trucos, siempre apagados.
-cp -r levels MANUAL.md $JUEGO/
+cp -r levels MANUAL.md LICENSE $JUEGO/
+python3 empaquetar/licencias.py > $JUEGO/LICENCIAS-DE-TERCEROS.txt
 sed -E 's/^(godMode|AllWeapons|noReload) *=.*/\1 = 0/' icosaedro.conf > $JUEGO/icosaedro.conf
 
 # En dist/ no se borra nada: ahí pueden estar las partidas de quien lo pruebe.
