@@ -5,11 +5,11 @@ metadata:
   type: project
 ---
 
-A 2026-12-27 todo lo pedido está hecho y subido (rama `main`, poligon-adventures); 79 pruebas pasan. No hay tareas a medias. `jefe = 1` solo se admite dentro de un mapa.
+A 2026-12-27 todo lo pedido está hecho y subido (rama `main`, poligon-adventures); 80 pruebas pasan. No hay tareas a medias. `jefe = 1` solo se admite dentro de un mapa.
 
 Para probar el combate final: `cargo run -- --plantilla mapa11.txt --godMode 1 --AllWeapons 1`. Los trucos van a 0 en el `.conf` del repositorio: comprobarlo antes de cada commit, por si el usuario los ha activado para jugar (los tenía a 1 en su carpeta el 2026-12-27; se sube el `.conf` con ellos a 0 sin tocar el suyo, y con ellos a 1 falla `lo_que_trae_el_programa_es_valido`).
 
-Hecho: seis tipos de enemigo (estrellados y dianas desactivados), caras como vida, 3 vidas, zona segura, curación, bloques con rampas, muros altos rosados, radar, rueda para abrir la cámara, 5 disparos y automático hasta vaciar la barra, botones y textos en inglés, once niveles con cuenta atrás, ayudas en dianas (salud y armas 2 a 4, `src/armas.rs`) con cuatro huecos abajo, nivel 11 con jefe final volador que ve por un foco (`src/jefe.rs`), trucos `godMode`, `AllWeapons` y `noReload` en el `.conf`, sonidos fabricados por código (`src/sonido.rs`, `volumen`), jefe sin ojo a petición del usuario, saltito y alarma al descubrirte, y señales sobre enemigos y jefe (`src/atencion.rs`): ! blanca, ! roja mientras te ve, ¿? azul 5 s al perderte. Obstáculos bajos desactivados con `con-obstaculos = 0`.
+Hecho: seis tipos de enemigo (estrellados y dianas desactivados), caras como vida, 3 vidas, zona segura, curación, bloques con rampas, muros altos rosados, radar, rueda para abrir la cámara, 5 disparos y automático hasta vaciar la barra, botones y textos en inglés, once niveles con cuenta atrás, ayudas en dianas (salud y armas 2 a 4, `src/armas.rs`) con cuatro huecos abajo, nivel 11 con jefe final volador que ve por un foco (`src/jefe.rs`), trucos `godMode`, `AllWeapons` y `noReload` en el `.conf`, sonidos fabricados por código (`src/sonido.rs`, `volumen`), jefe sin ojo a petición del usuario, saltito y alarma al descubrirte, y señales sobre enemigos y jefe (`src/atencion.rs`): ! blanca, ! roja mientras te ve, ¿? azul 5 s al perderte; pasitos al cambiar de cara de apoyo (`pisar` en `src/mundo.rs`, mínimo 0,095 s entre ellos). Obstáculos bajos desactivados con `con-obstaculos = 0`.
 
 **Sin probar por mí:** ningún nivel jugado entero (dificultad de los niveles 2 a 11, y si las armas lo hacen demasiado fácil), ni ratón y rueda reales, ni los sonidos de oído (solo analizados); solo entrada simulada y capturas.
 
