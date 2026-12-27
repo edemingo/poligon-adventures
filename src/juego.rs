@@ -74,8 +74,8 @@ impl Juego {
             nivel: 0,
             cuenta: None,
             config,
+            al_entrar: mundo.arsenal.clone(),
             mundo,
-            al_entrar: Arsenal::new(),
             camara,
             escena: None,
             logo: None,
@@ -267,7 +267,7 @@ impl Juego {
                 // Al perder se repite el nivel; después del último, se vuelve al primero.
                 let ganada = self.fin() == Some(Final::Victoria);
                 if ganada {
-                    self.al_entrar = Arsenal::new();
+                    self.al_entrar = Arsenal::inicial(&self.niveles[0].0);
                 }
                 self.empezar(if ganada { 0 } else { self.nivel });
                 self.jugar(ctx, true);
@@ -349,6 +349,15 @@ impl Juego {
         }
         if mundo.total_dianas > 0 {
             lineas.push(format!("Targets: {}", mundo.dianas.len()));
+        }
+        let trucos = [
+            (self.config.sin_dano, "god mode"),
+            (self.config.todas_las_armas, "all weapons"),
+            (self.config.sin_gasto, "no reload"),
+        ];
+        let trucos: Vec<_> = (trucos.iter()).filter(|t| t.0).map(|t| t.1).collect();
+        if !trucos.is_empty() {
+            lineas.push(format!("Cheats: {}", trucos.join(", ")));
         }
         let esquina = zona.left_top() + vec2(16.0, 14.0);
         texto(pintor, esquina, Align2::LEFT_TOP, 20.0, &lineas.join("\n"));

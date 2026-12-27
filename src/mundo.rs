@@ -305,7 +305,7 @@ impl Mundo {
             losas: Vec::new(),
             disparos: Vec::new(),
             total_dianas: dianas.len(),
-            arsenal: Arsenal::new(),
+            arsenal: Arsenal::inicial(config),
             ayudas: Vec::new(),
             premios: repartir_premios(config.ayudas, &mut azar),
             espera_ayuda: config.espera_ayudas * (0.5 + azar.parte()),
@@ -504,7 +504,7 @@ impl Mundo {
         };
         if self.quiere_disparar > 0.0 && self.espera == 0.0 && self.puede_disparar() {
             self.quiere_disparar = 0.0;
-            if arma == Arma::Normal {
+            if arma == Arma::Normal && !self.config.sin_gasto {
                 self.energia = (self.energia - 1.0).max(0.0);
             }
             // Lo que sobró del fotograma cuenta para el siguiente: si no, el tiro rápido iría más
@@ -512,7 +512,9 @@ impl Mundo {
             let sobra = if arma == Arma::Normal { 0.0 } else { sobra };
             self.espera = 1.0 / arma.cadencia(&self.config) - sobra;
             self.soltar(arma, &ordenes.mira);
-            self.arsenal.gastar();
+            if !self.config.sin_gasto {
+                self.arsenal.gastar();
+            }
         }
     }
 
@@ -885,7 +887,7 @@ impl Mundo {
     fn herir(&mut self, dano: usize, desde: V3) {
         let centro = self.centro();
         // Lo que aún vuele al eliminar al último ya no hace daño.
-        if dano == 0 || self.a_salvo() || self.ganada() {
+        if dano == 0 || self.config.sin_dano || self.a_salvo() || self.ganada() {
             return;
         }
         (self.herido, self.quieto) = (0.0, 0.0);
@@ -1054,6 +1056,7 @@ pub fn despejado(tablero: &Tablero, desde: V3, rumbo: V3, distancia: f32) -> f32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::armas::ARMAS;
     use crate::enemigos::Tipo;
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
@@ -1686,6 +1689,44 @@ mod tests {
         assert_eq!(tiros, 10);
         pasar(&mut m, 4.0, Ordenes::default());
         assert_eq!(m.fin(), Some(Final::Victoria));
+    }
+
+    #[test]
+    fn los_trucos_quitan_el_dano_y_el_gasto_y_dan_las_armas() {
+        let mut m = mundo("");
+        // Sin truco pierde caras; con él, ni una.
+        m.herir(3, [0.0, 1.0, 0.0]);
+        assert_eq!(m.cuerpo.solido.quedan(), 17);
+        m.config.sin_dano = true;
+        for _ in 0..50 {
+            m.herir(5, [0.0, 1.0, 0.0]);
+        }
+        assert!(m.cuerpo.solido.quedan() == 17 && m.vidas == 3);
+
+        let config = Config {
+            todas_las_armas: true,
+            ..m.config.clone()
+        };
+        let mut m = Mundo::new(&config, Tablero::new(&config, Some("")).unwrap());
+        assert_eq!(ARMAS.map(|a| m.arsenal.quedan(a)), [0, 100, 50, 10]);
+        let mira = apunta(&m, [5.5, 40.0, 5.4]);
+        let tira = |arma| Ordenes {
+            arma: Some(arma),
+            disparar: true,
+            mira,
+            ..Default::default()
+        };
+        // Con todas las armas, la munición se gasta igual.
+        pasar(&mut m, 1.5, tira(Arma::Canon));
+        assert_eq!(m.arsenal.quedan(Arma::Canon), 8);
+        m.config.sin_gasto = true;
+        for arma in ARMAS {
+            let antes = m.arsenal.clone();
+            m.disparos.clear();
+            pasar(&mut m, 3.0, tira(arma));
+            assert_eq!(m.arsenal.quedan(arma), antes.quedan(arma));
+            assert!(m.disparos.len() >= 3 && m.brillo() == 1.0, "{arma:?}");
+        }
     }
 
     /// Un bloque a la derecha con una rampa que sube hacia él.

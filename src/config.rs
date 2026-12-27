@@ -107,6 +107,10 @@ pub struct Config {
     pub potencia_canon: usize,
     /// Por tipo de enemigo, en el orden de `TIPOS`.
     pub clases: [Clase; 6],
+    /// Trucos: no recibir daño, empezar con todas las armas y no gastar munición ni energía.
+    pub sin_dano: bool,
+    pub todas_las_armas: bool,
+    pub sin_gasto: bool,
     /// Si hay jefe final, y lo suyo: los impactos normales que aguanta, los huecos que vuela
     /// por segundo, las caras que quita, los segundos entre disparos, los grados que abarca su
     /// mirada y los huecos que alcanza.
@@ -193,6 +197,9 @@ impl Default for Config {
                     color,
                 }
             }),
+            sin_dano: false,
+            todas_las_armas: false,
+            sin_gasto: false,
             jefe: false,
             vida_jefe: 100,
             velocidad_jefe: 2.8,
@@ -274,6 +281,16 @@ impl Config {
             "radar" => self.radar = numero(nombre, valor, 0.0..=100.0)?,
             "vidas" => self.vidas = numero(nombre, valor, 1..=99)?,
             "atacantes" => self.atacantes = numero(nombre, valor, 0..=300)?,
+            // Los trucos, con mayúsculas o sin ellas.
+            n if n.eq_ignore_ascii_case("godMode") => {
+                self.sin_dano = numero(nombre, valor, 0..=1)? == 1;
+            }
+            n if n.eq_ignore_ascii_case("AllWeapons") => {
+                self.todas_las_armas = numero(nombre, valor, 0..=1)? == 1;
+            }
+            n if n.eq_ignore_ascii_case("noReload") => {
+                self.sin_gasto = numero(nombre, valor, 0..=1)? == 1;
+            }
             "jefe" => self.jefe = numero(nombre, valor, 0..=1)? == 1,
             "vida-jefe" => self.vida_jefe = numero(nombre, valor, 1..=9999)?,
             "velocidad-jefe" => self.velocidad_jefe = numero(nombre, valor, 0.5..=10.0)?,
@@ -468,6 +485,17 @@ mod tests {
         );
         let falla = |nombre: &str| Err(format!("no está {nombre}"));
         assert!(Config::leer("plantilla = a,b", &[], falla).is_err());
+    }
+
+    #[test]
+    fn los_trucos_se_activan_por_su_nombre() {
+        let trucos = |c: Config| [c.sin_dano, c.todas_las_armas, c.sin_gasto];
+        assert_eq!(trucos(leer("", "", &[]).unwrap()), [false; 3]);
+        let fichero = "godMode = 1\nAllWeapons = 1\nnoReload = 1";
+        assert_eq!(trucos(leer(fichero, "", &[]).unwrap()), [true; 3]);
+        let fichero = "godmode = 1\nallWeapons = 0\nnoreload = 1";
+        assert_eq!(trucos(leer(fichero, "", &[]).unwrap()), [true, false, true]);
+        assert!(leer("godMode = 2", "", &[]).is_err());
     }
 
     #[test]

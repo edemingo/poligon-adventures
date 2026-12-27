@@ -183,6 +183,19 @@ El icosaedro sale del hueco central, que tiene que quedar libre: en uno de 60 x 
 31,31. Ocupa tres cuadros, así que no cabe por pasos más estrechos. Los mapas de `cuadrado`
 sirven si solo llevan coordenadas: hay que quitarles los parámetros que este juego no tiene.
 
+## Trucos
+
+Se activan en `icosaedro.conf` con un 1, y vienen todos a 0. Los que estén activos se ven arriba
+a la izquierda.
+
+| Truco | Qué hace |
+|---|---|
+| `godMode` | Nada te quita caras ni vidas, tampoco el jefe |
+| `AllWeapons` | Empiezas la partida con las cuatro armas y su munición, que se gasta como siempre |
+| `noReload` | No se gastan ni la munición ni la barra de energía. No da armas: hay que tenerlas |
+
+También valen al arrancar: `cargo run -- --godMode 1 --AllWeapons 1 --noReload 1`.
+
 ## Configuración
 
 Además de las ayudas, hay unas dianas de práctica, desactivadas: con `dianas = 8` aparecen ocho.
