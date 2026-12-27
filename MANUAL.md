@@ -24,7 +24,7 @@ quedarse sin vidas.
 
 ## Niveles
 
-Hay once, cada uno con más enemigos que el anterior: de 18 a 38. Al superar uno empieza una
+Hay once: diez con cada vez más enemigos, de 18 a 34, y el último, con el jefe final. Al superar uno empieza una
 cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con todas las
 vidas y las caras. Las armas recogidas se conservan. Al perder, o con RESTART en la pausa, se
 repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la
@@ -111,6 +111,25 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
   disparos las atraviesan.
 - Muy cerca, el tetraedro lanza una losa: se la ve crecer medio segundo antes. Se puede esquivar
   de lado o romper de un disparo.
+
+## El jefe final
+
+En el nivel 11 no hay más enemigo que el gran icosaedro estrellado. Vuela por encima de muros y
+bloques y te busca, dando vueltas cerca de donde estás.
+
+- Solo ve lo que alumbra su ojo, a 20 huecos como mucho (`foco-jefe` y `vision-jefe`). Los muros
+  hacen sombra: en lo oscuro no te ve, ni aunque pase por encima.
+- Si te alumbra, sale «IT SEES YOU!» y te sigue con la mirada. Dispara a los 0,9 segundos y luego
+  cada 2 (`espera-jefe`), y cada disparo quita 5 caras (`dano-jefe`). Los muros también paran sus
+  disparos.
+- Al perderte de vista vigila ese sitio unos 5 segundos. Si le aciertas, se vuelve hacia donde
+  estabas al darle: conviene disparar y cambiar de sitio.
+- Aguanta 100 disparos normales (`vida-jefe`), o 10 del cañón. Cada proyectil del tridente cuenta
+  por uno. Va perdiendo sus 32 puntas, y su vida se ve arriba a la izquierda. No se cura.
+- En la zona segura no te ve, pero desde ella tampoco se puede disparar.
+- En el radar es el punto grande, con el haz de su mirada.
+
+Cualquier mapa puede tenerlo, con `jefe = 1`.
 
 ## Radar
 

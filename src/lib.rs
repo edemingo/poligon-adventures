@@ -6,6 +6,7 @@ mod config;
 mod cuerpo;
 mod enemigos;
 mod escena;
+mod jefe;
 mod juego;
 mod mates;
 mod mundo;

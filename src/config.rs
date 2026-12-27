@@ -107,6 +107,17 @@ pub struct Config {
     pub potencia_canon: usize,
     /// Por tipo de enemigo, en el orden de `TIPOS`.
     pub clases: [Clase; 6],
+    /// Si hay jefe final, y lo suyo: los impactos normales que aguanta, los huecos que vuela
+    /// por segundo, las caras que quita, los segundos entre disparos, los grados que abarca su
+    /// mirada y los huecos que alcanza.
+    pub jefe: bool,
+    pub vida_jefe: usize,
+    pub velocidad_jefe: f32,
+    pub dano_jefe: usize,
+    pub espera_jefe: f32,
+    pub foco_jefe: f32,
+    pub vision_jefe: f32,
+    pub color_jefe: u32,
     /// Huecos a los que ve un enemigo.
     pub vision_enemigos: f32,
     /// Enemigos que pueden disparar al jugador a la vez. Los demás esperan su turno.
@@ -182,6 +193,14 @@ impl Default for Config {
                     color,
                 }
             }),
+            jefe: false,
+            vida_jefe: 100,
+            velocidad_jefe: 2.8,
+            dano_jefe: 5,
+            espera_jefe: 2.0,
+            foco_jefe: 32.0,
+            vision_jefe: 20.0,
+            color_jefe: 0xFF5A1F,
             vision_enemigos: 8.0,
             atacantes: 2,
             espera_enemigos: 3.0,
@@ -255,6 +274,14 @@ impl Config {
             "radar" => self.radar = numero(nombre, valor, 0.0..=100.0)?,
             "vidas" => self.vidas = numero(nombre, valor, 1..=99)?,
             "atacantes" => self.atacantes = numero(nombre, valor, 0..=300)?,
+            "jefe" => self.jefe = numero(nombre, valor, 0..=1)? == 1,
+            "vida-jefe" => self.vida_jefe = numero(nombre, valor, 1..=9999)?,
+            "velocidad-jefe" => self.velocidad_jefe = numero(nombre, valor, 0.5..=10.0)?,
+            "dano-jefe" => self.dano_jefe = numero(nombre, valor, 0..=20)?,
+            "espera-jefe" => self.espera_jefe = numero(nombre, valor, 0.2..=60.0)?,
+            "foco-jefe" => self.foco_jefe = numero(nombre, valor, 10.0..=90.0)?,
+            "vision-jefe" => self.vision_jefe = numero(nombre, valor, 8.0..=60.0)?,
+            "color-jefe" => self.color_jefe = color(valor)?,
             "vision-enemigos" => self.vision_enemigos = numero(nombre, valor, 1.0..=50.0)?,
             "espera-enemigos" => self.espera_enemigos = numero(nombre, valor, 0.2..=60.0)?,
             "zona-hexaedros" => self.zona_hexaedros = numero(nombre, valor, 1.0..=20.0)?,

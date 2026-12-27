@@ -5,6 +5,7 @@ use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
 use crate::enemigos::se_ven;
+use crate::jefe::Jefe;
 use crate::mates::*;
 use crate::mundo::{self, ALTURA_DIANA, Mira, Mundo, RADIO, RADIO_DIANA};
 use crate::tablero::{Cuadro, Tablero};
@@ -527,6 +528,9 @@ fn malla_dianas(mundo: &Mundo, color: V3) -> Malla {
             giro,
         );
     }
+    if let Some(jefe) = &mundo.jefe {
+        poner_ojo(&mut malla, jefe);
+    }
     let cerradas = mundo.ayudas.iter().filter(|a| !a.abierta);
     let practica = mundo.dianas.iter().map(|sitio| (sitio, color));
     let todas = practica.chain(cerradas.map(|a| (&a.sitio, por(rgb(a.color), 0.8))));
@@ -547,6 +551,72 @@ fn malla_dianas(mundo: &Mundo, color: V3) -> Malla {
         }
     }
     malla
+}
+
+/// Un círculo o una elipse que mira hacia un lado, dado por sus dos radios.
+fn poner_disco(malla: &mut Malla, centro: V3, u: V3, v: V3, color: V3) {
+    const LADOS: usize = 28;
+    let punto = |i: usize| {
+        let (s, c) = (i as f32 * std::f32::consts::TAU / LADOS as f32).sin_cos();
+        suma(centro, suma(por(u, c), por(v, s)))
+    };
+    for i in 0..LADOS {
+        malla.triangulo([centro, punto(i), punto(i + 1)], color, 1.0, [PROPIA; 3]);
+    }
+}
+
+/// Dos direcciones perpendiculares a otra, la segunda lo más vertical que se pueda.
+fn alrededor(rumbo: V3) -> [V3; 2] {
+    let u = vectorial([0.0, 1.0, 0.0], rumbo);
+    let u = if largo(u) < 1e-3 {
+        [1.0, 0.0, 0.0]
+    } else {
+        unitario(u)
+    };
+    [u, vectorial(rumbo, u)]
+}
+
+/// El ojo del jefe: iris, fuego y una pupila rasgada. Brilla más cuanto más cerca está de
+/// disparar.
+fn poner_ojo(malla: &mut Malla, jefe: &Jefe) {
+    let [u, v] = alrededor(jefe.foco);
+    let carga = jefe.carga();
+    let color = rgb(jefe.color);
+    let fuego = suma(por([1.0, 0.8, 0.25], 0.9), por([0.1, 0.2, 0.75], carga));
+    for (lejos, ancho, alto, color) in [
+        (0.0, 0.62, 0.62, por(color, 0.35)),
+        (0.02, 0.54, 0.54, color),
+        (0.04, 0.38, 0.44, fuego),
+        (0.06, 0.09 + 0.05 * carga, 0.42, [0.02, 0.0, 0.0]),
+    ] {
+        let centro = suma(jefe.ojo(), por(jefe.foco, lejos));
+        poner_disco(malla, centro, por(u, ancho), por(v, alto), color);
+    }
+}
+
+/// El haz de la mirada en el aire, hasta donde llegue al suelo.
+fn poner_haz(malla: &mut Malla, jefe: &Jefe) {
+    const LADOS: usize = 32;
+    let [u, v] = alrededor(jefe.foco);
+    let tangente = (1.0 - jefe.coseno * jefe.coseno).sqrt() / jefe.coseno;
+    let (ojo, color) = (jefe.ojo(), rgb(jefe.color));
+    let punta = |i: usize| {
+        let (s, c) = (i as f32 * std::f32::consts::TAU / LADOS as f32).sin_cos();
+        let lado = suma(por(u, c), por(v, s));
+        let rumbo = unitario(suma(jefe.foco, por(lado, tangente)));
+        let suelo = if rumbo[1] < -0.05 {
+            ojo[1] / -rumbo[1]
+        } else {
+            f32::MAX
+        };
+        suma(ojo, por(rumbo, suelo.min(jefe.vision)))
+    };
+    let fuerza = if jefe.ve { 0.34 } else { 0.22 };
+    for i in 0..LADOS {
+        for (sitio, claro) in [(ojo, 0.0), (punta(i), 0.62), (punta(i + 1), 0.62)] {
+            malla.vertice(sitio, jefe.foco, color, fuerza, [claro, 0.0, 0.0]);
+        }
+    }
 }
 
 /// Un cristal es transparente: sus caras se dibujan aparte, las de detrás primero.
@@ -608,6 +678,15 @@ fn malla_cristal(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
             });
         }
     }
+    if let Some(jefe) = &mundo.jefe {
+        poner(jefe.centro, &|malla| {
+            for t in jefe.solido.triangulos() {
+                let brillo = if t.viva { 0.8 } else { 0.4 + PERDIDA };
+                let cara = t.esquinas.map(|v| suma(v, jefe.centro));
+                malla.triangulo(cara, rgb(jefe.color), brillo, ESQUINAS);
+            }
+        });
+    }
     for barrera in &mundo.barreras {
         poner(barrera.centro(), &|malla| poner_barrera(malla, barrera));
     }
@@ -639,6 +718,14 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
         if se_ven(&mundo.tablero, camara.ojo, e.cuerpo.centro()) {
             cuerpo(e.cuerpo.centro(), rgb(e.color), 0.7 * e.brillo(), 2.6);
         }
+    }
+    if let Some(jefe) = &mundo.jefe {
+        let color = rgb(jefe.color);
+        if se_ven(&mundo.tablero, camara.ojo, jefe.centro) {
+            malla.halo(camara, jefe.centro, 2.8, color, 0.5);
+            malla.halo(camara, jefe.ojo(), 0.9 + 0.5 * jefe.carga(), color, 0.6);
+        }
+        poner_haz(&mut malla, jefe);
     }
     for a in &mundo.ayudas {
         let sitio = [a.sitio[0], ALTURA_DIANA, a.sitio[1]];
@@ -714,7 +801,28 @@ uniform float u_divisiones;
 uniform vec4 u_luces[LUCES];
 uniform vec3 u_colores[LUCES];
 uniform vec4 u_sombra;
+// La mirada del jefe: sitio y coseno de lo que se abre (0, si no hay), direccion y alcance.
+uniform vec4 u_foco;
+uniform vec4 u_foco_rumbo;
+uniform vec3 u_foco_color;
+// Altura de cada cuadro del tablero, y la mayor de todas.
+uniform highp sampler2D u_alturas;
+uniform float u_alto;
 out vec4 f_color;
+
+// Si un punto se ve desde el ojo del jefe. Solo hay que mirar hasta donde acaban los muros.
+bool alumbrado(vec3 desde, vec3 rumbo, float lejos) {
+    float tramo = lejos;
+    if (rumbo.y > 0.001) tramo = min(tramo, max(u_alto - desde.y, 0.0) / rumbo.y);
+    ivec2 lados = textureSize(u_alturas, 0);
+    for (int i = 0; i < 96; i++) {
+        vec3 p = desde + rumbo * tramo * (float(i) + 0.5) / 96.0;
+        ivec2 c = ivec2(floor(p.xz * u_divisiones));
+        if (c.x < 0 || c.y < 0 || c.x >= lados.x || c.y >= lados.y) continue;
+        if (p.y < texelFetch(u_alturas, c, 0).r * 8.0 - 0.06) return false;
+    }
+    return true;
+}
 
 // Parte del pixel que ocupan las lineas de una cuadricula.
 float cuadricula(vec2 p, float grosor) {
@@ -779,6 +887,19 @@ void main() {
         float cara = 0.25 + 0.75 * max(dot(normal, hasta) / sqrt(d2 + 1e-4), 0.0);
         if (dot(normal, hasta) <= 0.0) cara = 0.0;
         total += (color * 0.8 + 0.2) * u_colores[i] * u_luces[i].w * cara / (1.0 + 1.4 * d2);
+    }
+    if (u_foco.w > 0.0) {
+        vec3 hasta = u_foco.xyz - v_sitio;
+        float lejos = length(hasta);
+        vec3 rumbo = hasta / lejos;
+        float centrado = dot(-rumbo, u_foco_rumbo.xyz);
+        if (centrado > u_foco.w && lejos < u_foco_rumbo.w && dot(normal, rumbo) > 0.0
+            && alumbrado(v_sitio + normal * 0.05, rumbo, lejos)) {
+            // El borde, marcado: fuera de el no se ve nada.
+            float dentro = (centrado - u_foco.w) / (1.0 - u_foco.w);
+            float fuerza = 0.55 + 0.5 * dentro + 0.5 * (1.0 - smoothstep(0.0, 0.10, dentro));
+            total += (color * 0.8 + 0.2) * u_foco_color * fuerza;
+        }
     }
     f_color = vec4(total, 1.0);
 }
@@ -880,13 +1001,68 @@ struct Imagen {
     colores: [f32; LUCES * 3],
     /// Sitio y radio de la sombra.
     sombra: [f32; 4],
+    /// La mirada del jefe, como la espera el shader.
+    foco: [f32; 4],
+    foco_rumbo: [f32; 4],
+    foco_color: V3,
+}
+
+/// La altura de cada cuadro del tablero, de 0 a 8, para saber qué tapa la luz del jefe.
+struct Alturas {
+    ancho: usize,
+    largo: usize,
+    datos: Vec<u8>,
+}
+
+impl Alturas {
+    fn new(tablero: &Tablero) -> Self {
+        let (ancho, largo) = (tablero.ancho(), tablero.largo());
+        let medio = |i: usize| (i as f32 + 0.5) / tablero.divisiones as f32;
+        let datos = (0..ancho * largo).map(|i| {
+            let altura = tablero.altura(medio(i % ancho), medio(i / ancho));
+            (altura.unwrap_or(0.0) / 8.0 * 255.0).round() as u8
+        });
+        Self {
+            datos: datos.collect(),
+            ancho,
+            largo,
+        }
+    }
+
+    fn cargar(&self, gl: &glow::Context, textura: glow::Texture) {
+        // SAFETY: llamadas de OpenGL con el contexto activo; los datos miden ancho x largo.
+        unsafe {
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, Some(textura));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::R8 as i32,
+                self.ancho as i32,
+                self.largo as i32,
+                0,
+                glow::RED,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&self.datos)),
+            );
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            for filtro in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, filtro, glow::NEAREST as i32);
+            }
+            gl.active_texture(glow::TEXTURE0);
+        }
+    }
 }
 
 struct Pintor {
     programa: glow::Program,
     tablero: Buffer,
     /// El tablero de otro nivel, que todavía no está en la tarjeta gráfica.
-    nuevo: Option<Malla>,
+    nuevo: Option<(Malla, Alturas)>,
+    alturas: glow::Texture,
+    /// Lo más alto que hay en el tablero.
+    alto: f32,
     movil: Buffer,
     luz: Buffer,
     cielo: V3,
@@ -896,8 +1072,9 @@ struct Pintor {
 
 impl Pintor {
     fn pintar(&mut self, gl: &glow::Context, imagen: &Imagen) {
-        if let Some(malla) = self.nuevo.take() {
+        if let Some((malla, alturas)) = self.nuevo.take() {
             self.tablero.cargar(gl, &malla);
+            alturas.cargar(gl, self.alturas);
         }
         // SAFETY: llamadas de OpenGL con el contexto activo. Al terminar egui repone su
         // estado, salvo la profundidad y las caras ocultas, que se dejan como estaban.
@@ -912,6 +1089,14 @@ impl Pintor {
             gl.uniform_4_f32_slice(u("u_luces").as_ref(), &imagen.luces);
             gl.uniform_3_f32_slice(u("u_colores").as_ref(), &imagen.colores);
             gl.uniform_4_f32_slice(u("u_sombra").as_ref(), &imagen.sombra);
+            gl.uniform_4_f32_slice(u("u_foco").as_ref(), &imagen.foco);
+            gl.uniform_4_f32_slice(u("u_foco_rumbo").as_ref(), &imagen.foco_rumbo);
+            gl.uniform_3_f32_slice(u("u_foco_color").as_ref(), &imagen.foco_color);
+            gl.uniform_1_f32(u("u_alto").as_ref(), self.alto);
+            gl.uniform_1_i32(u("u_alturas").as_ref(), 1);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.alturas));
+            gl.active_texture(glow::TEXTURE0);
 
             gl.enable(glow::DEPTH_TEST);
             gl.depth_func(glow::LEQUAL);
@@ -973,7 +1158,10 @@ impl Escena {
         let pintor = Pintor {
             programa: compilar(gl)?,
             tablero: Buffer::new(gl)?,
-            nuevo: Some(malla_tablero(config, tablero)),
+            nuevo: Some((malla_tablero(config, tablero), Alturas::new(tablero))),
+            // SAFETY: el contexto está activo.
+            alturas: unsafe { gl.create_texture()? },
+            alto: config.altura_bloques.max(config.altura_muros),
             movil: Buffer::new(gl)?,
             luz: Buffer::new(gl)?,
             cielo: rgb(config.color_cielo),
@@ -990,7 +1178,8 @@ impl Escena {
     /// Pone el tablero y los colores de otro nivel.
     pub fn cambiar(&mut self, config: &Config, tablero: &Tablero) {
         let mut pintor = self.pintor.lock().unwrap_or_else(|e| e.into_inner());
-        pintor.nuevo = Some(malla_tablero(config, tablero));
+        pintor.nuevo = Some((malla_tablero(config, tablero), Alturas::new(tablero)));
+        pintor.alto = config.altura_bloques.max(config.altura_muros);
         pintor.cielo = rgb(config.color_cielo);
         pintor.lineas = rgb(config.color_lineas);
         pintor.divisiones = tablero.divisiones as f32;
@@ -1035,7 +1224,17 @@ impl Escena {
         } else {
             -9.0
         };
+        let (mut foco, mut foco_rumbo, mut foco_color) = ([0.0; 4], [0.0; 4], [0.0; 3]);
+        if let Some(jefe) = &mundo.jefe {
+            let ([x, y, z], [a, b, c]) = (jefe.ojo(), jefe.foco);
+            foco = [x, y, z, jefe.coseno];
+            foco_rumbo = [a, b, c, jefe.vision];
+            foco_color = por(rgb(jefe.color), if jefe.ve { 0.7 } else { 0.55 });
+        }
         let imagen = Imagen {
+            foco,
+            foco_rumbo,
+            foco_color,
             matriz: camara.matriz(zona.aspect_ratio()),
             ojo: camara.ojo,
             dianas: malla_dianas(mundo, self.color_dianas),

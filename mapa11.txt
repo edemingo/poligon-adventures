@@ -1,12 +1,13 @@
-# Nivel 11: El gran laberinto. Se lee como mapa1.txt.
+# Nivel 11: El gran laberinto, con el jefe final. Se lee como mapa1.txt.
 horizontales = 83
 verticales = 83
 
-# Enemigos de este nivel
-tetraedros = 10
-hexaedros = 10
-octaedros = 10
-dodecaedros = 8
+# En este nivel solo está el gran icosaedro estrellado
+jefe = 1
+tetraedros = 0
+hexaedros = 0
+octaedros = 0
+dodecaedros = 0
 
 # El icosaedro empieza en 42,42, que tiene que quedar libre.
 

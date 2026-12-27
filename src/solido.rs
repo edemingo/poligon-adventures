@@ -168,6 +168,25 @@ impl Forma {
     pub fn gran_estrellado() -> Self {
         Self::estrellada(vertices_20(), vertices_12(), 0.4195)
     }
+
+    /// Gran icosaedro estrellado, el jefe: 12 puntas largas de cinco lados y 20 más cortas de
+    /// tres, sobre un cuerpo con esas 32 caras.
+    pub fn gran_icosaedro_estrellado() -> Self {
+        // Las esquinas de ese cuerpo están en mitad de las aristas de un icosaedro.
+        let v = vertices_12();
+        let mut interior = Vec::new();
+        for (i, a) in v.iter().enumerate() {
+            let vecinos = v[..i].iter().filter(|b| escalar(*a, **b) > 0.4);
+            interior.extend(vecinos.map(|b| unitario(suma(*a, *b))));
+        }
+        let mut forma = Self::estrellada([v, vertices_20()].concat(), interior, 0.5);
+        for cara in &mut forma.caras[12..] {
+            for triangulo in &mut cara.triangulos {
+                triangulo[2] = por(triangulo[2], 0.72);
+            }
+        }
+        forma
+    }
 }
 
 #[derive(Clone)]
@@ -245,6 +264,11 @@ impl Solido {
 
     fn centro_de(&self, cara: usize) -> V3 {
         por(self.giro.girar(self.forma.caras[cara].centro), self.radio)
+    }
+
+    /// Da vueltas en el aire.
+    pub fn girar(&mut self, eje: V3, angulo: f32) {
+        self.giro = self.giro.luego(Giro::new(unitario(eje), angulo));
     }
 
     /// Altura del centro sobre el suelo: la del vértice más bajo.

@@ -5,6 +5,7 @@ use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
 use crate::enemigos::{Acto, Enemigo, Jugador, TIPOS, repartir_turnos};
+use crate::jefe::{IMPACTO_JEFE, Jefe};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
 use crate::tablero::{CUERPO, Tablero};
@@ -197,6 +198,7 @@ pub enum Final {
 enum Blanco {
     Tablero,
     Enemigo(usize),
+    Jefe,
     Barrera(usize),
     Losa(usize),
     Diana(usize),
@@ -230,6 +232,7 @@ pub struct Mundo {
     pub herido: f32,
     pub enemigos: Vec<Enemigo>,
     pub total_enemigos: usize,
+    pub jefe: Option<Jefe>,
     atacantes: usize,
     /// Caras que quita cada disparo del jugador.
     dano: usize,
@@ -294,6 +297,7 @@ impl Mundo {
             ritmo_curacion: config.ritmo_curacion,
             herido: f32::INFINITY,
             total_enemigos: enemigos.len(),
+            jefe: (config.jefe).then(|| Jefe::new(config, &tablero, &mut azar)),
             atacantes: config.atacantes,
             dano: config.dano,
             enemigos,
@@ -346,10 +350,15 @@ impl Mundo {
         (self.ganada() && quieto && self.vivo()).then_some(Final::Victoria)
     }
 
+    /// Si el objetivo es eliminar a alguien.
+    pub fn hay_que_eliminar(&self) -> bool {
+        self.total_enemigos > 0 || self.config.jefe
+    }
+
     /// Si ya se ha cumplido el objetivo.
     fn ganada(&self) -> bool {
-        if self.total_enemigos > 0 {
-            self.enemigos.is_empty()
+        if self.hay_que_eliminar() {
+            self.enemigos.is_empty() && self.jefe.is_none()
         } else {
             self.total_dianas > 0 && self.dianas.is_empty()
         }
@@ -397,6 +406,7 @@ impl Mundo {
         }
         self.sacar_ayudas(segundos);
         self.mover_enemigos(segundos);
+        self.mover_jefe(segundos);
         self.mover_disparos(segundos);
         self.mover_losas(segundos);
         for barrera in &mut self.barreras {
@@ -687,13 +697,54 @@ impl Mundo {
         self.enemigos = enemigos;
     }
 
+    fn mover_jefe(&mut self, segundos: f32) {
+        let jugador = (self.vivo() && !self.a_salvo()).then(|| Jugador {
+            sitio: self.cuerpo.sitio,
+            centro: self.centro(),
+        });
+        let Some(jefe) = &mut self.jefe else { return };
+        if jugador.is_none() && (jefe.ve || jefe.alerta()) {
+            jefe.olvidar();
+        }
+        let dispara = jefe.avanzar(segundos, &self.tablero, jugador, &mut self.azar);
+        if let (true, Some(jugador)) = (dispara, jugador) {
+            let ojo = jefe.ojo();
+            let mut disparo = Disparo::enemigo(ojo, jugador.centro, jefe.color, jefe.dano);
+            disparo.tamano = 2.2;
+            let color = jefe.color;
+            self.disparos.push(disparo);
+            self.destello(ojo, color, 1.2);
+        }
+    }
+
+    fn herir_jefe(&mut self, impactos: usize, rumbo: V3) {
+        let tirador = self.centro();
+        let Some(jefe) = &mut self.jefe else { return };
+        let puntas = jefe.herir(impactos, rumbo, tirador);
+        let (centro, color, vida) = (jefe.centro, jefe.color, jefe.vida);
+        for (sitio, normal) in puntas {
+            self.saltar_cara(suma(centro, sitio), normal, color);
+        }
+        if vida == 0 {
+            self.jefe = None;
+            // Revienta a lo grande.
+            self.destello(centro, color, 6.0);
+            for _ in 0..7 {
+                let lado = [0; 3].map(|_| (self.azar.parte() - 0.5) * 2.4);
+                self.reventar(suma(centro, lado), color);
+            }
+        }
+    }
+
     /// Lo que hay en un punto, o a menos de cierta distancia si no es del tablero.
     fn que_hay(&self, punto: V3, margen: f32) -> Option<Blanco> {
         let [x, y, z] = punto;
         let cerca = |centro: V3, radio: f32| largo(resta(punto, centro)) < radio + margen;
         let enemigo = |e: &Enemigo| cerca(e.cuerpo.centro(), IMPACTO);
         let diana = |[a, b]: &[f32; 2]| cerca([*a, ALTURA_DIANA, *b], RADIO_DIANA);
-        if let Some(i) = self.enemigos.iter().position(enemigo) {
+        if (self.jefe.iter()).any(|j| cerca(j.centro, IMPACTO_JEFE)) {
+            Some(Blanco::Jefe)
+        } else if let Some(i) = self.enemigos.iter().position(enemigo) {
             Some(Blanco::Enemigo(i))
         } else if let Some(i) = self.dianas.iter().position(diana) {
             Some(Blanco::Diana(i))
@@ -758,6 +809,10 @@ impl Mundo {
         match self.que_hay(d.sitio, 0.06) {
             None => return false,
             Some(Blanco::Tablero) => self.destello(antes, d.color, 0.5),
+            Some(Blanco::Jefe) => {
+                self.destello(antes, d.color, 0.7);
+                self.herir_jefe(d.impactos, d.rumbo);
+            }
             Some(Blanco::Enemigo(i)) => {
                 let habia = self.enemigos.len();
                 for _ in 0..d.impactos {
@@ -1580,6 +1635,57 @@ mod tests {
             pasar(&mut m, 0.4, Ordenes::default());
             assert_eq!(m.enemigos.len(), queda, "{arma:?}");
         }
+    }
+
+    #[test]
+    fn al_jefe_se_le_gana_a_disparos_y_los_suyos_quitan_cinco_caras() {
+        let mut m = mundo("");
+        m.config.jefe = true;
+        let mut jefe = Jefe::new(&m.config, &m.tablero, &mut m.azar);
+        (jefe.centro[0], jefe.centro[2]) = (5.5, 1.5);
+        jefe.foco = unitario(resta(m.centro(), jefe.centro));
+        m.jefe = Some(jefe);
+        assert_eq!(m.fin(), None);
+        // A los 0.9 segundos dispara, y el siguiente llega dos después.
+        pasar(&mut m, 2.0, Ordenes::default());
+        assert_eq!(m.cuerpo.solido.quedan(), 15);
+        pasar(&mut m, 2.0, Ordenes::default());
+        assert_eq!(m.cuerpo.solido.quedan(), 10);
+        // En la zona segura no lo encuentra.
+        m.tablero.medio_seguro = 1.0;
+        pasar(&mut m, 5.0, Ordenes::default());
+        assert!(m.cuerpo.solido.quedan() >= 10 && !m.jefe.as_ref().unwrap().ve);
+        // El cañón le quita diez de vida, y nueve más lo dejan casi vencido.
+        m.tablero.medio_seguro = 0.0;
+        m.arsenal.recoger(Arma::Canon, 20);
+        let mut tiros = 0;
+        while let Some(jefe) = &m.jefe {
+            assert_eq!(jefe.vida, 100 - 10 * tiros);
+            while m.cuerpo.solido.recuperar().is_some() {}
+            let mira = apunta(&m, jefe.centro);
+            (m.espera, m.arsenal.actual) = (0.0, Arma::Canon);
+            m.avanzar(
+                DT,
+                &Ordenes {
+                    disparar: true,
+                    mira,
+                    ..Default::default()
+                },
+            );
+            // Lo que tarda en llegar.
+            let antes = m.jefe.as_ref().map(|j| j.vida);
+            for _ in 0..90 {
+                m.avanzar(DT, &Ordenes::default());
+                if m.jefe.as_ref().map(|j| j.vida) != antes {
+                    break;
+                }
+            }
+            tiros += 1;
+            assert!(tiros <= 10);
+        }
+        assert_eq!(tiros, 10);
+        pasar(&mut m, 4.0, Ordenes::default());
+        assert_eq!(m.fin(), Some(Final::Victoria));
     }
 
     /// Un bloque a la derecha con una rampa que sube hacia él.

@@ -54,6 +54,10 @@ const LOGO: &[u8] = include_bytes!("../logo.png");
 
 const OBJETIVO: &str = "Objective: destroy all the enemies in the maze";
 
+/// El gran icosaedro estrellado.
+const JEFE: &str = "GREAT STELLATED ICOSAHEDRON";
+const OBJETIVO_JEFE: &str = "Objective: destroy the Great Stellated Icosahedron";
+
 const AYUDA: &str = "\
 Mouse: aim      Left button: shoot      Wheel: zoom
 Arrows or W A S D: roll towards the crosshair, sideways or back
@@ -352,6 +356,7 @@ impl Juego {
         if self.config.radar > 0.0 {
             self.radar(pintor, zona);
         }
+        self.barra_del_jefe(pintor, zona, 22.0 + 32.0 * lineas.len() as f32);
 
         // Al recibir un impacto, el borde de la ventana se pone rojo un instante.
         let golpe = 1.0 - mundo.herido / 0.35;
@@ -359,6 +364,36 @@ impl Juego {
             let rojo = Color32::from_rgba_unmultiplied(230, 40, 30, (golpe * 140.0) as u8);
             let trazo = Stroke::new(9.0, rojo);
             pintor.rect_stroke(zona, 0.0, trazo, egui::StrokeKind::Inside);
+        }
+    }
+
+    /// La vida del jefe y lo que está haciendo, a la izquierda para no taparlo. Si ve al
+    /// jugador, se avisa cerca de él.
+    fn barra_del_jefe(&self, pintor: &egui::Painter, zona: Rect, y: f32) {
+        let Some(jefe) = &self.mundo.jefe else { return };
+        let esquina = zona.left_top() + vec2(16.0, y);
+        texto(pintor, esquina, Align2::LEFT_TOP, 15.0, JEFE);
+        let barra = Rect::from_min_size(esquina + vec2(3.0, 27.0), vec2(230.0, 12.0));
+        pintor.rect_filled(barra.expand(3.0), 3.0, Color32::from_black_alpha(190));
+        let borde = Stroke::new(1.0, Color32::from_gray(110));
+        pintor.rect_stroke(barra.expand(3.0), 3.0, borde, egui::StrokeKind::Outside);
+        let ancho = barra.width() * jefe.vida as f32 / jefe.total as f32;
+        let llena = Rect::from_min_size(barra.min, vec2(ancho, barra.height()));
+        pintor.rect_filled(llena, 1.0, opaco(jefe.color));
+        let estado = match (jefe.ve, jefe.alerta()) {
+            (true, _) => "Attacking",
+            (_, true) => "Alert",
+            _ => "Searching...",
+        };
+        let sitio = esquina + vec2(0.0, 47.0);
+        texto(pintor, sitio, Align2::LEFT_TOP, 15.0, estado);
+        if jefe.ve {
+            let sitio = zona.center_bottom() - vec2(0.0, 146.0);
+            let fondo = Rect::from_center_size(sitio, vec2(200.0, 36.0));
+            pintor.rect_filled(fondo, 6.0, Color32::from_black_alpha(200));
+            let borde = Stroke::new(2.0, opaco(jefe.color));
+            pintor.rect_stroke(fondo, 6.0, borde, egui::StrokeKind::Inside);
+            texto(pintor, sitio, Align2::CENTER_CENTER, 22.0, "IT SEES YOU!");
         }
     }
 
@@ -439,6 +474,26 @@ impl Juego {
             pintor.circle_filled(punto, radio + 1.0, Color32::BLACK);
             pintor.circle_filled(punto, radio, opaco(e.color));
         }
+        // El jefe, más grande y con el haz de su mirada.
+        if let Some(jefe) = &self.mundo.jefe {
+            let (yo, color) = (self.mundo.cuerpo.sitio, opaco(jefe.color));
+            let en = |sitio| en_radar(yo, self.camara.frente, self.config.radar, sitio).0;
+            let [x, z] = jefe.sitio();
+            let desde = centro + en([x, z]) * (RADIO - 9.0);
+            let angulo = jefe.foco[0].atan2(-jefe.foco[2]);
+            let haz = [-0.28, 0.28].map(|lado| {
+                let [dx, dz] = mundo::hacia(angulo + lado);
+                centro + en([x + dx * 8.0, z + dz * 8.0]) * (RADIO - 2.0)
+            });
+            pintor.add(egui::Shape::convex_polygon(
+                vec![desde, haz[0], haz[1]],
+                color.gamma_multiply(0.45),
+                Stroke::NONE,
+            ));
+            pintor.circle_filled(desde, 8.0, Color32::BLACK);
+            pintor.circle_filled(desde, 7.0, color);
+            pintor.circle_filled(desde, 2.5, Color32::BLACK);
+        }
         // Las ayudas, un rombo.
         for a in &self.mundo.ayudas {
             let yo = self.mundo.cuerpo.sitio;
@@ -475,9 +530,14 @@ impl Juego {
             pintor.image(logo.id(), sitio, entero, Color32::WHITE);
         }
         let abajo = zona.center_bottom();
-        if self.mundo.total_enemigos > 0 {
+        if self.mundo.hay_que_eliminar() {
             let sitio = abajo - vec2(0.0, 188.0);
-            texto(&pintor, sitio, Align2::CENTER_CENTER, 18.0, OBJETIVO);
+            let objetivo = if self.config.jefe {
+                OBJETIVO_JEFE
+            } else {
+                OBJETIVO
+            };
+            texto(&pintor, sitio, Align2::CENTER_CENTER, 18.0, objetivo);
         }
         let ayuda = abajo - vec2(0.0, 104.0);
         texto(&pintor, ayuda, Align2::CENTER_TOP, 16.0, AYUDA);
@@ -528,9 +588,14 @@ impl Juego {
         let franja = Rect::from_center_size(centro - vec2(0.0, 130.0), vec2(zona.width(), 210.0));
         pintor.rect_filled(franja, 0.0, Color32::from_black_alpha(150));
         let segundos = falta.ceil().max(1.0);
+        let siguiente = if self.niveles[self.nivel + 1].0.jefe {
+            "The final boss awaits in".to_owned()
+        } else {
+            format!("Level {} starts in", self.nivel + 2)
+        };
         for (alto, tamano, linea) in [
             (200.0, 40.0, format!("Level {} complete!", self.nivel + 1)),
-            (150.0, 20.0, format!("Level {} starts in", self.nivel + 2)),
+            (150.0, 20.0, siguiente),
             (85.0, 72.0, format!("{segundos}")),
         ] {
             let sitio = centro - vec2(0.0, alto);
@@ -549,15 +614,20 @@ impl Juego {
             None => ("Paused", PAUSA),
         };
         let centro = zona.center();
-        if self.mundo.total_enemigos > 0 {
+        if self.mundo.hay_que_eliminar() {
             let linea = match fin {
                 Some(Final::Victoria) if self.niveles.len() > 1 => {
                     format!("You completed all {} levels", self.niveles.len())
                 }
                 Some(Final::Victoria) => "You destroyed all the enemies in the maze".into(),
                 Some(Final::Derrota) => {
-                    format!("Enemies left: {}", self.mundo.enemigos.len())
+                    if self.config.jefe {
+                        "The Great Stellated Icosahedron is still out there".to_owned()
+                    } else {
+                        format!("Enemies left: {}", self.mundo.enemigos.len())
+                    }
                 }
+                None if self.config.jefe => OBJETIVO_JEFE.to_owned(),
                 None => OBJETIVO.to_owned(),
             };
             let sitio = centro - vec2(0.0, 20.0);
