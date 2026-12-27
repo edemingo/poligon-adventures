@@ -16,6 +16,7 @@ mira. El objetivo es eliminar a todos los enemigos del laberinto; se pierde al q
 | ← → o A D | Rueda a los lados |
 | Dos direcciones a la vez | Rueda en diagonal, a la misma velocidad |
 | Espacio | Salta |
+| START y EXIT (en la portada) | Empezar la partida y cerrar |
 | Esc | Pausa y suelta el ratón; un clic sigue la partida |
 | 1 y 2 (en pausa o al ganar) | Empezar de nuevo y cerrar |
 

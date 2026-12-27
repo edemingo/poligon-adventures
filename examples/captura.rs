@@ -18,6 +18,8 @@ fn main() {
     use Paso::*;
     let mut guion = vec![
         (0.5, Foto("0-inicio")),
+        (0.55, Boton(false)),
+        (0.7, Foto("01-sobre-start")),
         (0.8, Boton(true)),
         (0.9, Boton(false)),
         (1.3, Foto("1-lleno")),
@@ -60,7 +62,7 @@ fn main() {
     .collect::<Vec<_>>();
     // Con FOTOS=n, en vez de eso se queda quieto y hace n fotos, cada medio segundo.
     if let Some(n) = (std::env::var("FOTOS").ok()).and_then(|n| n.parse::<usize>().ok()) {
-        guion = vec![(0.5, Boton(true)), (0.6, Boton(false))];
+        guion = vec![(0.4, Boton(false)), (0.5, Boton(true)), (0.6, Boton(false))];
         for i in 0..n {
             let nombre: &'static str = Box::leak(format!("f{i:02}").into_boxed_str());
             guion.push((1.0 + i as f32 / 2.0, Foto(nombre)));
@@ -84,12 +86,18 @@ fn main() {
                     repeat: false,
                     modifiers: Modifiers::NONE,
                 }),
-                Boton(pressed) => entrada.events.push(Event::PointerButton {
-                    pos: pos2(400.0, 300.0),
-                    button: PointerButton::Primary,
-                    pressed,
-                    modifiers: Modifiers::NONE,
-                }),
+                Boton(pressed) => {
+                    // Donde está START en la portada; jugando da igual dónde sea.
+                    let zona = ctx.viewport_rect();
+                    let pos = pos2(zona.center().x - 90.0, zona.bottom() - 144.0);
+                    entrada.events.push(Event::PointerMoved(pos));
+                    entrada.events.push(Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    });
+                }
                 Raton(x, y) => entrada.events.push(Event::MouseMoved(vec2(x, y))),
                 Foto(nombre) => {
                     let fichero = format!("{carpeta}/{nombre}.png");
