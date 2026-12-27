@@ -116,7 +116,7 @@ impl Juego {
             saltar,
             disparar: self.gatillo,
             frente: self.camara.frente,
-            blanco: self.camara.blanco(&self.mundo),
+            mira: self.camara.mira_en(&self.mundo),
         }
     }
 

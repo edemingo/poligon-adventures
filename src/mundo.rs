@@ -14,7 +14,9 @@ const RECORDAR: f32 = 0.12;
 const PASO: f32 = 0.05;
 /// Huecos por segundo y segundos de vida de un disparo.
 const VELOCIDAD_DISPARO: f32 = 18.0;
-const VIDA_DISPARO: f32 = 2.5;
+const VIDA_DISPARO: f32 = 10.0;
+/// Huecos que tarda, como poco, un disparo en ponerse en la línea de la mira.
+const ENTRAR: f32 = 3.0;
 pub const RADIO_DIANA: f32 = 0.32;
 pub const ALTURA_DIANA: f32 = 0.6;
 pub const TIEMPO_DESTELLO: f32 = 0.45;
@@ -28,14 +30,84 @@ pub struct Ordenes {
     pub disparar: bool,
     /// Ángulo hacia el que está el frente: 0 es hacia el fondo (-z).
     pub frente: f32,
-    /// Punto en el que está la mira.
-    pub blanco: V3,
+    pub mira: Mira,
 }
 
+/// La línea que va del ojo a lo que se ve en el punto de mira.
+#[derive(Clone, Copy, Default)]
+pub struct Mira {
+    pub ojo: V3,
+    pub rayo: V3,
+    /// Distancia del ojo a lo que se apunta; infinita si es el cielo.
+    pub hasta: f32,
+}
+
+/// Sale del icosaedro, se pone enseguida en la línea de la mira y sigue por ella: así va
+/// exactamente a lo que se apunta y pasa por donde pasa la vista.
 pub struct Disparo {
     pub sitio: V3,
     pub rumbo: V3,
+    /// Punto de la línea de la mira que queda más cerca del icosaedro, y su dirección.
+    origen: V3,
+    rayo: V3,
+    /// Lo que se separa de la línea al salir, y huecos en los que se junta con ella.
+    desvio: V3,
+    entrada: f32,
+    recorrido: f32,
     vida: f32,
+}
+
+impl Disparo {
+    /// El que entra con más suavidad en la línea de la mira sin chocar antes con nada: si la
+    /// mira ve por encima de un muro, el disparo también lo pasa.
+    fn new(centro: V3, mira: &Mira, tablero: &Tablero) -> Self {
+        let libre = |disparo: &Self| {
+            let mut prueba = Self { ..*disparo };
+            while prueba.recorrido < prueba.entrada {
+                prueba.avanzar(PASO / 2.0);
+                let [x, y, z] = prueba.sitio;
+                if tablero.altura(x, z).is_some_and(|altura| y <= altura) {
+                    return false;
+                }
+            }
+            true
+        };
+        let entero = Self::que_entra(centro, mira);
+        ([1.0, 0.6, 0.35, 0.2, 0.1, 0.05].into_iter())
+            .map(|parte| Self {
+                entrada: entero.entrada * parte,
+                ..entero
+            })
+            .find(libre)
+            .unwrap_or(entero)
+    }
+
+    fn que_entra(centro: V3, mira: &Mira) -> Self {
+        let cerca = escalar(resta(centro, mira.ojo), mira.rayo);
+        let origen = suma(mira.ojo, por(mira.rayo, cerca));
+        let desvio = resta(centro, origen);
+        // Antes de llegar a lo que se apunta ya tiene que estar en la línea.
+        let entrada = (ENTRAR.max(largo(desvio) * 3.0)).min((mira.hasta - cerca) * 0.8);
+        Self {
+            sitio: centro,
+            rumbo: mira.rayo,
+            origen,
+            rayo: mira.rayo,
+            desvio,
+            entrada: entrada.max(0.01),
+            recorrido: 0.0,
+            vida: VIDA_DISPARO,
+        }
+    }
+
+    fn avanzar(&mut self, paso: f32) {
+        self.recorrido += paso;
+        let falta = (1.0 - self.recorrido / self.entrada).max(0.0);
+        let linea = suma(self.origen, por(self.rayo, self.recorrido));
+        let nuevo = suma(linea, por(self.desvio, falta * falta));
+        self.rumbo = unitario(resta(nuevo, self.sitio));
+        self.sitio = nuevo;
+    }
 }
 
 pub struct Destello {
@@ -218,13 +290,8 @@ impl Mundo {
             self.quiere_disparar = 0.0;
             self.energia = (self.energia - 1.0).max(0.0);
             self.espera = 1.0 / self.cadencia;
-            let centro = self.centro();
-            let rumbo = unitario(resta(ordenes.blanco, centro));
-            self.disparos.push(Disparo {
-                sitio: centro,
-                rumbo,
-                vida: VIDA_DISPARO,
-            });
+            self.disparos
+                .push(Disparo::new(self.centro(), &ordenes.mira, &self.tablero));
         }
     }
 
@@ -235,7 +302,7 @@ impl Mundo {
         self.disparos.retain_mut(|d| {
             d.vida -= segundos;
             for _ in 0..pasos {
-                d.sitio = suma(d.sitio, por(d.rumbo, paso));
+                d.avanzar(paso);
                 let [x, y, z] = d.sitio;
                 let tocada = (dianas.iter()).position(|[a, b]| {
                     largo(resta(d.sitio, [*a, ALTURA_DIANA, *b])) < RADIO_DIANA + 0.08
@@ -323,6 +390,16 @@ mod tests {
     fn pasar(m: &mut Mundo, segundos: f32, ordenes: Ordenes) {
         for _ in 0..(segundos / DT).round() as usize {
             m.avanzar(DT, &ordenes);
+        }
+    }
+
+    /// La mira puesta en un punto, vista desde el propio icosaedro.
+    fn apunta(m: &Mundo, blanco: V3) -> Mira {
+        let hasta = resta(blanco, m.centro());
+        Mira {
+            ojo: m.centro(),
+            rayo: unitario(hasta),
+            hasta: largo(hasta),
         }
     }
 
@@ -431,7 +508,7 @@ mod tests {
         let mut m = mundo("");
         let dispara = Ordenes {
             disparar: true,
-            blanco: [5.5, 50.0, 0.0],
+            mira: apunta(&m, [5.5, 50.0, 0.0]),
             ..Default::default()
         };
         let mut veces = Vec::new();
@@ -465,12 +542,12 @@ mod tests {
             let mut m = mundo(mapa);
             m.dianas = vec![[6.5, 1.5]];
             m.total_dianas = 1;
-            let blanco = [6.5, ALTURA_DIANA, 1.5];
+            let mira = apunta(&m, [6.5, ALTURA_DIANA, 1.5]);
             m.avanzar(
                 DT,
                 &Ordenes {
                     disparar: true,
-                    blanco,
+                    mira,
                     ..Default::default()
                 },
             );

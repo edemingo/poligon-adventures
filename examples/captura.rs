@@ -43,9 +43,18 @@ fn main() {
         (6.1, Boton(true)),
         (6.15, Boton(false)),
         (6.3, Foto("92-al-cielo")),
-        (6.4, Tecla(Key::Escape, true)),
-        (6.7, Foto("93-pausa")),
-        (7.2, Fin),
+        (6.45, Foto("93-en-la-mira")),
+        (6.5, Raton(0.0, 1100.0)),
+        (6.9, Boton(true)),
+        (6.93, Foto("94-hacia-abajo")),
+        (6.95, Boton(false)),
+        (7.2, Raton(0.0, -450.0)),
+        (7.6, Boton(true)),
+        (7.65, Boton(false)),
+        (7.85, Foto("95-al-frente")),
+        (8.0, Tecla(Key::Escape, true)),
+        (8.3, Foto("96-pausa")),
+        (8.8, Fin),
     ]
     .into_iter()
     .peekable();

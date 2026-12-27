@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use crate::mates::*;
-use crate::mundo::{self, ALTURA_DIANA, Mundo, RADIO_DIANA, TIEMPO_DESTELLO};
+use crate::mundo::{self, ALTURA_DIANA, Mira, Mundo, RADIO_DIANA, TIEMPO_DESTELLO};
 use crate::solido::RADIO;
 use crate::tablero::{Cuadro, Tablero};
 use eframe::egui::{self, Pos2, Rect, vec2};
@@ -22,11 +22,15 @@ const ENCIMA: f32 = 0.55;
 /// Rapidez con la que la cámara se pone detrás de la mira, y lo más que se separa de ella.
 const ALCANZAR: f32 = 7.0;
 const SEPARACION: f32 = 0.35;
-/// Radianes sobre el horizonte hasta los que baja y sube la mira: arriba, casi en vertical.
-const ALZA_MIN: f32 = -0.41;
+/// Radianes sobre el horizonte hasta los que baja y sube la mira: casi en vertical los dos.
+const ALZA_MIN: f32 = -1.3;
 const ALZA_MAX: f32 = 1.55;
 /// Lo que sube la mira sobre el centro de la ventana antes de que la cámara suba con ella.
 const HOLGURA: f32 = 0.4;
+/// Alza por debajo de la cual la cámara se va poniendo encima, y cuánto más deprisa que la
+/// mira: así la mira queda siempre por delante del icosaedro.
+const PICADO: f32 = -0.41;
+const RITMO_PICADO: f32 = 1.2;
 /// Lo más que baja la cámara al mirar hacia arriba, para no meterse en el suelo.
 const ORBITA_MIN: f32 = -0.05;
 const LEJOS: f32 = 200.0;
@@ -70,7 +74,10 @@ impl Camara {
         let atras = por(self.direccion(-self.inclinacion().max(ORBITA_MIN)), -1.0);
         // Nunca se mete en un muro. Si uno tapa al icosaedro, se acerca hasta que se vea, pero
         // sin saltos.
-        let cabe = mundo::despejado(tablero, objetivo, atras, DISTANCIA);
+        // Al mirar al cielo se acerca, para que el disparo salga casi desde la vista.
+        let arriba = ((self.alza - HOLGURA) / (ALZA_MAX - HOLGURA)).max(0.0);
+        let distancia = DISTANCIA * (1.0 - 0.7 * arriba);
+        let cabe = mundo::despejado(tablero, objetivo, atras, distancia);
         let se_ve = |d: f32| {
             let hasta = resta(suma(objetivo, por(atras, d)), centro);
             mundo::despejado(tablero, centro, unitario(hasta), largo(hasta)) >= largo(hasta)
@@ -84,9 +91,9 @@ impl Camara {
         self.ojo = suma(objetivo, por(atras, self.distancia));
     }
 
-    /// Radianes que mira hacia abajo: menos cuanto más arriba está la mira.
+    /// Radianes que mira hacia abajo la cámara, que acompaña a la mira.
     fn inclinacion(&self) -> f32 {
-        INCLINACION.min(HOLGURA - self.alza)
+        INCLINACION.min(HOLGURA - self.alza) + RITMO_PICADO * (PICADO - self.alza).max(0.0)
     }
 
     /// Hacia donde mira la cámara, con otro ángulo sobre el horizonte.
@@ -109,23 +116,27 @@ impl Camara {
         [x * c, s, z * c]
     }
 
-    /// Punto del tablero, o de una diana, en el que está la mira.
-    pub fn blanco(&self, mundo: &Mundo) -> V3 {
-        let rayo = self.rayo();
+    /// La línea de la mira, hasta el punto del tablero o de una diana que se ve en ella.
+    pub fn mira_en(&self, mundo: &Mundo) -> Mira {
+        let (ojo, rayo) = (self.ojo, self.rayo());
         // Lo que hay entre la cámara y el icosaedro no cuenta: dispararía hacia atrás.
-        let mut d = largo(resta(mundo.centro(), self.ojo)) + 1.0;
-        while d < 60.0 {
-            let punto = suma(self.ojo, por(rayo, d));
+        let ([x, z], hueco) = (mundo::hacia(self.frente), resta(mundo.centro(), ojo));
+        let mut hasta = (hueco[0] * x + hueco[2] * z + 0.35) / self.alza.cos();
+        while hasta < LEJOS {
+            let punto = suma(ojo, por(rayo, hasta));
             let diana =
                 |[x, z]: &[f32; 2]| largo(resta(punto, [*x, ALTURA_DIANA, *z])) < RADIO_DIANA;
             let suelo = mundo.tablero.altura(punto[0], punto[2]);
             if suelo.is_some_and(|altura| punto[1] <= altura) || mundo.dianas.iter().any(diana) {
-                return punto;
+                return Mira { ojo, rayo, hasta };
             }
-            d += 0.04;
+            hasta += 0.04;
         }
-        // Al cielo, en paralelo a la mira: a lo lejos el disparo y ella coinciden.
-        suma(mundo.centro(), por(rayo, 1e4))
+        Mira {
+            ojo,
+            rayo,
+            hasta: f32::INFINITY,
+        }
     }
 
     /// Punto de la ventana donde se ve un punto de la escena que está delante.
@@ -720,54 +731,76 @@ mod tests {
     }
 
     #[test]
-    fn la_mira_se_ve_donde_esta_su_blanco_y_marca_el_frente() {
-        let m = mundo("2,1-15 1-15,2 14,1-15");
-        for raton in [
-            vec2(0.0, 0.0),
-            vec2(120.0, 60.0),
-            vec2(-400.0, -30.0),
-            vec2(2000.0, 90.0),
-            vec2(150.0, -400.0),
-            vec2(0.0, -5000.0),
-        ] {
-            let mut c = Camara::new();
-            c.apuntar(raton, 1.0);
-            c.seguir(m.centro(), &m.tablero, 0.02);
-            let blanco = c.blanco(&m);
-            assert!((c.proyectar(ZONA, blanco) - c.mira(ZONA)).length() < 0.5);
-            assert!(ZONA.contains(c.mira(ZONA)));
-            // Con la cámara ya detrás, el icosaedro, el frente y el blanco están en línea.
-            for _ in 0..200 {
-                c.seguir(m.centro(), &m.tablero, 0.02);
+    fn el_disparo_va_por_la_linea_de_la_mira() {
+        for mapa in ["", "2,1-15 1-15,2 14,1-15", "1-15,6"] {
+            for alto in [
+                900.0, 500.0, 300.0, 100.0, 0.0, -60.0, -150.0, -400.0, -5000.0,
+            ] {
+                for lado in [0.0, 120.0, -700.0] {
+                    let caso = format!("{mapa} {lado} {alto}");
+                    let mut m = mundo(mapa);
+                    let mut c = Camara::new();
+                    c.apuntar(vec2(lado, alto), 1.0);
+                    for _ in 0..200 {
+                        c.seguir(m.centro(), &m.tablero, 0.02);
+                    }
+                    assert!(ZONA.contains(c.mira(ZONA)), "{caso}");
+                    assert!(c.ojo[1] > 0.3, "{caso}");
+                    let mira = c.mira_en(&m);
+                    let blanco = suma(mira.ojo, por(mira.rayo, mira.hasta.min(50.0)));
+                    // Bajo el suelo no se apunta; más allá del borde del tablero, sí.
+                    let fuera = m.tablero.altura(blanco[0], blanco[2]).is_none();
+                    assert!(blanco[1] > -0.1 || fuera, "{caso} {blanco:?}");
+                    // El blanco queda delante, no detrás.
+                    let ([x, z], v) = (mundo::hacia(c.frente), resta(blanco, m.centro()));
+                    assert!(
+                        mira.hasta.is_infinite() || v[0] * x + v[2] * z > 0.2,
+                        "{caso}"
+                    );
+
+                    let mut ordenes = mundo::Ordenes {
+                        disparar: true,
+                        mira,
+                        ..Default::default()
+                    };
+                    let mut pasos = 0;
+                    loop {
+                        m.avanzar(1.0 / 60.0, &ordenes);
+                        ordenes.disparar = false;
+                        pasos += 1;
+                        let Some(d) = m.disparos.first() else { break };
+                        // A los 0,4 segundos ya está justo en la mira, y ahí se queda.
+                        if pasos > 24 {
+                            let lejos = (c.proyectar(ZONA, d.sitio) - c.mira(ZONA)).length();
+                            assert!(lejos < 1.0, "{caso}: a {lejos} px");
+                        }
+                        if pasos > 300 {
+                            break;
+                        }
+                    }
+                    if let Some(d) = m.destellos.first() {
+                        assert!(largo(resta(d.sitio, blanco)) < 0.25, "{caso}");
+                    } else {
+                        assert!(mira.hasta.is_infinite() && pasos > 300, "{caso}");
+                    }
+                }
             }
-            let [x, _, z] = unitario(resta(c.blanco(&m), [7.5, c.blanco(&m)[1], 7.5]));
-            let [a, b] = mundo::hacia(c.frente);
-            assert!(x * a + z * b > 0.9999, "{raton:?}");
         }
     }
 
     #[test]
-    fn se_puede_disparar_hacia_el_cielo() {
-        let mut m = mundo("");
+    fn el_frente_queda_en_linea_con_la_mira() {
+        let m = mundo("");
         let mut c = Camara::new();
-        let mut antes = 0.0;
-        // Cuanto más sube el ratón, más alto llega el disparo, hasta ir casi en vertical.
-        for _ in 0..8 {
-            c.apuntar(vec2(0.0, -100.0), 1.0);
+        c.apuntar(vec2(2000.0, 0.0), 1.0);
+        c.seguir(m.centro(), &m.tablero, 0.02);
+        assert!(ZONA.contains(c.mira(ZONA)));
+        for _ in 0..200 {
             c.seguir(m.centro(), &m.tablero, 0.02);
-            assert!(ZONA.contains(c.mira(ZONA)) && c.ojo[1] > 0.3);
-            m = mundo("");
-            let ordenes = mundo::Ordenes {
-                disparar: true,
-                blanco: c.blanco(&m),
-                ..Default::default()
-            };
-            m.avanzar(1.0 / 60.0, &ordenes);
-            let subida = m.disparos[0].rumbo[1];
-            assert!(subida > antes, "{subida}");
-            antes = subida;
         }
-        assert!(antes > 0.99, "{antes}");
+        let ([x, z], v) = (mundo::hacia(c.frente), resta(m.centro(), c.ojo));
+        assert!((v[0] * z - v[2] * x).abs() < 1e-3);
+        assert!((c.mira(ZONA).x - ZONA.center().x).abs() < 0.5);
     }
 
     #[test]

@@ -9,7 +9,7 @@ mira. La partida se gana rompiendo todas las dianas. Todavía no hay forma de pe
 
 | Control | Qué hace |
 |---|---|
-| Ratón | Mueve la mira, que marca el frente; hacia arriba llega casi a la vertical |
+| Ratón | Mueve la mira, que marca el frente; arriba y abajo llega casi a la vertical |
 | Botón izquierdo | Dispara; apretado, sigue disparando |
 | ↑ o W | Rueda hacia la mira |
 | ↓ o S | Rueda hacia atrás |
