@@ -1095,52 +1095,60 @@ fn hueco_arma(zona: Rect, i: usize) -> Rect {
 }
 
 /// El punto de mira de cada arma, con un borde oscuro para que se vea también sobre el suelo claro.
+/// Todos son un anillo con marcas hacia el centro, y cada uno tiene un detalle de su arma.
 fn reticula(pintor: &egui::Painter, mira: egui::Pos2, arma: Arma, color: Color32) {
+    const CRUZ: [f32; 4] = [0.0, 90.0, 180.0, 270.0];
+    const TRES: [f32; 3] = [90.0, 210.0, 330.0];
     let sombra = Color32::from_black_alpha(140);
     for (borde, color) in [(2.0, sombra), (0.0, color)] {
-        let trazo = |grosor: f32| Stroke::new(grosor + borde, color);
-        let linea = |a: egui::Vec2, b: egui::Vec2, grosor: f32| {
-            pintor.line_segment([mira + a, mira + b], trazo(grosor));
+        let anillo = |radio: f32, grosor: f32| {
+            pintor.circle_stroke(mira, radio, Stroke::new(grosor + borde, color));
         };
-        let bola = |sitio: egui::Vec2, radio: f32| {
-            pintor.circle_filled(mira + sitio, radio + borde / 2.0, color);
+        // Una marca en cada ángulo, de una distancia del centro a otra. 90 es hacia arriba.
+        let marcas = |angulos: &[f32], desde: f32, hasta: f32, grosor: f32| {
+            for angulo in angulos {
+                let (s, c) = angulo.to_radians().sin_cos();
+                let puntos = [desde, hasta].map(|d| mira + vec2(c, -s) * d);
+                pintor.line_segment(puntos, Stroke::new(grosor + borde, color));
+            }
         };
+        // El borde también se ve en las puntas de las marcas.
+        let punta = borde / 2.0;
         match arma {
             Arma::Normal => {
-                pintor.circle_stroke(mira, 11.0, trazo(2.0));
-                for lado in [
-                    vec2(1.0, 0.0),
-                    vec2(-1.0, 0.0),
-                    vec2(0.0, 1.0),
-                    vec2(0.0, -1.0),
-                ] {
-                    linea(lado * 7.0, lado * 17.0, 2.0);
-                }
+                anillo(11.0, 2.0);
+                marcas(&CRUZ, 7.0, 17.0, 2.0);
             }
-            // Una ráfaga que llega por los dos lados.
+            // Las marcas acaban en puntos, como una ráfaga.
             Arma::Rapida => {
-                for lado in [-1.0, 1.0] {
-                    for (y, desde) in [(-9.0, 12.0), (0.0, 8.0), (9.0, 12.0)] {
-                        linea(vec2(lado * desde, y), vec2(lado * 23.0, y), 4.0);
-                    }
+                anillo(11.0, 2.0);
+                for (desde, hasta) in [(7.0, 15.0), (17.5, 20.0), (22.5, 25.0)] {
+                    marcas(&CRUZ, desde - punta, hasta + punta, 2.0);
                 }
             }
-            // Un proyectil en cada punta, como salen.
+            // Un proyectil en cada punta del triángulo, como salen.
             Arma::Tridente => {
-                let puntas = [vec2(0.0, -16.0), vec2(-13.9, 8.0), vec2(13.9, 8.0)];
-                for (i, punta) in puntas.into_iter().enumerate() {
-                    linea(punta, puntas[(i + 1) % 3], 2.0);
-                    bola(punta, 4.0);
+                anillo(13.0, 2.0);
+                marcas(&TRES, 9.0 - punta, 19.0 + punta, 2.0);
+                for angulo in TRES {
+                    let (s, c) = angulo.to_radians().sin_cos();
+                    pintor.circle_filled(mira + vec2(c, -s) * 6.0, 2.2 + punta, color);
                 }
             }
             // La boca de un cañón.
             Arma::Canon => {
-                pintor.circle_stroke(mira, 17.0, trazo(4.5));
-                pintor.circle_stroke(mira, 9.0, trazo(1.5));
+                anillo(15.0, 4.0);
+                anillo(8.0, 1.5);
+                marcas(&CRUZ, 12.0 - punta, 23.0 + punta, 3.5);
             }
         }
     }
-    pintor.circle_filled(mira, if arma == Arma::Canon { 3.5 } else { 1.8 }, color);
+    let centro = match arma {
+        Arma::Normal | Arma::Rapida => 1.8,
+        Arma::Tridente => 1.2,
+        Arma::Canon => 2.4,
+    };
+    pintor.circle_filled(mira, centro, color);
 }
 
 /// El icono de un arma o de la salud, de unos 34 puntos de ancho.

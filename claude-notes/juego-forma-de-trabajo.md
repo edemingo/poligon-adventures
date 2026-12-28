@@ -13,3 +13,5 @@ metadata:
 
 **Why:** los commits sueltos los pidió siempre expresamente; los mapas y texturas son suyos. Lo de no tocarlos es un criterio adoptado al trabajar, no una orden literal.
 **How to apply:** en cada cambio del [[juego-laberinto]]; mantener los dos manuales al día.
+
+En cambios de aspecto (miras, iconos, formas), enseñar antes el diseño: una imagen con dos o tres propuestas sobre una captura del juego, abierta con `xdg-open`, y aplicar solo la elegida. **Why:** el 2026-12-28 rechazó unas miras ya publicadas y pidió «ver el diseño antes de aplicarlo». **How to apply:** no tocar el código hasta que elija.
