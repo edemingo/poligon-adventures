@@ -365,7 +365,8 @@ de los que ruedan, dos tetraedros y dos hexaedros:
 | Dodecaedro | Un golpe grave, de piedra |
 | Dodecaedros estrellados | Dos puntas de metal seguidas |
 
-El golpe de un dodecaedro al arrollarte suena como un choque grave.
+El golpe de un dodecaedro al arrollarte suena como un choque grave. El disparo de un tetraedro, al
+acertarte, como algo que se queda sin fuerza.
 
 El jefe final zumba sin parar, grave y más fuerte, como un motor grande: por el oído se sabe por dónde
 va y si se acerca.
@@ -405,8 +406,36 @@ solo vale dentro de un mapa:
 
     cargo run -- --plantilla ninguna --bloqueados 60 --dianas 12
 
+Los que más se suelen cambiar:
+
+| Parámetro | Qué cambia | De serie |
+|---|---|---|
+| `sensibilidad` | Lo rápido que va la mira con el ratón | 1 |
+| `apertura` | Lo abierta que empieza la cámara, en grados. Luego se cambia con la rueda | 75 |
+| `volumen` | El volumen, de 0 a 100 | 70 |
+| `ancho` y `alto` | El tamaño de la ventana | 1280 y 720 |
+| `vidas` | Las vidas de cada nivel | 3 |
+| `velocidad` | Los huecos por segundo que rueda el icosaedro. Los enemigos van en proporción; el jefe, no | 4 |
+| `espera-curacion` y `ritmo-curacion` | Los segundos quieto para empezar a curarse, y los que tarda cada cara | 5 y 2 |
+| `zona-segura` | El lado de la zona segura, en veces lo que mide el icosaedro. Con 0 no hay | 1.95 |
+| `color` | El color del icosaedro. Lo siguen su luz del suelo y los rayos de cuando va frenado | verde |
+
+Los colores se escriben por su nombre, como `verde` o `morado`, o con un código `RRGGBB`.
+
 De menos a más prioridad: `icosaedro.conf`, el `serie.conf` de los niveles, el mapa y la línea de
 comandos. Los niveles por defecto dicen cuántos enemigos tienen: para cambiarlos hay que hacerlo en su mapa.
+
+## Pasar a una versión nueva
+
+Se descomprime la versión nueva en otra carpeta y se copian a ella:
+
+- `partidas.txt`, para conservar las partidas guardadas.
+- Las carpetas de niveles propios, dentro de `levels`.
+
+Es mejor no copiar el `icosaedro.conf` antiguo: el juego arranca, pero mandan sus valores y se pierden
+los ajustes nuevos. Con uno anterior a la 1.6.0, por ejemplo, los hexaedros patrullan una zona más
+pequeña. Lo mejor es repetir en el nuevo lo que se hubiera cambiado. `color-lineas`, el color de la
+cuadrícula que tenía el suelo hasta la 1.7.2, ya no hace nada y se puede borrar.
 
 ## Versión para repartir
 
@@ -431,3 +460,8 @@ Deja en `dist/` la carpeta `ICO-Adventures` y la misma carpeta comprimida, que e
 - Al repetirlo se actualizan los ficheros de `dist/ICO-Adventures`, sin tocar `partidas.txt` ni los
   niveles que se hayan añadido. El número de versión sale de `Cargo.toml`, y se ve en la portada, abajo
   a la derecha.
+
+## Licencia
+
+Todos los derechos reservados. Se puede descargar y jugar gratis, para uso personal. No se puede
+redistribuir, vender, modificar ni reutilizar sin permiso por escrito: [LICENSE](LICENSE).
