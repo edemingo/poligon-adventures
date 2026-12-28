@@ -8,7 +8,7 @@ pub enum Arma {
     Normal,
     /// Automática y muy rápida.
     Rapida,
-    /// Tres proyectiles que se abren.
+    /// Tres proyectiles a la vez, en triángulo.
     Tridente,
     /// Lenta, y cada disparo vale por muchos.
     Canon,

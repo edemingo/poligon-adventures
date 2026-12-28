@@ -458,31 +458,23 @@ impl Juego {
     fn marcadores(&self, ui: &egui::Ui, zona: Rect) {
         let pintor = ui.painter();
         let verde = opaco(self.config.color);
+        let arma = self.mundo.arsenal.actual;
         let color = if self.mundo.puede_disparar() {
-            Color32::WHITE
+            // La de siempre es blanca; las otras, del color de su arma.
+            match arma {
+                Arma::Normal => Color32::WHITE,
+                _ => opaco(arma.color(&self.config)),
+            }
         } else {
             Color32::from_rgb(230, 80, 70)
         };
         let mira = self.camara.mira(zona);
-        // Un borde oscuro, para que se vea también sobre el suelo claro.
         let mira = if self.jugando {
             mira
         } else {
             egui::pos2(-100.0, -100.0)
         };
-        for (grosor, color) in [(4.0, Color32::from_black_alpha(140)), (2.0, color)] {
-            let trazo = Stroke::new(grosor, color);
-            pintor.circle_stroke(mira, 11.0, trazo);
-            for lado in [
-                vec2(1.0, 0.0),
-                vec2(-1.0, 0.0),
-                vec2(0.0, 1.0),
-                vec2(0.0, -1.0),
-            ] {
-                pintor.line_segment([mira + lado * 7.0, mira + lado * 17.0], trazo);
-            }
-        }
-        pintor.circle_filled(mira, 1.8, color);
+        reticula(pintor, mira, arma, color);
 
         // La barra, partida en los disparos que caben.
         let barra =
@@ -1102,6 +1094,55 @@ fn hueco_arma(zona: Rect, i: usize) -> Rect {
     Rect::from_center_size(centro, vec2(70.0, 46.0))
 }
 
+/// El punto de mira de cada arma, con un borde oscuro para que se vea también sobre el suelo claro.
+fn reticula(pintor: &egui::Painter, mira: egui::Pos2, arma: Arma, color: Color32) {
+    let sombra = Color32::from_black_alpha(140);
+    for (borde, color) in [(2.0, sombra), (0.0, color)] {
+        let trazo = |grosor: f32| Stroke::new(grosor + borde, color);
+        let linea = |a: egui::Vec2, b: egui::Vec2, grosor: f32| {
+            pintor.line_segment([mira + a, mira + b], trazo(grosor));
+        };
+        let bola = |sitio: egui::Vec2, radio: f32| {
+            pintor.circle_filled(mira + sitio, radio + borde / 2.0, color);
+        };
+        match arma {
+            Arma::Normal => {
+                pintor.circle_stroke(mira, 11.0, trazo(2.0));
+                for lado in [
+                    vec2(1.0, 0.0),
+                    vec2(-1.0, 0.0),
+                    vec2(0.0, 1.0),
+                    vec2(0.0, -1.0),
+                ] {
+                    linea(lado * 7.0, lado * 17.0, 2.0);
+                }
+            }
+            // Una ráfaga que llega por los dos lados.
+            Arma::Rapida => {
+                for lado in [-1.0, 1.0] {
+                    for (y, desde) in [(-9.0, 12.0), (0.0, 8.0), (9.0, 12.0)] {
+                        linea(vec2(lado * desde, y), vec2(lado * 23.0, y), 4.0);
+                    }
+                }
+            }
+            // Un proyectil en cada punta, como salen.
+            Arma::Tridente => {
+                let puntas = [vec2(0.0, -16.0), vec2(-13.9, 8.0), vec2(13.9, 8.0)];
+                for (i, punta) in puntas.into_iter().enumerate() {
+                    linea(punta, puntas[(i + 1) % 3], 2.0);
+                    bola(punta, 4.0);
+                }
+            }
+            // La boca de un cañón.
+            Arma::Canon => {
+                pintor.circle_stroke(mira, 17.0, trazo(4.5));
+                pintor.circle_stroke(mira, 9.0, trazo(1.5));
+            }
+        }
+    }
+    pintor.circle_filled(mira, if arma == Arma::Canon { 3.5 } else { 1.8 }, color);
+}
+
 /// El icono de un arma o de la salud, de unos 34 puntos de ancho.
 fn icono(pintor: &egui::Painter, centro: egui::Pos2, premio: Premio, color: Color32) {
     let linea = |a: (f32, f32), b: (f32, f32), grosor: f32| {
@@ -1129,12 +1170,14 @@ fn icono(pintor: &egui::Painter, centro: egui::Pos2, premio: Premio, color: Colo
                 bola(x + 8.0, y, 2.8);
             }
         }
-        // Tres proyectiles que se abren.
+        // Tres proyectiles en triángulo.
         Premio::Arma(Arma::Tridente) => {
-            for y in [-10.0, 0.0, 10.0] {
-                linea((-13.0, 0.0), (9.0, y), 2.5);
-                bola(10.0, y, 3.6);
+            for (x, y) in [(0.0, -8.0), (-9.5, 7.5), (9.5, 7.5)] {
+                bola(x, y, 4.6);
             }
+            linea((0.0, -8.0), (-9.5, 7.5), 1.5);
+            linea((-9.5, 7.5), (9.5, 7.5), 1.5);
+            linea((9.5, 7.5), (0.0, -8.0), 1.5);
         }
         // Una bala enorme con su onda.
         Premio::Arma(Arma::Canon) => {

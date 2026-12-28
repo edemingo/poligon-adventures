@@ -39,8 +39,9 @@ const AYUDA_CERCA: f32 = 6.0;
 const AYUDA_LEJOS: f32 = 28.0;
 /// Segundos que tarda en apartarse el icosaedro cuando lo arrollan.
 const EMPUJON: f32 = 0.15;
-/// Radianes que se abre cada punta del tridente.
-const ABANICO: f32 = 0.16;
+/// Lo que se separan de la mira los tres proyectiles del tridente, hacia la derecha y hacia arriba: en
+/// triángulo, y tan juntos que caben los tres en un enemigo.
+const TRIANGULO: [[f32; 2]; 3] = [[0.0, 0.2], [-0.1732, -0.1], [0.1732, -0.1]];
 /// Segundos entre un pasito y otro como poco: rodando cambia de cara hasta 18 veces por segundo, y
 /// todas seguidas sonarían a carraca.
 const ENTRE_PASOS: f32 = 0.095;
@@ -628,16 +629,12 @@ impl Mundo {
     /// Los proyectiles de un disparo.
     fn soltar(&mut self, arma: Arma, mira: &Mira) {
         let (centro, color) = (self.centro(), arma.color(&self.config));
-        let angulos: &[f32] = match arma {
-            Arma::Tridente => &[0.0, -ABANICO, ABANICO],
-            _ => &[0.0],
+        let puntas: &[[f32; 2]] = match arma {
+            Arma::Tridente => &TRIANGULO,
+            _ => &[[0.0; 2]],
         };
-        for angulo in angulos {
-            let mira = if *angulo == 0.0 {
-                *mira
-            } else {
-                abrir(mira, centro, *angulo)
-            };
+        for punta in puntas {
+            let mira = correr(mira, *punta);
             let mut disparo = Disparo::new(centro, &mira, &self.tablero, color);
             match arma {
                 Arma::Canon => {
@@ -1147,17 +1144,14 @@ fn repartir_premios(cuantos: usize, azar: &mut Azar) -> Vec<Premio> {
     premios
 }
 
-/// La misma línea de la mira, girada hacia un lado alrededor del icosaedro.
-fn abrir(mira: &Mira, centro: V3, angulo: f32) -> Mira {
-    let cerca = escalar(resta(centro, mira.ojo), mira.rayo);
-    let eje = suma(mira.ojo, por(mira.rayo, cerca));
-    // Se abre en el plano de la vista, también al apuntar hacia arriba.
+/// La misma línea de la mira, corrida hacia la derecha y hacia arriba según se ve.
+fn correr(mira: &Mira, [lado, alto]: [f32; 2]) -> Mira {
+    // También al apuntar hacia arriba: el plano es el de la vista.
     let derecha = unitario(vectorial(mira.rayo, [0.0, 1.0, 0.0]));
-    let rayo = Giro::new(vectorial(derecha, mira.rayo), angulo).girar(mira.rayo);
+    let arriba = vectorial(derecha, mira.rayo);
     Mira {
-        ojo: resta(eje, por(rayo, cerca)),
-        rayo,
-        hasta: f32::INFINITY,
+        ojo: suma(mira.ojo, suma(por(derecha, lado), por(arriba, alto))),
+        ..*mira
     }
 }
 
@@ -2050,32 +2044,68 @@ mod tests {
     }
 
     #[test]
-    fn el_tridente_se_abre_a_los_lados_y_el_canon_vale_por_diez() {
-        let mut m = mundo("");
-        m.arsenal.recoger(Arma::Tridente, 1);
-        let mira = apunta(&m, [5.5, 0.3, 0.5]);
-        let tira = |arma| Ordenes {
-            arma: Some(arma),
-            disparar: true,
-            mira,
-            ..Default::default()
-        };
-        m.avanzar(DT, &tira(Arma::Tridente));
-        pasar(&mut m, 0.2, Ordenes::default());
-        let mut x: Vec<_> = m.disparos.iter().map(|d| d.sitio[0] - 5.5).collect();
-        x.sort_by(f32::total_cmp);
-        assert_eq!(x.len(), 3);
-        assert!(
-            x[0] < -0.3 && x[1].abs() < 0.01 && (x[0] + x[2]).abs() < 0.01,
-            "{x:?}"
-        );
-        // Todos a la misma altura: se abre de lado.
-        assert!(
-            m.disparos
-                .iter()
-                .all(|d| (d.sitio[1] - m.disparos[0].sitio[1]).abs() < 0.02)
-        );
+    fn el_tridente_va_en_triangulo_y_no_se_abre() {
+        // De frente, y también hacia arriba.
+        for blanco in [[5.5, 0.3, 0.5], [5.5, 6.0, 0.5]] {
+            let mut m = mundo("");
+            m.arsenal.recoger(Arma::Tridente, 1);
+            let mira = apunta(&m, blanco);
+            let tira = Ordenes {
+                arma: Some(Arma::Tridente),
+                disparar: true,
+                mira,
+                ..Default::default()
+            };
+            m.avanzar(DT, &tira);
+            let mut vistos = 0;
+            for _ in 0..2 {
+                pasar(&mut m, 0.11, Ordenes::default());
+                let sitios: Vec<_> = m.disparos.iter().map(|d| d.sitio).collect();
+                assert_eq!(sitios.len(), 3);
+                if m.disparos[0].recorrido < m.disparos[0].entrada {
+                    continue;
+                }
+                // Los tres a la misma distancia unos de otros, y la mira en medio.
+                let lado = 0.2 * 3f32.sqrt();
+                for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                    let hay = largo(resta(sitios[a], sitios[b]));
+                    assert!((hay - lado).abs() < 0.01, "{blanco:?} {hay}");
+                }
+                let medio = por(sitios.iter().fold([0.0; 3], |s, p| suma(s, *p)), 1.0 / 3.0);
+                let hasta = resta(medio, mira.ojo);
+                let fuera = largo(resta(hasta, por(mira.rayo, escalar(hasta, mira.rayo))));
+                assert!(fuera < 0.01, "{blanco:?} {fuera}");
+                // Uno arriba y dos abajo.
+                assert!(sitios[0][1] > sitios[1][1] + 0.1);
+                assert!((sitios[1][1] - sitios[2][1]).abs() < 0.01);
+                vistos += 1;
+            }
+            assert!(vistos > 0, "{blanco:?}");
+        }
+    }
 
+    #[test]
+    fn el_tridente_acierta_con_los_tres_de_cerca_y_de_lejos() {
+        for z in [3.5, 0.5] {
+            let mut m = con_enemigo("", Tipo::Dodecaedro, [5.5, z]);
+            m.arsenal.recoger(Arma::Tridente, 1);
+            let mira = apunta(&m, m.enemigos[0].cuerpo.centro());
+            let tira = Ordenes {
+                arma: Some(Arma::Tridente),
+                disparar: true,
+                mira,
+                ..Default::default()
+            };
+            m.avanzar(DT, &tira);
+            while !m.disparos.is_empty() {
+                m.avanzar(DT / 4.0, &Ordenes::default());
+            }
+            assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 12 - 3 * m.dano, "{z}");
+        }
+    }
+
+    #[test]
+    fn el_canon_vale_por_diez() {
         // El dodecaedro cae con siete normales: diez de golpe lo eliminan.
         for (arma, queda) in [(Arma::Normal, 1), (Arma::Canon, 0)] {
             let mut m = con_enemigo("", Tipo::Dodecaedro, [5.5, 2.5]);

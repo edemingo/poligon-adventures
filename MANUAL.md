@@ -134,14 +134,19 @@ De izquierda a derecha: salud, Rapid fire, Spread y una diana sin romper, la del
 |---|---|---|---|---|---|
 | 1 | Blaster | Verde | Sin límite | 3 | La de siempre, con la barra de energía |
 | 2 | Rapid fire | Turquesa | 100 | 10 | Dispara muy rápido mientras se aprieta |
-| 3 | Spread | Lima | 50 | 3 | Tres proyectiles que se abren en tridente |
+| 3 | Spread | Lima | 50 | 3 | Tres proyectiles juntos, en triángulo alrededor de la mira |
 | 4 | Cannon | Blanco | 10 | 1 | Cada disparo vale por 10 normales |
 
 - Los cuatro huecos de abajo enseñan las que se tienen y lo que les queda; el del borde grueso es
   el arma que se lleva. Recoger un arma no cambia a ella, y repetida suma sus disparos.
 - Solo la primera gasta energía: con las demás, la barra se va llenando.
-- Un disparo del tridente gasta uno de los 50, aunque salgan tres. Cada proyectil hace el mismo
-  daño que uno normal.
+- Un disparo de Spread gasta uno de los 50, aunque salgan tres. Cada proyectil hace el mismo daño que
+  uno normal. Van tan juntos que, bien apuntados, aciertan los tres, de cerca o de lejos.
+- Cada arma tiene su punto de mira, de su color. El del Blaster es blanco. Todos se ponen rojos cuando
+  no se puede disparar.
+
+![Los puntos de mira de Blaster, Rapid fire, Spread y Cannon](capturas/miras.jpg)
+
 - El cañón elimina de un disparo a cualquier enemigo que esté activado.
 - Al acabarse un arma se vuelve a la primera. Al perder una vida no se pierden las armas.
 
@@ -280,7 +285,7 @@ bloques y te busca, dando vueltas cerca de donde estás.
   muros también paran sus disparos.
 - Al perderte de vista vigila ese sitio unos 5 segundos. Si le aciertas, se vuelve hacia donde
   estabas al darle: conviene disparar y cambiar de sitio.
-- Aguanta 100 disparos normales (`vida-jefe`), o 10 del cañón. Cada proyectil del tridente cuenta
+- Aguanta 100 disparos normales (`vida-jefe`), o 10 del cañón. Cada proyectil de Spread cuenta
   por uno. Va perdiendo sus 32 puntas, y su vida se ve arriba a la izquierda. No se cura.
 - En la zona segura no te ve, pero desde ella tampoco se puede disparar.
 - En el radar es el punto grande, con el haz de su mirada.
