@@ -906,6 +906,9 @@ uniform float u_alto;
 // La luz del icosaedro en los cuadros del suelo, y el cuadro en el que empieza la textura.
 uniform highp sampler2D u_huella;
 uniform ivec2 u_huella_desde;
+// Lo mismo, la de los enemigos: su color y su fuerza.
+uniform highp sampler2D u_suya;
+uniform ivec2 u_suya_desde;
 out vec4 f_color;
 
 // Si un punto se ve desde el jefe. Solo hay que mirar hasta donde acaban los muros.
@@ -932,12 +935,17 @@ float cuadricula(vec2 p, float grosor) {
     return max(linea.x, linea.y);
 }
 
+// Lo que hay en una textura de cuadritos, que solo tiene un trozo del suelo.
+vec4 cuadrito(highp sampler2D textura, ivec2 desde) {
+    ivec2 c = ivec2(floor(v_sitio.xz * u_cuadritos)) - desde;
+    ivec2 lados = textureSize(textura, 0);
+    if (c.x < 0 || c.y < 0 || c.x >= lados.x || c.y >= lados.y) return vec4(0.0);
+    return texelFetch(textura, c, 0);
+}
+
 // Blanco en el centro, despues azul y al final naranja. Devuelve tambien cuanto se nota.
 vec4 huella() {
-    ivec2 c = ivec2(floor(v_sitio.xz * u_cuadritos)) - u_huella_desde;
-    ivec2 lados = textureSize(u_huella, 0);
-    if (c.x < 0 || c.y < 0 || c.x >= lados.x || c.y >= lados.y) return vec4(0.0);
-    float luz = texelFetch(u_huella, c, 0).r;
+    float luz = cuadrito(u_huella, u_huella_desde).a;
     float azul = smoothstep(0.20, 0.36, luz);
     vec3 color = mix(vec3(1.0, 0.50, 0.08), vec3(0.10, 0.42, 1.0), azul);
     // A medias saldria gris: se aviva.
@@ -1006,6 +1014,10 @@ void main() {
         // Las lineas quedan algo mas oscuras, para que se distinga cada cuadro.
         vec4 brilla = huella();
         float linea = cuadricula(v_sitio.xz * u_cuadritos, 0.05);
+        // La de los enemigos, mas floja y por debajo.
+        vec4 suya = cuadrito(u_suya, u_suya_desde);
+        float fuerza = 0.60 * smoothstep(0.0, 0.85, suya.a);
+        total = mix(total, suya.rgb * (1.0 - 0.45 * linea), fuerza);
         total = mix(total, brilla.rgb * (1.0 - 0.45 * linea), brilla.a);
     }
     if (u_foco.w > 0.0) {
@@ -1125,7 +1137,8 @@ struct Imagen {
     foco: [f32; 4],
     foco_rumbo: [f32; 4],
     foco_color: V3,
-    huella: Ventana,
+    /// La luz del icosaedro en el suelo y la de los enemigos.
+    huellas: [Ventana; 2],
 }
 
 /// La altura de cada cuadro del tablero, de 0 a 8, para saber qué tapa la luz del jefe.
@@ -1161,7 +1174,7 @@ impl Alturas {
     }
 }
 
-/// Pone en la tarjeta gráfica una textura de un solo número por punto.
+/// Pone en la tarjeta gráfica una textura de uno o de cuatro números por punto.
 fn cargar_textura(
     gl: &glow::Context,
     unidad: u32,
@@ -1169,7 +1182,12 @@ fn cargar_textura(
     [ancho, largo]: [usize; 2],
     datos: &[u8],
 ) {
-    assert_eq!(datos.len(), ancho * largo);
+    let (guarda, trae) = if datos.len() == ancho * largo {
+        (glow::R8, glow::RED)
+    } else {
+        assert_eq!(datos.len(), ancho * largo * 4);
+        (glow::RGBA8, glow::RGBA)
+    };
     // SAFETY: llamadas de OpenGL con el contexto activo; los datos miden ancho x largo.
     unsafe {
         gl.active_texture(unidad);
@@ -1178,11 +1196,11 @@ fn cargar_textura(
         gl.tex_image_2d(
             glow::TEXTURE_2D,
             0,
-            glow::R8 as i32,
+            guarda as i32,
             ancho as i32,
             largo as i32,
             0,
-            glow::RED,
+            trae,
             glow::UNSIGNED_BYTE,
             glow::PixelUnpackData::Slice(Some(datos)),
         );
@@ -1200,7 +1218,7 @@ struct Pintor {
     /// El tablero de otro nivel, que todavía no está en la tarjeta gráfica.
     nuevo: Option<(Malla, Alturas)>,
     alturas: glow::Texture,
-    huella: glow::Texture,
+    huellas: [glow::Texture; 2],
     /// Lo más alto que hay en el tablero.
     alto: f32,
     movil: Buffer,
@@ -1217,12 +1235,9 @@ impl Pintor {
             self.tablero.cargar(gl, &malla);
             alturas.cargar(gl, self.alturas);
         }
-        let Ventana {
-            desde,
-            lados,
-            datos,
-        } = &imagen.huella;
-        cargar_textura(gl, glow::TEXTURE2, self.huella, *lados, datos);
+        for (textura, ventana) in self.huellas.iter().zip(&imagen.huellas) {
+            cargar_textura(gl, glow::TEXTURE2, *textura, ventana.lados, &ventana.datos);
+        }
         // SAFETY: llamadas de OpenGL con el contexto activo. Al terminar egui repone su
         // estado, salvo la profundidad y las caras ocultas, que se dejan como estaban.
         unsafe {
@@ -1242,13 +1257,16 @@ impl Pintor {
             gl.uniform_3_f32_slice(u("u_foco_color").as_ref(), &imagen.foco_color);
             gl.uniform_1_f32(u("u_alto").as_ref(), self.alto);
             gl.uniform_1_i32(u("u_alturas").as_ref(), 1);
-            gl.uniform_1_i32(u("u_huella").as_ref(), 2);
-            let [x, z] = desde.map(|c| c as i32);
-            gl.uniform_2_i32(u("u_huella_desde").as_ref(), x, z);
+            let nombres = [("u_huella", "u_huella_desde"), ("u_suya", "u_suya_desde")];
+            for (i, (nombre, desde)) in nombres.into_iter().enumerate() {
+                gl.uniform_1_i32(u(nombre).as_ref(), 2 + i as i32);
+                let [x, z] = imagen.huellas[i].desde.map(|c| c as i32);
+                gl.uniform_2_i32(u(desde).as_ref(), x, z);
+                gl.active_texture(glow::TEXTURE2 + i as u32);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.huellas[i]));
+            }
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, Some(self.alturas));
-            gl.active_texture(glow::TEXTURE2);
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.huella));
             gl.active_texture(glow::TEXTURE0);
 
             gl.enable(glow::DEPTH_TEST);
@@ -1315,7 +1333,7 @@ impl Escena {
             // SAFETY: el contexto está activo.
             alturas: unsafe { gl.create_texture()? },
             // SAFETY: lo mismo.
-            huella: unsafe { gl.create_texture()? },
+            huellas: unsafe { [gl.create_texture()?, gl.create_texture()?] },
             alto: config.altura_bloques.max(config.altura_muros),
             movil: Buffer::new(gl)?,
             luz: Buffer::new(gl)?,
@@ -1392,7 +1410,7 @@ impl Escena {
             foco,
             foco_rumbo,
             foco_color,
-            huella: mundo.huella.ventana(),
+            huellas: [&mundo.huella, &mundo.huella_enemigos].map(|h| h.ventana()),
             matriz: camara.matriz(zona.aspect_ratio()),
             ojo: camara.ojo,
             dianas: malla_dianas(mundo, camara.ojo, self.color_dianas),

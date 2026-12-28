@@ -28,9 +28,11 @@ En la versión para repartir, se abre `ICO-Adventures.AppImage`.
 
 El icosaedro enciende los cuadros del suelo que tiene alrededor, hasta a 2 huecos: blancos en el
 centro, luego azules y al final naranjas, cada vez con menos fuerza. Al irse se van apagando en poco más de
-un segundo y dejan una estela. Es solo un adorno: a los enemigos les da igual.
+un segundo y dejan una estela. Es solo un adorno: los enemigos no la siguen.
 
-- En el aire alumbra menos, y no pasa a través de los muros.
+- Los enemigos también lo encienden, cada uno con su color, a 1 hueco y más flojo. Su estela tarda en
+  borrarse algo menos de dos segundos: por ella se sabe quién acaba de pasar. El jefe, que vuela, no.
+- En el aire se alumbra menos, y la luz no pasa a través de los muros.
 - El tamaño de los cuadros se cambia con `cuadritos`: cuantos más por hueco, más pequeños.
 
 ## Niveles

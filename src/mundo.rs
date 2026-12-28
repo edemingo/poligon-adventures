@@ -5,7 +5,7 @@ use crate::atencion::Atencion;
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
 use crate::enemigos::{Enemigo, Jugador, TIPOS, Tipo, repartir_turnos, se_ven};
-use crate::huella::Huella;
+use crate::huella::{Foco, Huella};
 use crate::jefe::{IMPACTO_JEFE, Jefe};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
@@ -46,6 +46,11 @@ const ENTRE_PASOS: f32 = 0.095;
 const PRIMER_PASO: f32 = 0.1;
 /// Huecos a los que tiene que pasar un disparo de un enemigo para que reaccione.
 const ROZA: f32 = 1.3;
+/// Huecos a los que llega la luz del icosaedro en el suelo y la de un enemigo, y lo lejos que tiene
+/// que estar este para que no se dibuje.
+const HUELLA: f32 = 2.1;
+const HUELLA_ENEMIGOS: f32 = 1.15;
+const HUELLAS_LEJOS: f32 = 18.0;
 /// Segundos entre dos pasos de un enemigo como poco, los huecos a los que se oyen y de cuántos a la
 /// vez: los más cercanos.
 const ENTRE_PISADAS: f32 = 0.14;
@@ -229,8 +234,9 @@ pub struct Mundo {
     pub tablero: Tablero,
     pub cuerpo: Cuerpo,
     color: u32,
-    /// La luz que deja en el suelo.
+    /// La luz que deja en el suelo, y la de los enemigos.
     pub huella: Huella,
+    pub huella_enemigos: Huella,
     /// Cuándo sonó el último pasito.
     paso: f32,
     quiere_saltar: f32,
@@ -310,7 +316,8 @@ impl Mundo {
             cuerpo: icosaedro(tablero.inicio()),
             color: config.color,
             paso: 0.0,
-            huella: Huella::new(config.cuadritos),
+            huella: Huella::new(&tablero, config.cuadritos, HUELLA, 1.3),
+            huella_enemigos: Huella::new(&tablero, config.cuadritos, HUELLA_ENEMIGOS, 1.8),
             quiere_saltar: 0.0,
             quiere_disparar: 0.0,
             velocidad: config.velocidad,
@@ -434,10 +441,9 @@ impl Mundo {
             self.disparar(segundos, ordenes);
             self.curar(segundos, ordenes);
         }
-        let cuerpo = (self.vivo()).then_some((self.cuerpo.sitio, self.cuerpo.pies));
-        self.huella.avanzar(segundos, &self.tablero, cuerpo);
         self.sacar_ayudas(segundos);
         self.mover_enemigos(segundos);
+        self.alumbrar(segundos);
         self.mover_jefe(segundos);
         self.mover_disparos(segundos);
         for destello in &mut self.destellos {
@@ -455,6 +461,23 @@ impl Mundo {
             p.sitio[1] = p.sitio[1].max(suelo + 0.02);
         }
         self.particulas.retain(|p| p.edad < p.vida);
+    }
+
+    /// Enciende el suelo alrededor del icosaedro y de los enemigos que no están muy lejos.
+    fn alumbrar(&mut self, segundos: f32) {
+        let foco = |cuerpo: &Cuerpo, color: u32| Foco {
+            sitio: cuerpo.sitio,
+            pies: cuerpo.pies,
+            color,
+        };
+        let propio = (self.vivo()).then(|| foco(&self.cuerpo, self.color));
+        self.huella.avanzar(segundos, &self.tablero, propio);
+        let [x, z] = self.cuerpo.sitio;
+        let cerca = |c: &Cuerpo| (c.sitio[0] - x).hypot(c.sitio[1] - z) < HUELLAS_LEJOS;
+        let suyos = (self.enemigos.iter())
+            .filter(|e| cerca(&e.cuerpo))
+            .map(|e| foco(&e.cuerpo, e.color));
+        (self.huella_enemigos).avanzar(segundos, &self.tablero, suyos);
     }
 
     /// Vuelve entero al punto de partida. Los enemigos siguen como estaban.
@@ -2347,6 +2370,39 @@ mod tests {
         assert!((9..=11).contains(&suenan), "{suenan}");
         m.jefe = None;
         assert_eq!(zumbidos(&mut m), 0);
+    }
+
+    #[test]
+    fn los_enemigos_dejan_en_el_suelo_una_estela_de_su_color() {
+        let mut m = con_enemigo("", Tipo::Octaedro, [5.5, 0.8]);
+        let color = m.enemigos[0].color.to_be_bytes();
+        pasar(&mut m, 0.5, Ordenes::default());
+        // La luz que hay en un sitio, de 0 a 255.
+        let hay = |m: &Mundo, sitio: [f32; 2]| {
+            let v = m.huella_enemigos.ventana();
+            let d = m.config.cuadritos as f32;
+            let [x, z] = [0, 1].map(|i| ((sitio[i] * d) as usize).checked_sub(v.desde[i]));
+            let (Some(x), Some(z)) = (x, z) else { return 0 };
+            if x >= v.lados[0] || z >= v.lados[1] {
+                return 0;
+            }
+            let punto = &v.datos[(z * v.lados[0] + x) * 4..][..4];
+            assert!(punto[3] == 0 || punto[..3] == color[1..]);
+            punto[3]
+        };
+        let sitio = m.enemigos[0].cuerpo.sitio;
+        assert!(hay(&m, sitio) > 220);
+        // Al irse se apaga poco a poco.
+        m.enemigos.clear();
+        let mut antes = hay(&m, sitio);
+        for _ in 0..6 {
+            pasar(&mut m, 0.25, Ordenes::default());
+            assert!(hay(&m, sitio) < antes);
+            antes = hay(&m, sitio);
+        }
+        assert!(antes > 0);
+        pasar(&mut m, 0.5, Ordenes::default());
+        assert_eq!(hay(&m, sitio), 0);
     }
 
     #[test]
