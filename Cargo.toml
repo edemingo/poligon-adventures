@@ -1,9 +1,10 @@
 [package]
 name = "icosaedro"
-version = "1.6.0"
+version = "1.6.1"
 description = "ICO Adventures: un icosaedro que rueda y dispara"
 edition = "2024"
-license = "MIT"
+license-file = "LICENSE"
+publish = false
 
 [dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
