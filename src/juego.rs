@@ -83,6 +83,8 @@ const CUENTA: f32 = 5.0;
 
 /// Nombre del juego, el del logo.
 const NOMBRE: &str = "ICO Adventures";
+/// La que dice `Cargo.toml`.
+const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const LOGO: &[u8] = include_bytes!("../logo.png");
 
 const OBJETIVO: &str = "Objective: destroy all the enemies in the maze";
@@ -714,6 +716,8 @@ impl Juego {
             let entero = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             pintor.image(logo.id(), sitio, entero, Color32::WHITE);
         }
+        let esquina = zona.right_bottom() - vec2(16.0, 12.0);
+        texto(&pintor, esquina, Align2::RIGHT_BOTTOM, 15.0, VERSION);
         if self.ranuras.is_some() || self.eligiendo.is_some() {
             return None;
         }

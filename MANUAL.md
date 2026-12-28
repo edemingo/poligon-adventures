@@ -345,4 +345,5 @@ Deja en `dist/` la carpeta `ICO-Adventures` y la misma carpeta comprimida, que e
   26.04, pide la 2.43.
 - La primera vez descarga las herramientas oficiales de AppImage en `target/`.
 - Al repetirlo se actualizan los ficheros de `dist/ICO-Adventures`, sin tocar `partidas.txt` ni los
-  niveles que se hayan añadido. El número de versión sale de `Cargo.toml`.
+  niveles que se hayan añadido. El número de versión sale de `Cargo.toml`, y se ve en la portada, abajo
+  a la derecha.
