@@ -52,12 +52,13 @@ pub enum Sonido {
     Levita,
     Frena,
     /// Los enemigos que ruedan, cada uno con su paso.
-    PasoHexaedro,
     PasoOctaedro,
     PasoDodecaedro,
     PasoEstrellado,
     /// El jefe, que vuela.
     LevitaJefe,
+    /// Un hexaedro que pasa flotando.
+    LevitaHexaedro,
 }
 
 use Sonido::*;
@@ -89,11 +90,11 @@ pub const SONIDOS: [Sonido; 30] = [
     Victoria,
     Levita,
     Frena,
-    PasoHexaedro,
     PasoOctaedro,
     PasoDodecaedro,
     PasoEstrellado,
     LevitaJefe,
+    LevitaHexaedro,
 ];
 
 /// Algo que ha sonado en el mundo.
@@ -365,13 +366,16 @@ fn fabricar(sonido: Sonido) -> Vec<f32> {
             .tono(0.0, 210.0, 210.0, 1e6, 0.15, 0.1)
             .ola()
             .acabada(0.10),
-        // Los pasos de los enemigos, más flojos que los propios. Un taco de madera que vuelca.
-        PasoHexaedro => Onda::new(0.10)
-            .tono(0.0, 430.0, 210.0, 0.016, 0.8, 0.1)
-            .timbre(0.0, &[640.0, 1010.0], 0.010, 0.35)
-            .soplo(0.0, 1500.0, 500.0, 0.006, 0.12)
-            .acabada(0.060),
-        // Una uña sobre cristal, seca y aguda.
+        // Un transformador eléctrico: más grave que el tetraedro, algo áspero y con un temblor
+        // rápido. También encaja con el siguiente.
+        LevitaHexaedro => Onda::new(1.2)
+            .tono(0.0, 120.0, 120.0, 1e6, 0.6, 0.12)
+            .tono(0.0, 130.0, 130.0, 1e6, 0.35, 0.12)
+            .tono(0.0, 240.0, 240.0, 1e6, 0.25, 0.0)
+            .tono(0.0, 360.0, 360.0, 1e6, 0.12, 0.0)
+            .ola()
+            .acabada(0.030),
+        // Los pasos de los enemigos, más flojos que los propios. Una uña sobre cristal, seca y aguda.
         PasoOctaedro => Onda::new(0.07)
             .timbre(0.0, &[2950.0, 4180.0, 5300.0], 0.011, 0.7)
             .soplo(0.0, 9000.0, 4000.0, 0.004, 0.10)
@@ -682,13 +686,7 @@ mod tests {
     #[test]
     fn los_pasos_de_los_enemigos_son_mas_flojos_que_los_propios_y_todos_distintos() {
         let propio = fuerza(&fabricar(Paso));
-        let pasos = [
-            Paso,
-            PasoHexaedro,
-            PasoOctaedro,
-            PasoDodecaedro,
-            PasoEstrellado,
-        ];
+        let pasos = [Paso, PasoOctaedro, PasoDodecaedro, PasoEstrellado];
         let medidas = pasos.map(|p| {
             let onda = fabricar(p);
             (p, fuerza(&onda) / propio, agudeza(&onda))
@@ -724,6 +722,24 @@ mod tests {
             (a.min(f), b.max(f))
         });
         assert!(mas < menos * 3.0, "{menos} {mas}");
+    }
+
+    #[test]
+    fn los_hexaedros_zumban_entre_el_tetraedro_y_el_jefe() {
+        let [jefe, hexa, tetra] = [LevitaJefe, LevitaHexaedro, Levita].map(fabricar);
+        let paso = fuerza(&fabricar(Paso));
+        println!("{} {}", fuerza(&hexa) / paso, agudeza(&hexa));
+        assert!(agudeza(&hexa) > agudeza(&jefe) * 1.3 && agudeza(&hexa) * 1.3 < agudeza(&tetra));
+        // Dos a la vez, menos que un pasito, que lleva ruido y no siempre mide lo mismo.
+        assert!(fuerza(&hexa) * 2f32.sqrt() < paso * 0.95);
+        // Uno detrás de otro, sin cortes.
+        let medio = hexa.len() / 2;
+        let seguido: Vec<_> = (0..medio).map(|i| hexa[i] + hexa[i + medio]).collect();
+        let latidos = seguido.chunks(RITMO / 5).map(fuerza);
+        let (menos, mas) = latidos.fold((f32::MAX, 0.0), |(a, b): (f32, f32), f| {
+            (a.min(f), b.max(f))
+        });
+        assert!(mas < menos * 1.15, "{menos} {mas}");
     }
 
     #[test]

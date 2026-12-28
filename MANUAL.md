@@ -27,7 +27,8 @@ En la versión para repartir, se abre `ICO-Adventures.AppImage`.
 ## La luz del suelo
 
 El icosaedro enciende con su color los cuadros del suelo que tiene justo alrededor, con menos fuerza
-cuanto más lejos. Al irse se van apagando en poco más de un segundo y dejan una estela. Es solo un adorno: los enemigos no la siguen.
+cuanto más lejos. Al irse se van apagando en poco más de un segundo y dejan una estela. Es solo un
+adorno: los enemigos no la siguen, y no depende de la energía.
 
 - Los enemigos también lo encienden, cada uno con su color, igual de lejos y más flojo. Su estela tarda en
   borrarse algo menos de dos segundos: por ella se sabe quién acaba de pasar. El jefe, que vuela, no.
@@ -137,7 +138,7 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 - La recarga es automática y un 20 % más lenta que los disparos: se dispara a 3 por segundo
   y se recuperan 2,4 por segundo. Empieza en cuanto pasa el tiempo entre disparos.
 - El icosaedro brilla en proporción a la barra: con la mitad de energía, la mitad de
-  luz. Vacío, no ilumina nada.
+  luz. Vacío, solo le queda la del suelo.
 
 ## Caras y vidas
 
@@ -147,9 +148,9 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
   varias caras nunca elimina si quedaba alguna.
 - Hay tres vidas. Al perder una se vuelve entero al punto de partida, con los enemigos tal como
   estaban.
-- El cuadrado amarillo y rojo de la salida es una zona segura: dentro, los enemigos no te ven, no entran
-  y sus disparos se deshacen en el borde. Desde ella tampoco
-  se puede disparar: la mira se pone roja.
+- El cuadrado amarillo y rojo de la salida es una zona segura: dentro, los enemigos no te ven, no
+  entran ni te arrollan, y sus disparos se deshacen en el borde. Desde ella tampoco se puede
+  disparar: la mira se pone roja.
 - Quieto 5 segundos y sin recibir daño, se empieza a recuperar una cara cada 2 segundos, hasta
   tener las 20. Moverse, saltar o recibir un impacto pone la cuenta a cero; disparar, no. Los
   enemigos no se curan.
@@ -162,7 +163,7 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 | Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
 |---|---|---|---|---|---|
 | Tetraedro | Azul | 4 | −55 %; al huir, −25 % | 0 | Flota sobre una punta. Patrulla y persigue, y sus disparos no quitan caras: te frenan. Si le disparas, huye y se esconde |
-| Hexaedro | Naranja | 6 | −52 % | 1 | Vigila una zona y no sale de ella; si te ve, dispara |
+| Hexaedro | Naranja | 6 | −52 % | 1 | Flota sobre un vértice. Patrulla sin parar una zona y no sale de ella; si te ve, se acerca y dispara |
 | Octaedro | Amarillo | 8 | −52 % | 1 | Patrulla todo el mapa y persigue hasta perderte de vista |
 | Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
@@ -171,45 +172,76 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
 cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 
-- Los dodecaedros estrellados salen en los niveles 8 a 10 y en toda la serie theHunt. El gran dodecaedro estrellado está
-  desactivado: `grandes-estrellados` vale 0 en todos.
-- Ven a 8 huecos si no hay un muro en medio, y los que disparan lo hacen una vez cada 3 segundos. Cuanto más
-  brillan, menos les falta para el siguiente disparo.
-- El dodecaedro da el saltito de la alarma y se lanza contra ti casi tan rápido como tú
-  (`lentitud-embestida`). Cada golpe quita 2 caras (`dano-dodecaedros`) y te desplaza la mitad de lo que
-  mide el icosaedro (`empuje-dodecaedros`), sin meterte en los muros. Después se queda parado y apagado
-  1,2 segundos, y vuelve a la carga. No espera turno: embisten todos los que te ven.
+- La velocidad es respecto a la tuya, y el daño, las caras que quita cada disparo o cada golpe.
+- Los dodecaedros estrellados salen en los niveles 8 a 10 y en toda la serie theHunt, menos en su
+  último nivel. El gran dodecaedro estrellado está desactivado: `grandes-estrellados` vale 0 en todos.
+
+### Cómo ataca cada uno
+
+**Tetraedro**
+
+- Su disparo te hace ir un 10 % más despacio durante 3 segundos (`freno-tetraedros` y `tiempo-freno`).
+  El tiempo de otro disparo se suma, hasta 6 segundos como mucho; el 10 % no aumenta. Mientras dura
+  llevas encima una almohadilla azul, `#`. Se te pasa si te eliminan.
+- Si le disparas, o el disparo le pasa cerca, huye aunque te esté viendo (`lentitud-huida`) y se
+  esconde detrás de lo que haya. No sale hasta que se le pasa la alerta, 20 segundos después del
+  último disparo; si lo encuentras antes, busca otro escondite.
+- Mientras huye no ataca, salvo que le sigas disparando: entonces te lanza un disparo de los que
+  frenan y sigue huyendo.
+
+**Hexaedro**
+
+- Recorre sin descanso su zona, de 6 huecos a la redonda (`zona-hexaedros`). Solo se para un momento
+  si otro le corta el paso.
+- Si te ve, se acerca sin salir de ella, y sigue dando vueltas mientras te dispara.
+- No se cubre si le das, aunque queda en alerta y te ve desde más lejos.
+
+**Octaedro**
+
+- Te sigue por todo el mapa y te dispara. Si te pierde, va a buscarte adonde te vio.
+
+**Dodecaedro**
+
+- Al descubrirte da el saltito de la alarma y, a los 0,6 segundos, se lanza contra ti casi tan rápido
+  como tú (`lentitud-embestida`). No espera turno: embisten todos los que te ven.
+- Cada golpe quita 2 caras (`dano-dodecaedros`) y te desplaza la mitad de lo que mide el icosaedro
+  (`empuje-dodecaedros`). No te mete en los muros, pero puede tirarte de un bloque.
+- Después se queda parado y casi apagado 1,2 segundos, y vuelve a la carga: es el momento de alejarse
+  o de dispararle.
+- Si te pierde de vista, va a su paso normal adonde te vio.
+
+**Dodecaedros estrellados**
+
+- Saben siempre dónde estás, aunque no te vean, y van a por ti. No se cubren.
+
+### Qué ven y cómo reaccionan
+
+- Ven a 8 huecos si no hay un muro en medio (`vision-enemigos`), y los que disparan lo hacen una vez
+  cada 3 segundos (`espera-enemigos`). Cuanto más brillan, menos les falta para el siguiente disparo.
 - Llevan encima una señal que dice lo que saben de ti:
 
 | Señal | Qué significa |
 |---|---|
 | Exclamación blanca | Te acaba de descubrir: da un saltito y suena una alarma corta, más grave cuanto mayor es |
-| Exclamación roja | Te ve y te ataca |
-| Dos interrogaciones azules, ¿? | Te ha perdido de vista. Durante 5 segundos va adonde te vio por última vez |
-| Exclamación amarilla | Le has dado y no ve de dónde vino el disparo. Se pone a cubierto y sigue en alerta 20 segundos |
+| Exclamación roja | Te ve y te ataca: dispara o embiste |
+| Dos interrogaciones azules, ¿? | Te ha perdido de vista. Durante 5 segundos va adonde te vio por última vez; el hexaedro sigue en su zona |
+| Exclamación amarilla | Está en alerta 20 segundos porque le has disparado y no te ve: se pone a cubierto. El tetraedro la lleva también si te ve, mientras huye |
 | Ninguna | No sabe nada de ti |
 
 - Si te encuentra mientras te busca, vuelve a la roja sin saltar ni dar la alarma.
-- Cuando le das, reacciona hacia donde salió el disparo. Si te ve, te devuelve el ataque enseguida:
-  mientras está en alerta ve a 20 huecos, no a 8. Quien acaba de recibir un disparo tiene
-  preferencia para responder, y otro le cede el turno.
+- Cuando le das, reacciona hacia donde salió el disparo. Si te ve, te devuelve el ataque enseguida,
+  menos el tetraedro, que huye. Mientras está en alerta ve a 20 huecos, no a 8. Quien acaba de
+  recibir un disparo tiene preferencia para responder, y otro le cede el turno.
 - Un disparo que le pasa cerca, a menos de 1,3 huecos y sin un muro en medio, cuenta igual que si
   le diera.
-- Si no te ve, busca el sitio más cercano que lo tape y se queda ahí 20 segundos desde el último
-  disparo (`alerta-enemigos`). Si te asomas, te ataca; si te pierde, vuelve a cubrirse. Sin nada
-  detrás de lo que ponerse, se aleja. El hexaedro puede salir de su zona para cubrirse, y luego vuelve.
+- Si no te ve, el octaedro o el dodecaedro busca el sitio más cercano que lo tape y se queda ahí 20
+  segundos desde el último disparo (`alerta-enemigos`). Si te asomas, te ataca; si te pierde, vuelve
+  a cubrirse. Sin nada detrás de lo que ponerse, se aleja.
 - Solo dos pueden dispararte a la vez (`atacantes`). Los demás se acercan, pero esperan su turno
   casi apagados, hasta que uno de los dos cae o te pierde de vista. Los tetraedros van aparte: además
-  de esos dos, pueden dispararte otros dos tetraedros (`atacantes-tetraedros`).
-- A los 5 segundos de perderte de vista se olvidan de ti y vuelven a su ronda.
-- El disparo de un tetraedro te hace ir un 10 % más despacio durante 3 segundos (`freno-tetraedros` y
-  `tiempo-freno`). El tiempo de otro disparo se suma, hasta 6 segundos como mucho; el 10 % no aumenta.
-  Mientras dura llevas encima una almohadilla azul, `#`. Se te pasa si te eliminan.
-- Si disparas a un tetraedro, o le pasa cerca el disparo, huye aunque te esté viendo (`lentitud-huida`) y se
-  esconde detrás de lo que haya, con la señal amarilla. No sale hasta que se le pasa la alerta, 20
-  segundos después del último disparo; si lo encuentras antes, busca otro escondite. Mientras huye no
-  ataca, salvo que le sigas disparando: entonces te lanza un disparo de los que frenan y sigue huyendo.
-- El tetraedro zumba flojito al moverse cerca, a menos de 9 huecos: menos que tus pasitos.
+  de esos dos, pueden dispararte otros dos tetraedros (`atacantes-tetraedros`). Los dodecaedros no
+  cuentan, porque no disparan.
+- A los 5 segundos de perderte de vista se olvidan de ti y vuelven a su ronda, menos los estrellados.
 
 ## El jefe final
 
@@ -291,15 +323,17 @@ Al rodar se oye un pasito cuando el icosaedro cambia de cara de apoyo, y otro al
 
 Los enemigos también se oyen moverse a menos de 9 huecos, por el lado en el que están y siempre más
 flojo que tus pasitos. Cada tipo suena distinto, y con varios cerca solo se oyen los tres más próximos
-de los que ruedan y dos tetraedros:
+de los que ruedan, dos tetraedros y dos hexaedros:
 
 | Enemigo | Cómo suena |
 |---|---|
 | Tetraedro | Un zumbido suave: flota |
-| Hexaedro | Un taco de madera que vuelca |
+| Hexaedro | Un zumbido eléctrico más grave, como el de un transformador: también flota |
 | Octaedro | Un toque seco y agudo, como de uña en un cristal |
 | Dodecaedro | Un golpe grave, de piedra |
 | Dodecaedros estrellados | Dos puntas de metal seguidas |
+
+El golpe de un dodecaedro al arrollarte suena como un choque grave.
 
 El jefe final zumba sin parar, grave y más fuerte, como un motor grande: por el oído se sabe por dónde
 va y si se acerca.
@@ -340,8 +374,7 @@ solo vale dentro de un mapa:
     cargo run -- --plantilla ninguna --bloqueados 60 --dianas 12
 
 De menos a más prioridad: `icosaedro.conf`, el `serie.conf` de los niveles, el mapa y la línea de
-comandos. Los niveles
-por defecto dicen cuántos enemigos tienen: para cambiarlos hay que hacerlo en su mapa.
+comandos. Los niveles por defecto dicen cuántos enemigos tienen: para cambiarlos hay que hacerlo en su mapa.
 
 ## Versión para repartir
 

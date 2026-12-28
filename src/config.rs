@@ -242,7 +242,7 @@ impl Default for Config {
             lentitud_embestida: 10.0,
             empuje: 0.5,
             espera_enemigos: 3.0,
-            zona_hexaedros: 3.0,
+            zona_hexaedros: 6.0,
         }
     }
 }

@@ -553,6 +553,60 @@ impl Tablero {
         camino
     }
 
+    /// Un paseo de un enemigo a un sitio al azar de los que alcanza sin salir de donde se permita, de
+    /// los más alejados. Vacío si no puede ir a ninguno.
+    pub fn paseo(
+        &self,
+        desde: [f32; 2],
+        azar: &mut Azar,
+        permitido: impl Fn([f32; 2]) -> bool,
+    ) -> Vec<[f32; 2]> {
+        let Some(desde) = self.cuadro_cerca(desde) else {
+            return Vec::new();
+        };
+        let (ancho, largo) = (self.ancho(), self.largo());
+        let mut anterior = std::collections::HashMap::from([(desde, desde)]);
+        // Por orden de lo que se tarda en llegar.
+        let mut vistos = vec![desde];
+        let mut i = 0;
+        while let Some(&(x, z)) = vistos.get(i) {
+            i += 1;
+            for vecino in [
+                (x.wrapping_sub(1), z),
+                (x + 1, z),
+                (x, z.wrapping_sub(1)),
+                (x, z + 1),
+            ] {
+                let (c, f) = vecino;
+                if c < ancho
+                    && f < largo
+                    && !anterior.contains_key(&vecino)
+                    && self.cabe_enemigo(c, f)
+                    && self.sube((x, z), vecino)
+                    && permitido(self.centro_de(c, f))
+                {
+                    anterior.insert(vecino, (x, z));
+                    vistos.push(vecino);
+                }
+            }
+        }
+        // Uno de la mitad más lejana.
+        let mitad = vistos.len() / 2;
+        let elegido = mitad + (azar.parte() * (vistos.len() - mitad) as f32) as usize;
+        let mut cuadro = vistos[elegido.min(vistos.len() - 1)];
+        let mut camino = Vec::new();
+        while cuadro != desde {
+            camino.push(self.centro_de(cuadro.0, cuadro.1));
+            cuadro = anterior[&cuadro];
+        }
+        let centro = self.centro_de(desde.0, desde.1);
+        if !camino.is_empty() && permitido(centro) {
+            camino.push(centro);
+        }
+        camino.reverse();
+        camino
+    }
+
     /// Si hay sitios donde cabría el icosaedro pero a los que no puede llegar.
     pub fn aislados(&self) -> bool {
         let vistos = self.alcanzables();

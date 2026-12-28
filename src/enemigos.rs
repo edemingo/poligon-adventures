@@ -67,12 +67,20 @@ impl Tipo {
     /// Cómo suena al rodar; los que flotan no dan pasos. También, su tono.
     pub fn paso(self) -> Option<(Sonido, f32)> {
         match self {
-            Self::Tetraedro => None,
-            Self::Hexaedro => Some((Sonido::PasoHexaedro, 1.0)),
+            Self::Tetraedro | Self::Hexaedro => None,
             Self::Octaedro => Some((Sonido::PasoOctaedro, 1.0)),
             Self::Dodecaedro => Some((Sonido::PasoDodecaedro, 1.0)),
             Self::Estrellado => Some((Sonido::PasoEstrellado, 1.0)),
             Self::GranEstrellado => Some((Sonido::PasoEstrellado, 0.8)),
+        }
+    }
+
+    /// Lo que se oye al moverse los que flotan sobre una punta, en vez de rodar.
+    pub fn zumbido(self) -> Option<Sonido> {
+        match self {
+            Self::Tetraedro => Some(Sonido::Levita),
+            Self::Hexaedro => Some(Sonido::LevitaHexaedro),
+            _ => None,
         }
     }
 
@@ -142,7 +150,7 @@ pub struct Enemigo {
     vision: f32,
     /// Segundos entre disparos.
     cadencia: f32,
-    /// Centro de la zona que vigila y su radio, si se limita a una.
+    /// Centro de la zona que patrulla y su radio, si se limita a una. Quien la tiene no se para.
     zona: Option<([f32; 2], f32)>,
     ruta: Vec<[f32; 2]>,
     pub ve: bool,
@@ -182,6 +190,17 @@ pub fn se_ven(tablero: &Tablero, a: V3, b: V3) -> bool {
 
 fn separacion(a: [f32; 2], b: [f32; 2]) -> f32 {
     (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// Si al ir en línea recta de un sitio a otro se pasa demasiado cerca de algo. De lo que se aleja, da
+/// igual lo cerca que esté.
+fn pasa_por([x, z]: [f32; 2], hasta: [f32; 2], estorban: &[([f32; 2], f32)]) -> bool {
+    let (dx, dz) = (hasta[0] - x, hasta[1] - z);
+    estorban.iter().any(|([px, pz], margen)| {
+        let parte = ((px - x) * dx + (pz - z) * dz) / (dx * dx + dz * dz).max(1e-6);
+        let parte = parte.min(1.0);
+        parte > 0.0 && separacion([x + dx * parte, z + dz * parte], [*px, *pz]) < *margen
+    })
 }
 
 /// Reparte los turnos de disparo entre los que ven al jugador. Quien tiene uno lo conserva
@@ -233,7 +252,7 @@ impl Enemigo {
         let clase = &config.clases[tipo as usize];
         Self {
             tipo,
-            cuerpo: if tipo == Tipo::Tetraedro {
+            cuerpo: if tipo.zumbido().is_some() {
                 Cuerpo::flotante(tipo.solido(), sitio)
             } else {
                 Cuerpo::new(tipo.solido(), sitio)
@@ -386,7 +405,7 @@ impl Enemigo {
 
         self.cuerpo.flotar(segundos);
 
-        let destino = self.decidir(segundos, tablero, jugador, azar);
+        let destino = self.decidir(segundos, tablero, jugador, otros, azar);
         let antes = self.cuerpo.sitio;
         if let Some(destino) = destino {
             self.ir(destino, segundos, tablero, otros);
@@ -400,7 +419,8 @@ impl Enemigo {
         } else {
             self.atascado + segundos
         };
-        if self.atascado > 1.0 {
+        let paciencia = if self.zona.is_some() { 0.2 } else { 1.0 };
+        if self.atascado > paciencia {
             self.atascado = 0.0;
             self.ruta.clear();
         }
@@ -453,6 +473,7 @@ impl Enemigo {
         segundos: f32,
         tablero: &Tablero,
         jugador: Option<Jugador>,
+        otros: &Obstaculos,
         azar: &mut Azar,
     ) -> Option<[f32; 2]> {
         let sitio = self.cuerpo.sitio;
@@ -460,41 +481,31 @@ impl Enemigo {
         if self.tipo.embiste() && self.espera > 0.0 {
             return None;
         }
+        if let Some(zona) = self.zona {
+            return self.patrullar(zona, tablero, jugador, otros, azar);
+        }
         let se_cubre = self.huyendo() || self.atencion.en_alerta() && !self.ve;
         if let (true, Some(peligro)) = (se_cubre, self.peligro) {
             return self.cubrirse(tablero, peligro);
         }
-        if let Some((casa, radio)) = self.zona {
-            // Vigila su zona. Si ve al jugador se acerca, pero sin salir de ella.
-            if let (true, Some(j)) = (self.ve, jugador) {
-                let lejos = separacion(j.sitio, casa).max(0.01);
-                let parte = (radio / lejos).min(1.0);
-                let borde = [0, 1].map(|i| casa[i] + (j.sitio[i] - casa[i]) * parte);
-                let ir = separacion(j.sitio, sitio) > CERCA
-                    && separacion(borde, sitio) > 0.2
-                    && tablero.recto(sitio, borde);
-                return ir.then_some(borde);
-            }
+        let blanco = if self.tipo.caza() || self.ve {
+            jugador.map(|j| j.sitio)
         } else {
-            let blanco = if self.tipo.caza() || self.ve {
-                jugador.map(|j| j.sitio)
-            } else {
-                self.visto
-            };
-            if let Some(blanco) = blanco {
-                if self.ve && !self.tipo.embiste() && separacion(blanco, sitio) <= CERCA {
-                    return None;
-                }
-                if tablero.recto(sitio, blanco) {
-                    self.ruta.clear();
-                    return (separacion(blanco, sitio) > 0.1).then_some(blanco);
-                }
-                if self.recalcular <= 0.0 || self.ruta.is_empty() {
-                    self.recalcular = RECALCULAR;
-                    self.ruta = tablero.camino(sitio, blanco, |_| true);
-                }
-                return self.siguiente(tablero);
+            self.visto
+        };
+        if let Some(blanco) = blanco {
+            if self.ve && !self.tipo.embiste() && separacion(blanco, sitio) <= CERCA {
+                return None;
             }
+            if tablero.recto(sitio, blanco) {
+                self.ruta.clear();
+                return (separacion(blanco, sitio) > 0.1).then_some(blanco);
+            }
+            if self.recalcular <= 0.0 || self.ruta.is_empty() {
+                self.recalcular = RECALCULAR;
+                self.ruta = tablero.camino(sitio, blanco, |_| true);
+            }
+            return self.siguiente(tablero, &[]);
         }
         // Ronda: de un sitio al azar a otro, con una pausa en cada uno.
         if self.ruta.is_empty() {
@@ -507,7 +518,54 @@ impl Enemigo {
                 }
             }
         }
-        self.siguiente(tablero)
+        self.siguiente(tablero, &[])
+    }
+
+    /// Recorre su zona sin pararse nunca. Si ve al jugador se acerca, sin salir de ella, y al llegar
+    /// sigue dando vueltas.
+    fn patrullar(
+        &mut self,
+        (casa, radio): ([f32; 2], f32),
+        tablero: &Tablero,
+        jugador: Option<Jugador>,
+        otros: &Obstaculos,
+        azar: &mut Azar,
+    ) -> Option<[f32; 2]> {
+        let sitio = self.cuerpo.sitio;
+        // Los que tiene a su altura, para rodearlos.
+        let estorban: Vec<_> = (otros.iter())
+            .filter(|(_, pies)| (pies - self.cuerpo.pies).abs() < 0.6)
+            .map(|(otro, _)| (*otro, HOLGURA + 0.05))
+            .collect();
+        if let (true, true, Some(j)) = (self.ve, self.ruta.is_empty(), jugador) {
+            let lejos = separacion(j.sitio, casa).max(0.01);
+            let parte = (radio / lejos).min(1.0);
+            let borde = [0, 1].map(|i| casa[i] + (j.sitio[i] - casa[i]) * parte);
+            // Va hacia el jugador: a él no lo rodea, se para antes.
+            let mut los_demas = estorban.clone();
+            los_demas.retain(|(otro, _)| *otro != j.sitio);
+            if separacion(j.sitio, sitio) > CERCA
+                && separacion(borde, sitio) > 0.2
+                && tablero.recto(sitio, borde)
+                && !pasa_por(sitio, borde, &los_demas)
+            {
+                return Some(borde);
+            }
+        }
+        if let Some(destino) = self.siguiente(tablero, &estorban) {
+            return Some(destino);
+        }
+        // De quien ya tiene pegado se puede alejar.
+        let libre = |p| {
+            (estorban.iter())
+                .all(|(otro, margen)| separacion(p, *otro) > margen.min(separacion(sitio, *otro)))
+        };
+        // Ni empieza rozando de lado al que tiene pegado.
+        let pegados: Vec<_> = estorban.iter().map(|(otro, _)| (*otro, HOLGURA)).collect();
+        let sale = |p| separacion(p, sitio) > 0.4 || !pasa_por(sitio, p, &pegados);
+        let dentro = |p| separacion(p, casa) <= radio && libre(p) && sale(p);
+        self.ruta = tablero.paseo(sitio, azar, dentro);
+        self.siguiente(tablero, &estorban)
     }
 
     /// Va a donde no lo vean desde el peligro, y se queda ahí.
@@ -540,22 +598,18 @@ impl Enemigo {
             };
             self.ruta = tablero.refugio(sitio, de, REFUGIO, vale);
         }
-        self.siguiente(tablero)
+        let estorba = self
+            .huyendo()
+            .then_some(([peligro[0], peligro[2]], PEGADO * 0.8));
+        self.siguiente(tablero, estorba.as_slice())
     }
 
     fn ronda(&self, tablero: &Tablero, azar: &mut Azar) -> Vec<[f32; 2]> {
-        let dentro =
-            |p: [f32; 2]| (self.zona).is_none_or(|(casa, radio)| separacion(p, casa) <= radio);
-        // Si salió de su zona para cubrirse, tiene que poder volver.
-        let fuera = !dentro(self.cuerpo.sitio);
         // Si no encuentra adónde ir, lo intenta otra vez al rato: buscar camino es lento.
         for _ in 0..INTENTOS {
-            let destino = match self.zona {
-                Some((casa, radio)) => casa.map(|c| c + (azar.parte() * 2.0 - 1.0) * radio),
-                None => [tablero.columnas, tablero.filas].map(|total| azar.parte() * total as f32),
-            };
-            if dentro(destino) && tablero.cabe_en(destino) {
-                let ruta = tablero.camino(self.cuerpo.sitio, destino, |p| fuera || dentro(p));
+            let destino = [tablero.columnas, tablero.filas].map(|t| azar.parte() * t as f32);
+            if tablero.cabe_en(destino) {
+                let ruta = tablero.camino(self.cuerpo.sitio, destino, |_| true);
                 if !ruta.is_empty() {
                     return ruta;
                 }
@@ -564,25 +618,13 @@ impl Enemigo {
         Vec::new()
     }
 
-    /// Si al huir en línea recta a un sitio pasaría pegado a aquello de lo que huye.
-    fn choca_con_el_peligro(&self, hasta: [f32; 2]) -> bool {
-        let (true, Some([px, _, pz])) = (self.huyendo(), self.peligro) else {
-            return false;
-        };
-        let [x, z] = self.cuerpo.sitio;
-        let (dx, dz) = (hasta[0] - x, hasta[1] - z);
-        let parte = ((px - x) * dx + (pz - z) * dz) / (dx * dx + dz * dz).max(1e-6);
-        // Si ya se aleja de él, da igual lo cerca que esté.
-        let parte = parte.min(1.0);
-        parte > 0.0 && separacion([x + dx * parte, z + dz * parte], [px, pz]) < PEGADO * 0.8
-    }
-
-    /// El punto más avanzado de la ruta al que se puede ir en línea recta.
-    fn siguiente(&mut self, tablero: &Tablero) -> Option<[f32; 2]> {
+    /// El punto más avanzado de la ruta al que se puede ir en línea recta, sin pasar cerca de lo que
+    /// estorba.
+    fn siguiente(&mut self, tablero: &Tablero, estorban: &[([f32; 2], f32)]) -> Option<[f32; 2]> {
         let sitio = self.cuerpo.sitio;
         let vista = self.ruta.len().min(12);
         let directo = (0..vista).rev().find(|i| {
-            !self.choca_con_el_peligro(self.ruta[*i]) && tablero.recto(sitio, self.ruta[*i])
+            !pasa_por(sitio, self.ruta[*i], estorban) && tablero.recto(sitio, self.ruta[*i])
         });
         self.ruta.drain(..directo.unwrap_or(0));
         // Al último hay que llegar de verdad: un escondite puede no tapar desde un poco antes.

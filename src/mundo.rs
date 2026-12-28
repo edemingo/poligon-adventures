@@ -57,8 +57,8 @@ const HUELLAS_LEJOS: f32 = 18.0;
 const ENTRE_PISADAS: f32 = 0.14;
 const PISADAS: f32 = 9.0;
 const PISAN: usize = 3;
-/// Segundos entre un zumbido de los tetraedros y el siguiente, que se funde con él, los huecos a los
-/// que se oyen y cuántos a la vez: los más cercanos.
+/// Segundos entre un zumbido de los que flotan y el siguiente, que se funde con él, los huecos a los
+/// que se oyen y cuántos de cada tipo a la vez: los más cercanos.
 const ENTRE_ZUMBIDOS: f32 = 0.6;
 const ZUMBIDO: f32 = 9.0;
 const ZUMBAN: usize = 2;
@@ -267,7 +267,7 @@ pub struct Mundo {
     pub enemigos: Vec<Enemigo>,
     pub total_enemigos: usize,
     pub jefe: Option<Jefe>,
-    /// Segundos para el siguiente zumbido de los tetraedros.
+    /// Segundos para el siguiente zumbido de los que flotan.
     zumbido: f32,
     /// Y para el del jefe.
     zumbido_jefe: f32,
@@ -788,22 +788,24 @@ impl Mundo {
         self.zumbar(segundos);
     }
 
-    /// Los tetraedros que pasan cerca se oyen levitar.
+    /// Los que flotan se oyen levitar al pasar cerca, cada tipo a lo suyo.
     fn zumbar(&mut self, segundos: f32) {
         self.zumbido = (self.zumbido - segundos).max(0.0);
         if self.zumbido > 0.0 {
             return;
         }
         let yo = self.centro();
-        let mut pasan: Vec<_> = (self.enemigos.iter())
-            .filter(|e| e.tipo == Tipo::Tetraedro && e.se_mueve)
-            .map(|e| (largo(resta(e.cuerpo.centro(), yo)), e.cuerpo.centro()))
-            .filter(|(lejos, _)| *lejos < ZUMBIDO)
-            .collect();
-        pasan.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, sitio) in pasan.into_iter().take(ZUMBAN) {
-            self.zumbido = ENTRE_ZUMBIDOS;
-            self.suena(Sonido::Levita, sitio, 1.0);
+        for sonido in TIPOS.into_iter().filter_map(Tipo::zumbido) {
+            let mut pasan: Vec<_> = (self.enemigos.iter())
+                .filter(|e| e.tipo.zumbido() == Some(sonido) && e.se_mueve)
+                .map(|e| (largo(resta(e.cuerpo.centro(), yo)), e.cuerpo.centro()))
+                .filter(|(lejos, _)| *lejos < ZUMBIDO)
+                .collect();
+            pasan.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, sitio) in pasan.into_iter().take(ZUMBAN) {
+                self.zumbido = ENTRE_ZUMBIDOS;
+                self.suena(sonido, sitio, 1.0);
+            }
         }
     }
 
@@ -1574,7 +1576,7 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            let mut e = Enemigo::new(Tipo::Hexaedro, sitio, &config);
+            let mut e = Enemigo::new(Tipo::Octaedro, sitio, &config);
             e.color = i as u32;
             m.enemigos.push(e);
         }
@@ -1727,12 +1729,7 @@ mod tests {
 
     #[test]
     fn si_no_ve_quien_le_dispara_se_cubre_veinte_segundos() {
-        for tipo in [
-            Tipo::Tetraedro,
-            Tipo::Hexaedro,
-            Tipo::Octaedro,
-            Tipo::Dodecaedro,
-        ] {
+        for tipo in [Tipo::Tetraedro, Tipo::Octaedro, Tipo::Dodecaedro] {
             let mut m = con_vista("2-3,3", tipo, [5.5, 1.5], 0.5);
             acertar(&mut m);
             let peligro = m.centro();
@@ -1765,7 +1762,7 @@ mod tests {
         let mut m = mundo("");
         let config = Config::default();
         for (i, sitio) in [[5.5, 1.5], [3.5, 5.5], [7.5, 5.5]].into_iter().enumerate() {
-            let mut e = Enemigo::new(Tipo::Hexaedro, sitio, &config);
+            let mut e = Enemigo::new(Tipo::Octaedro, sitio, &config);
             e.color = i as u32;
             m.enemigos.push(e);
         }
@@ -1880,7 +1877,37 @@ mod tests {
         m.cuerpo.sitio = [9.5, 9.5];
         for _ in 0..1200 {
             m.avanzar(DT, &Ordenes::default());
-            assert!(separacion(m.enemigos[0].cuerpo.sitio, [3.5, 3.5]) < 3.2);
+            assert!(separacion(m.enemigos[0].cuerpo.sitio, [3.5, 3.5]) < 6.2);
+        }
+        // Nunca se queda quieto: ni en su ronda, ni en un rincón, ni si ve a alguien o le disparan.
+        for (mapa, jugador, dispara) in [
+            ("", [10.5, 10.5], false),
+            ("1-5,5 5,1-5 3,2-3", [9.5, 9.5], false),
+            ("", [4.5, 3.5], false),
+            ("5,1-11", [9.5, 3.5], true),
+        ] {
+            let mut m = con_enemigo(mapa, Tipo::Hexaedro, [1.5, 1.5]);
+            m.config.sin_dano = true;
+            m.cuerpo.sitio = jugador;
+            let mut parado = 0;
+            let mut lejos = 0f32;
+            for i in 0..3600 {
+                let antes = m.enemigos[0].cuerpo.sitio;
+                if dispara && i % 300 == 0 {
+                    m.enemigos[0].recibir([9.5, 0.4, 3.5], 20.0);
+                }
+                m.avanzar(DT, &Ordenes::default());
+                let e = &m.enemigos[0];
+                lejos = lejos.max(separacion(e.cuerpo.sitio, [1.5, 1.5]));
+                parado = if separacion(antes, e.cuerpo.sitio) > 0.005 {
+                    0
+                } else {
+                    parado + 1
+                };
+                // Si topa con alguien, se da la vuelta enseguida.
+                assert!(parado < 24, "'{mapa}' {:?}", e.cuerpo.sitio);
+            }
+            assert!(lejos > 2.0, "'{mapa}' {lejos}");
         }
 
         // Lo ve por el hueco del muro; luego se esconde, y va a buscarlo donde lo vio.
@@ -2222,7 +2249,7 @@ mod tests {
         let mut m = con_enemigo("", Tipo::Hexaedro, [5.5, 2.5]);
         pasar(&mut m, 1.5, Ordenes::default());
         let mut suenan = oido(&mut m);
-        suenan.retain(|s| *s != Sonido::PasoHexaedro);
+        suenan.retain(|s| *s != Sonido::LevitaHexaedro);
         assert_eq!(suenan, [Sonido::TiroEnemigo, Sonido::HierePropio]);
     }
 
@@ -2650,6 +2677,41 @@ mod tests {
     }
 
     #[test]
+    fn el_hexaedro_se_acerca_al_que_ve_en_su_zona_y_le_dispara() {
+        for sitio in [[5.5, 0.5], [0.5, 5.5], [9.5, 9.5]] {
+            let mut m = con_enemigo("", Tipo::Hexaedro, sitio);
+            let mut cerca = f32::MAX;
+            for _ in 0..180 {
+                m.avanzar(DT, &Ordenes::default());
+                cerca = cerca.min(separacion(m.enemigos[0].cuerpo.sitio, m.cuerpo.sitio));
+            }
+            assert!(cerca < 2.6, "{sitio:?} {cerca}");
+            assert!(m.sucesos.iter().any(|s| s.sonido == Sonido::TiroEnemigo));
+        }
+    }
+
+    #[test]
+    fn el_hexaedro_flota_como_el_tetraedro_y_zumba_a_su_manera() {
+        let mut m = con_enemigo("", Tipo::Hexaedro, [5.5, 2.5]);
+        m.config.sin_dano = true;
+        let mut altos = (f32::MAX, f32::MIN);
+        for _ in 0..600 {
+            m.avanzar(DT, &Ordenes::default());
+            let e = &m.enemigos[0];
+            assert!((e.cuerpo.solido.altura() - 0.44).abs() < 1e-3);
+            if !e.cuerpo.en_el_aire() {
+                let alto = e.cuerpo.altura() - 0.44;
+                altos = (altos.0.min(alto), altos.1.max(alto));
+            }
+        }
+        assert!(altos.0 > 0.05 && altos.1 < 0.2 && altos.1 - altos.0 > 0.08);
+        let cuantos = |sonido| m.sucesos.iter().filter(|s| s.sonido == sonido).count();
+        // Cada 0,6 segundos, porque no para.
+        assert!((14..=17).contains(&cuantos(Sonido::LevitaHexaedro)));
+        assert_eq!(cuantos(Sonido::Levita), 0);
+    }
+
+    #[test]
     fn el_tetraedro_flota_de_punta_sin_rodar_y_zumba_al_pasar() {
         let mut m = con_enemigo("", Tipo::Tetraedro, [5.5, 0.8]);
         let (mut anduvo, mut altos) = (0.0, (f32::MAX, f32::MIN));
@@ -2764,7 +2826,11 @@ mod tests {
         pasar(&mut m, 6.9, Ordenes::default());
         assert_eq!(quedan(&m), 17);
         // Hasta tenerlas todas, y ni una más. Los enemigos no se curan.
-        m.enemigos = vec![Enemigo::new(Tipo::Hexaedro, [1.5, 1.5], &Config::default())];
+        let ciego = Config {
+            vision_enemigos: 1.0,
+            ..Config::default()
+        };
+        m.enemigos = vec![Enemigo::new(Tipo::Hexaedro, [1.5, 1.5], &ciego)];
         m.enemigos[0].cuerpo.solido.perder([1.0, 0.0, 0.0]);
         m.cuerpo.sitio = [10.5, 10.5];
         pasar(&mut m, 20.0, Ordenes::default());
