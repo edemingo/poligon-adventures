@@ -4,6 +4,8 @@ Diriges un icosaedro de cristal verde que rueda sobre sus caras y dispara hacia 
 mira. El objetivo de cada nivel es eliminar a todos los enemigos del laberinto; se pierde al
 quedarse sin vidas.
 
+![Un combate: un octaedro y un hexaedro atacan al icosaedro](capturas/combate.jpg)
+
     cargo run
 
 En la versión para repartir, se abre `ICO-Adventures.AppImage`.
@@ -24,7 +26,11 @@ En la versión para repartir, se abre `ICO-Adventures.AppImage`.
 | 1 a 4 | Elige un arma, si se tiene |
 | Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo, se guarda, se carga, se vuelve a la portada (MENU) o se cierra |
 
+![El menú de pausa](capturas/pausa.jpg)
+
 ## La luz del suelo
+
+![El icosaedro deja una estela verde al rodar](capturas/estela.jpg)
 
 El icosaedro enciende con su color los cuadros del suelo que tiene justo alrededor, con menos fuerza
 cuanto más lejos. Al irse se van apagando en poco más de un segundo y dejan una estela. Es solo un
@@ -51,10 +57,14 @@ Hay otra serie, **theHunt**: seis niveles más duros, del estilo de los 6 a 11. 
 
 ### Elegir los niveles
 
+![La portada, con START, LEVELS, LOAD y EXIT](capturas/portada.jpg)
+
 En la portada, LEVELS enseña las series que hay: una por cada carpeta de `levels` que tenga mapas,
 con el título de su fichero `.md` (la primera línea que empieza por `# `). Se pulsa una y luego
 START. Para cambiar a mitad de partida, MENU en la pausa vuelve a la portada; lo que no se haya
 guardado se pierde.
+
+![La pantalla de LEVELS, con las dos series](capturas/series.jpg)
 
 El juego recuerda la última que se eligió, en LEVELS o al cargar una partida, y la deja puesta al
 abrirlo de nuevo. La primera vez, o si después se cambia `plantilla` en `icosaedro.conf`, está la que
@@ -110,6 +120,10 @@ Durante cada nivel van apareciendo dianas en sitios al azar, del color de lo que
 Se rompen de un disparo, y lo que daban queda flotando: se recoge al pasar por encima. También
 vale rodar hasta la diana sin romperla. En el radar son rombos.
 
+![De izquierda a derecha: salud, Rapid fire, Spread y una diana con el Cannon sin romper](capturas/ayudas.jpg)
+
+De izquierda a derecha: salud, Rapid fire, Spread y una diana sin romper, la del Cannon.
+
 - Salen cuatro por nivel (`ayudas`), una de cada clase y en orden al azar, y nunca hay más de dos
   a la vez (`ayudas-a-la-vez`), contando las que están sin recoger. Entre una y otra pasan unos
   15 segundos (`espera-ayudas`).
@@ -160,6 +174,10 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 
 ## Enemigos
 
+![Los cinco enemigos que salen en los niveles](capturas/enemigos.jpg)
+
+De izquierda a derecha: tetraedro, hexaedro, octaedro, dodecaedro y dodecaedro estrellado.
+
 | Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
 |---|---|---|---|---|---|
 | Tetraedro | Azul | 4 | −55 %; al huir, −25 % | 0 | Flota sobre una punta. Patrulla y persigue, y sus disparos no quitan caras: te frenan. Si le disparas, huye y se esconde |
@@ -189,6 +207,8 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 - Mientras huye no ataca, salvo que le sigas disparando: entonces te lanza un disparo de los que
   frenan y sigue huyendo.
 
+![El tetraedro huye, con la señal amarilla, y el icosaedro lleva la almohadilla azul de ir frenado](capturas/huida.jpg)
+
 **Hexaedro**
 
 - Recorre sin descanso su zona, de 6 huecos a la redonda (`zona-hexaedros`). Solo se para un momento
@@ -209,6 +229,8 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 - Después se queda parado y casi apagado 1,2 segundos, y vuelve a la carga: es el momento de alejarse
   o de dispararle.
 - Si te pierde de vista, va a su paso normal adonde te vio.
+
+![El dodecaedro se lanza contra el icosaedro](capturas/embestida.jpg)
 
 **Dodecaedros estrellados**
 
@@ -248,6 +270,8 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 En el nivel 11 no hay más enemigo que el gran icosaedro estrellado. Vuela por encima de muros y
 bloques y te busca, dando vueltas cerca de donde estás.
 
+![El jefe final alumbra al icosaedro y le dispara](capturas/jefe.jpg)
+
 - Solo ve lo que alumbra su luz, a 20 huecos como mucho (`foco-jefe` y `vision-jefe`). Los muros
   hacen sombra: en lo oscuro no te ve, ni aunque pase por encima.
 - Lleva las mismas señales que los demás, pero por debajo: encima se saldrían de la pantalla.
@@ -284,6 +308,8 @@ arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, sa
 una zona que no llegue.
 
 En los mapas del juego, cada bloque tiene dos rampas.
+
+![La ciudad del nivel 6, vista desde lo alto de un bloque](capturas/bloques.jpg)
 
 ## Mapas
 
@@ -386,6 +412,7 @@ Deja en `dist/` la carpeta `ICO-Adventures` y la misma carpeta comprimida, que e
     icosaedro.conf            la configuración, con los trucos apagados
     levels/                   las series de niveles
     MANUAL.md
+    capturas/                 las imágenes del manual
     LICENSE                   la licencia del juego: solo para uso personal
     LICENCIAS-DE-TERCEROS.txt las de las bibliotecas y tipos de letra que lleva dentro
 

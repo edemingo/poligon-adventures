@@ -43,7 +43,7 @@ ARCH=x86_64 $HERRAMIENTAS/appimagetool --appimage-extract-and-run --no-appstream
     --runtime-file $HERRAMIENTAS/runtime $MONTAJE/AppDir $JUEGO/ICO-Adventures.AppImage
 
 # Y lo que va a su lado. Los trucos, siempre apagados.
-cp -r levels MANUAL.md LICENSE $JUEGO/
+cp -r levels MANUAL.md capturas LICENSE $JUEGO/
 python3 empaquetar/licencias.py > $JUEGO/LICENCIAS-DE-TERCEROS.txt
 sed -E 's/^(godMode|AllWeapons|noReload) *=.*/\1 = 0/' icosaedro.conf > $JUEGO/icosaedro.conf
 
