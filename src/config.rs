@@ -43,6 +43,8 @@ pub struct Config {
     pub columnas: usize,
     pub filas: usize,
     pub divisiones: usize,
+    /// Cuadritos que se dibujan en el suelo por cada hueco, a lo largo. No cambian nada más.
+    pub cuadritos: usize,
     /// Fichero del mapa de cada nivel, por orden; vacío para hacerlo al azar.
     pub mapas: Vec<String>,
     /// El del nivel de esta configuración.
@@ -151,6 +153,7 @@ impl Default for Config {
             columnas: 20,
             filas: 20,
             divisiones: 5,
+            cuadritos: 15,
             mapas: vec![String::new()],
             mapa: String::new(),
             bloqueados: 30,
@@ -247,6 +250,7 @@ impl Config {
         match nombre {
             "horizontales" => self.columnas = numero(nombre, valor, 3..=100)?,
             "verticales" => self.filas = numero(nombre, valor, 3..=100)?,
+            "cuadritos" => self.cuadritos = numero(nombre, valor, 1..=20)?,
             "divisiones" => self.divisiones = numero(nombre, valor, 1..=10)?,
             "plantilla" => {
                 let mapas = valor.split(',').map(|m| match m.trim() {

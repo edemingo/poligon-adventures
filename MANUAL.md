@@ -24,6 +24,15 @@ En la versión para repartir, se abre `ICO-Adventures.AppImage`.
 | 1 a 4 | Elige un arma, si se tiene |
 | Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo, se guarda, se carga, se vuelve a la portada (MENU) o se cierra |
 
+## La luz del suelo
+
+El icosaedro enciende los cuadros del suelo que tiene alrededor, hasta a 2 huecos: blancos en el
+centro, luego azules y al final naranjas, cada vez con menos fuerza. Al irse se van apagando en poco más de
+un segundo y dejan una estela. Es solo un adorno: a los enemigos les da igual.
+
+- En el aire alumbra menos, y no pasa a través de los muros.
+- El tamaño de los cuadros se cambia con `cuadritos`: cuantos más por hueco, más pequeños.
+
 ## Niveles
 
 Hay once: diez con cada vez más enemigos, de 22 a 41, y el último, con el jefe final. Al superar uno

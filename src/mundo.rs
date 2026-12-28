@@ -5,6 +5,7 @@ use crate::atencion::Atencion;
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
 use crate::enemigos::{Enemigo, Jugador, TIPOS, Tipo, repartir_turnos, se_ven};
+use crate::huella::Huella;
 use crate::jefe::{IMPACTO_JEFE, Jefe};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
@@ -228,6 +229,8 @@ pub struct Mundo {
     pub tablero: Tablero,
     pub cuerpo: Cuerpo,
     color: u32,
+    /// La luz que deja en el suelo.
+    pub huella: Huella,
     /// Cuándo sonó el último pasito.
     paso: f32,
     quiere_saltar: f32,
@@ -307,6 +310,7 @@ impl Mundo {
             cuerpo: icosaedro(tablero.inicio()),
             color: config.color,
             paso: 0.0,
+            huella: Huella::new(config.cuadritos),
             quiere_saltar: 0.0,
             quiere_disparar: 0.0,
             velocidad: config.velocidad,
@@ -430,6 +434,8 @@ impl Mundo {
             self.disparar(segundos, ordenes);
             self.curar(segundos, ordenes);
         }
+        let cuerpo = (self.vivo()).then_some((self.cuerpo.sitio, self.cuerpo.pies));
+        self.huella.avanzar(segundos, &self.tablero, cuerpo);
         self.sacar_ayudas(segundos);
         self.mover_enemigos(segundos);
         self.mover_jefe(segundos);
