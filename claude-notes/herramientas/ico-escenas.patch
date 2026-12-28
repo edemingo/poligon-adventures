@@ -9,7 +9,7 @@
              cuerpo: icosaedro(tablero.inicio()),
              color: config.color,
              paso: 0.0,
-@@ -361,7 +361,41 @@
+@@ -361,7 +361,55 @@
              reloj: 0.0,
              azar,
              tablero,
@@ -33,7 +33,7 @@
 +            let s = [x + v[1].parse::<f32>().unwrap(), z + v[2].parse::<f32>().unwrap()];
 +            let tipo = match v[0] {
 +                "tetra" => Tipo::Tetraedro, "hexa" => Tipo::Hexaedro, "octa" => Tipo::Octaedro,
-+                "dode" => Tipo::Dodecaedro, "estre" => Tipo::Estrellado,
++                "dode" => Tipo::Dodecaedro, "estre" => Tipo::Estrellado, "orto" => Tipo::Ortoedro,
 +                "jefe" => {
 +                    let mio = suma(self.centro(), [0.0, 0.0, 0.0]);
 +                    if let Some(j) = &mut self.jefe { j.centro = [s[0], j.centro[1], s[1]]; j.foco = unitario(resta(mio, j.centro)); }
@@ -45,13 +45,27 @@
 +                    continue;
 +                }
 +            };
-+            self.enemigos.push(Enemigo::new(tipo, s, &self.config));
++            let mut e = Enemigo::new(tipo, s, &self.config);
++            // orto dx dz angulo doblez, en grados
++            if let (Some(b), true) = (&mut e.cuerpo.barra, v.len() > 3) {
++                let n = |i: usize| v.get(i).map_or(0.0, |n| n.parse::<f32>().unwrap()).to_radians();
++                let pasos = 60;
++                let paso = crate::barra::LARGO / pasos as f32;
++                let (mut p, mut a) = (s, n(3) - n(4) / 2.0);
++                for vuelta in 0..2 {
++                    *b = crate::barra::Barra::new([p[0] - 1.86 * a.cos(), p[1] - 1.86 * a.sin()], a);
++                    for _ in 0..pasos { a += n(4) / pasos as f32; p = [p[0] + a.cos() * paso, p[1] + a.sin() * paso]; b.seguir(p, |_| true); }
++                    if vuelta == 0 { let c = b.centro(); let q = b.puntas()[1]; p = [s[0] + q[0] - c[0], s[1] + q[1] - c[1]]; a = n(3) - n(4) / 2.0; }
++                }
++                e.cuerpo.sitio = b.centro();
++            }
++            self.enemigos.push(e);
          }
 +        self.total_enemigos = self.enemigos.len();
      }
  
      /// Parte de la barra de energía que está llena, de 0 a 1. Es también el brillo.
-@@ -447,7 +481,7 @@
+@@ -447,7 +495,7 @@
              self.curar(segundos, ordenes);
          }
          self.sacar_ayudas(segundos);
@@ -60,7 +74,7 @@
          self.alumbrar(segundos);
          self.mover_jefe(segundos);
          self.mover_disparos(segundos);
-@@ -2057,7 +2091,6 @@
+@@ -2057,7 +2105,6 @@
                  ..Default::default()
              };
              m.avanzar(DT, &tira);
@@ -68,7 +82,7 @@
              for _ in 0..2 {
                  pasar(&mut m, 0.11, Ordenes::default());
                  let sitios: Vec<_> = m.disparos.iter().map(|d| d.sitio).collect();
-@@ -2078,9 +2111,7 @@
+@@ -2078,9 +2125,7 @@
                  // Uno arriba y dos abajo.
                  assert!(sitios[0][1] > sitios[1][1] + 0.1);
                  assert!((sitios[1][1] - sitios[2][1]).abs() < 0.01);

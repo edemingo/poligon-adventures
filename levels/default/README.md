@@ -36,19 +36,19 @@ El tamaño va en huecos. Cada bloque alto tiene dos rampas para subir a él.
 
 ## Enemigos
 
-| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Total |
-|---|---|---|---|---|---|---|
-| 1 | 7 | 7 | 5 | 3 | 0 | 22 |
-| 2 | 7 | 7 | 6 | 3 | 0 | 23 |
-| 3 | 7 | 8 | 6 | 4 | 0 | 25 |
-| 4 | 8 | 8 | 6 | 4 | 0 | 26 |
-| 5 | 8 | 9 | 7 | 4 | 0 | 28 |
-| 6 | 9 | 8 | 7 | 6 | 0 | 30 |
-| 7 | 9 | 7 | 8 | 7 | 0 | 31 |
-| 8 | 9 | 7 | 9 | 8 | 1 | 34 |
-| 9 | 10 | 6 | 9 | 10 | 2 | 37 |
-| 10 | 10 | 6 | 10 | 12 | 3 | 41 |
-| 11 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Ortoedros | Total |
+|---|---|---|---|---|---|---|---|
+| 1 | 7 | 7 | 5 | 3 | 0 | 0 | 22 |
+| 2 | 7 | 7 | 6 | 3 | 0 | 0 | 23 |
+| 3 | 7 | 8 | 6 | 4 | 0 | 1 | 26 |
+| 4 | 8 | 8 | 6 | 4 | 0 | 1 | 27 |
+| 5 | 8 | 9 | 7 | 4 | 0 | 1 | 29 |
+| 6 | 9 | 8 | 7 | 6 | 0 | 2 | 32 |
+| 7 | 9 | 7 | 8 | 7 | 0 | 2 | 33 |
+| 8 | 9 | 7 | 9 | 8 | 1 | 2 | 36 |
+| 9 | 10 | 6 | 9 | 10 | 2 | 3 | 40 |
+| 10 | 10 | 6 | 10 | 12 | 3 | 3 | 44 |
+| 11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 En el 11 solo está el jefe: aguanta 100 disparos normales, o 10 del cañón, y cada uno de los suyos
 quita 5 caras.
@@ -60,6 +60,7 @@ quita 5 caras.
 | Octaedro | Amarillo | 5 | 1 | Patrulla todo el mapa y persigue |
 | Dodecaedro | Rojo | 7 | 2 | Patrulla todo el mapa. No dispara: si te ve se lanza contra ti, y cada golpe te aparta |
 | Dodecaedro estrellado | Morado | 7 | 3 | Sabe siempre dónde estás y va a por ti |
+| Ortoedro | Gris azulado | 8 | 1 cada uno, y lanza tres | Largo y muy lento. Flota, se curva para doblar las esquinas y dispara de costado tres proyectiles a la vez, cada 2 segundos |
 
 Cómo reaccionan, y todo lo demás: [MANUAL.md](../../MANUAL.md).
 

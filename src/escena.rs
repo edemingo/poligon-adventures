@@ -220,6 +220,8 @@ const PROPIA: V3 = [0.0, 1.0, 0.0];
 const ESQUINAS: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 /// Lo mismo, si solo es un borde el lado que no toca a la primera esquina.
 const BORDE: [V3; 3] = [[1.0; 3], [0.0, 1.0, 1.0], [0.0, 1.0, 1.0]];
+/// Y lo mismo, si no lo es ninguno.
+const SIN_BORDE: [V3; 3] = [[1.0; 3]; 3];
 /// Se suma al brillo de una cara que se ha perdido: se pinta oscura.
 const PERDIDA: f32 = 2.0;
 
@@ -880,11 +882,14 @@ fn poner_haz(malla: &mut Malla, jefe: &Jefe) {
 
 /// Un cristal es transparente: sus caras se dibujan aparte, las de detrás primero.
 fn poner_cuerpo(malla: &mut Malla, cuerpo: &Cuerpo, color: V3, brillo: f32) {
-    let centro = cuerpo.centro();
-    for t in cuerpo.solido.triangulos() {
-        let bordes = if t.abanico { BORDE } else { ESQUINAS };
+    for t in cuerpo.triangulos() {
+        let bordes = match (t.liso, t.abanico) {
+            (true, _) => SIN_BORDE,
+            (_, true) => BORDE,
+            _ => ESQUINAS,
+        };
         let brillo = if t.viva { brillo } else { brillo + PERDIDA };
-        malla.triangulo(t.esquinas.map(|v| suma(v, centro)), color, brillo, bordes);
+        malla.triangulo(t.esquinas, color, brillo, bordes);
     }
 }
 
@@ -936,8 +941,18 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
     let mut senales = Vec::new();
     for e in &mundo.enemigos {
         // El resplandor se vería a través de los muros, y los delataría.
+        let centros = e.cuerpo.centros();
+        let (brillo, halo) = if e.tipo.es_largo() {
+            (0.5, 3.4)
+        } else {
+            (0.7, 2.6)
+        };
+        for centro in &centros {
+            if se_ven(&mundo.tablero, camara.ojo, *centro) {
+                cuerpo(*centro, rgb(e.color), brillo * e.brillo(), halo);
+            }
+        }
         if se_ven(&mundo.tablero, camara.ojo, e.cuerpo.centro()) {
-            cuerpo(e.cuerpo.centro(), rgb(e.color), 0.7 * e.brillo(), 2.6);
             senales.extend(e.atencion.senal().map(|s| (e.cuerpo.centro(), s)));
         }
     }

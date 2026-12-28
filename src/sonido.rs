@@ -59,12 +59,13 @@ pub enum Sonido {
     LevitaJefe,
     /// Un hexaedro que pasa flotando.
     LevitaHexaedro,
+    LevitaOrtoedro,
 }
 
 use Sonido::*;
 
 /// En el mismo orden que el enumerado.
-pub const SONIDOS: [Sonido; 30] = [
+pub const SONIDOS: [Sonido; 31] = [
     TiroNormal,
     TiroRapido,
     TiroTridente,
@@ -95,6 +96,7 @@ pub const SONIDOS: [Sonido; 30] = [
     PasoEstrellado,
     LevitaJefe,
     LevitaHexaedro,
+    LevitaOrtoedro,
 ];
 
 /// Algo que ha sonado en el mundo.
@@ -368,6 +370,13 @@ fn fabricar(sonido: Sonido) -> Vec<f32> {
             .acabada(0.10),
         // Un transformador eléctrico: más grave que el tetraedro, algo áspero y con un temblor
         // rápido. También encaja con el siguiente.
+        // Como las máquinas de un barco.
+        LevitaOrtoedro => Onda::new(1.2)
+            .tono(0.0, 82.0, 82.0, 1e6, 0.7, 0.15)
+            .tono(0.0, 88.0, 88.0, 1e6, 0.4, 0.15)
+            .tono(0.0, 164.0, 164.0, 1e6, 0.3, 0.0)
+            .ola()
+            .acabada(0.032),
         LevitaHexaedro => Onda::new(1.2)
             .tono(0.0, 120.0, 120.0, 1e6, 0.6, 0.12)
             .tono(0.0, 130.0, 130.0, 1e6, 0.35, 0.12)
@@ -740,6 +749,22 @@ mod tests {
             (a.min(f), b.max(f))
         });
         assert!(mas < menos * 1.15, "{menos} {mas}");
+    }
+
+    #[test]
+    fn los_ortoedros_zumban_mas_grave_que_los_hexaedros_y_sin_cortes() {
+        let [orto, hexa] = [LevitaOrtoedro, LevitaHexaedro].map(fabricar);
+        let paso = fuerza(&fabricar(Paso));
+        println!("{} {}", fuerza(&orto) / paso, agudeza(&orto));
+        assert!(agudeza(&orto) * 1.3 < agudeza(&hexa));
+        assert!(fuerza(&orto) * 2f32.sqrt() < paso * 0.95);
+        let medio = orto.len() / 2;
+        let seguido: Vec<_> = (0..medio).map(|i| orto[i] + orto[i + medio]).collect();
+        let latidos = seguido.chunks(RITMO / 5).map(fuerza);
+        let (menos, mas) = latidos.fold((f32::MAX, 0.0), |(a, b): (f32, f32), f| {
+            (a.min(f), b.max(f))
+        });
+        assert!(mas < menos * 1.25, "{menos} {mas}");
     }
 
     #[test]

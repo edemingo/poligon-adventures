@@ -1,8 +1,9 @@
 //! Los enemigos: qué tipos hay, qué ven y qué deciden hacer.
 
 use crate::atencion::{Atencion, DUDA};
+use crate::barra::{Barra, LARGO, MEDIO_ANCHO, PARTES, SEPARADO, Vuelta};
 use crate::config::Config;
-use crate::cuerpo::{Cuerpo, ESCALON, HOLGURA, Obstaculos};
+use crate::cuerpo::{Cuerpo, ESCALON, HOLGURA, Obstaculos, TERCIOS};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
 use crate::sonido::Sonido;
@@ -16,15 +17,17 @@ pub enum Tipo {
     Dodecaedro,
     Estrellado,
     GranEstrellado,
+    Ortoedro,
 }
 
-pub const TIPOS: [Tipo; 6] = [
+pub const TIPOS: [Tipo; 7] = [
     Tipo::Tetraedro,
     Tipo::Hexaedro,
     Tipo::Octaedro,
     Tipo::Dodecaedro,
     Tipo::Estrellado,
     Tipo::GranEstrellado,
+    Tipo::Ortoedro,
 ];
 
 impl Tipo {
@@ -37,6 +40,7 @@ impl Tipo {
             Self::Dodecaedro => "dodecaedros",
             Self::Estrellado => "estrellados",
             Self::GranEstrellado => "grandes-estrellados",
+            Self::Ortoedro => "ortoedros",
         }
     }
 
@@ -48,6 +52,7 @@ impl Tipo {
             Self::Dodecaedro => (Forma::dodecaedro(), 0.42),
             Self::Estrellado => (Forma::estrellado(), 0.52),
             Self::GranEstrellado => (Forma::gran_estrellado(), 0.56),
+            Self::Ortoedro => (Forma::ortoedro(), 1.0),
         };
         Solido::new(forma, radio)
     }
@@ -61,13 +66,14 @@ impl Tipo {
             Self::Dodecaedro => 0.78,
             Self::Estrellado => 0.7,
             Self::GranEstrellado => 0.6,
+            Self::Ortoedro => 0.55,
         }
     }
 
     /// Cómo suena al rodar; los que flotan no dan pasos. También, su tono.
     pub fn paso(self) -> Option<(Sonido, f32)> {
         match self {
-            Self::Tetraedro | Self::Hexaedro => None,
+            Self::Tetraedro | Self::Hexaedro | Self::Ortoedro => None,
             Self::Octaedro => Some((Sonido::PasoOctaedro, 1.0)),
             Self::Dodecaedro => Some((Sonido::PasoDodecaedro, 1.0)),
             Self::Estrellado => Some((Sonido::PasoEstrellado, 1.0)),
@@ -75,11 +81,12 @@ impl Tipo {
         }
     }
 
-    /// Lo que se oye al moverse los que flotan sobre una punta, en vez de rodar.
+    /// Lo que se oye al moverse los que flotan, en vez de rodar.
     pub fn zumbido(self) -> Option<Sonido> {
         match self {
             Self::Tetraedro => Some(Sonido::Levita),
             Self::Hexaedro => Some(Sonido::LevitaHexaedro),
+            Self::Ortoedro => Some(Sonido::LevitaOrtoedro),
             _ => None,
         }
     }
@@ -97,6 +104,11 @@ impl Tipo {
     /// Los que no disparan: se lanzan contra el jugador.
     pub fn embiste(self) -> bool {
         self == Self::Dodecaedro
+    }
+
+    /// Los largos, que se curvan en las esquinas y disparan de costado tres proyectiles a la vez.
+    pub fn es_largo(self) -> bool {
+        self == Self::Ortoedro
     }
 
     /// Los que buscan al jugador aunque no lo vean.
@@ -131,6 +143,22 @@ const REFUGIO: f32 = 12.0;
 const MARGEN: f32 = 0.1;
 /// Segundos después de recibir un disparo en los que tiene preferencia para responder.
 const RESPUESTA: f32 = 5.0;
+
+/// El ortoedro: huecos a los que se planta para ponerse de costado, y segundos que se mueve a otro
+/// sitio si donde está no puede girarse.
+const ALCANCE: f32 = 6.0;
+const DESENCAJARSE: f32 = 3.0;
+/// Lo de lado que tiene que tener al jugador un cañón para dispararle: el coseno del ángulo que forma
+/// con el cuerpo, como mucho.
+const COSTADO: f32 = 0.77;
+/// Huecos de más que tiene que ahorrar para ponerse a andar hacia atrás.
+const CAMBIAR: f32 = 1.0;
+/// A cuántos huecos de la punta su propio cuerpo empieza a estorbarle.
+const PROPIO: f32 = 1.2;
+/// Segundos sin poder moverse hasta que se deja rozar.
+const TRABADO: f32 = 3.0;
+/// Lo que se separa de su propio cuerpo al dar la vuelta.
+const GIRO: f32 = 1.0;
 
 /// Lo que los enemigos saben del jugador; no hay si está eliminado o en la zona segura.
 #[derive(Clone, Copy)]
@@ -177,6 +205,12 @@ pub struct Enemigo {
     recalcular: f32,
     descanso: f32,
     atascado: f32,
+    /// Segundos que le quedan de buscar un sitio donde girarse, si es largo.
+    encajado: f32,
+    /// Si alguien le ha cortado el paso y tiene que salir por el otro lado.
+    retrocede: bool,
+    /// Segundos que lleva sin poder dar un paso.
+    trabado: f32,
 }
 
 /// Si dos puntos se ven, sin muros de por medio.
@@ -200,6 +234,15 @@ fn pasa_por([x, z]: [f32; 2], hasta: [f32; 2], estorban: &[([f32; 2], f32)]) -> 
         let parte = ((px - x) * dx + (pz - z) * dz) / (dx * dx + dz * dz).max(1e-6);
         let parte = parte.min(1.0);
         parte > 0.0 && separacion([x + dx * parte, z + dz * parte], [*px, *pz]) < *margen
+    })
+}
+
+/// Si un punto de un ortoedro, al pasar de un sitio a otro, choca con alguien. De quien ya tiene pegado
+/// se puede alejar.
+fn choca_barra(antes: [f32; 2], ahora: [f32; 2], pies: f32, otros: &Obstaculos) -> bool {
+    otros.iter().any(|(otro, suyos)| {
+        let d = separacion(ahora, *otro);
+        (suyos - pies).abs() < 0.6 && d < HOLGURA + 0.14 && d < separacion(antes, *otro)
     })
 }
 
@@ -252,7 +295,9 @@ impl Enemigo {
         let clase = &config.clases[tipo as usize];
         Self {
             tipo,
-            cuerpo: if tipo.zumbido().is_some() {
+            cuerpo: if tipo.es_largo() {
+                Cuerpo::largo(tipo.solido(), Barra::new(sitio, 0.0))
+            } else if tipo.zumbido().is_some() {
                 Cuerpo::flotante(tipo.solido(), sitio)
             } else {
                 Cuerpo::new(tipo.solido(), sitio)
@@ -269,7 +314,11 @@ impl Enemigo {
                 config.velocidad * (1.0 - lentitud / 100.0)
             },
             vision: config.vision_enemigos,
-            cadencia: config.espera_enemigos,
+            cadencia: if tipo.es_largo() {
+                config.espera_ortoedros
+            } else {
+                config.espera_enemigos
+            },
             zona: (tipo == Tipo::Hexaedro).then_some((sitio, config.zona_hexaedros)),
             ruta: Vec::new(),
             ve: false,
@@ -288,7 +337,22 @@ impl Enemigo {
             // Cada uno empieza su ronda en un momento, para no calcularlas todas a la vez.
             descanso: (sitio[0] * 0.37 + sitio[1] * 0.61).fract(),
             atascado: 0.0,
+            encajado: 0.0,
+            retrocede: false,
+            trabado: 0.0,
         }
+    }
+
+    /// Un ortoedro en un sitio, hacia donde quepa; `None` si no cabe.
+    pub fn largo(sitio: [f32; 2], config: &Config, tablero: &Tablero) -> Option<Self> {
+        use std::f32::consts::FRAC_PI_4;
+        // Mejor por los pasillos que en diagonal.
+        let barra = ([0.0, 2.0, 1.0, 3.0].into_iter())
+            .map(|i| Barra::new(sitio, i * FRAC_PI_4))
+            .find(|b| b.linea().all(|p| tablero.cabe_ancho(p)))?;
+        let mut nuevo = Self::new(Tipo::Ortoedro, sitio, config);
+        nuevo.cuerpo.barra = Some(barra);
+        Some(nuevo)
     }
 
     /// Lo cargado que está, de 0 a 1: es lo que brilla. Si espera su turno, poco.
@@ -405,6 +469,273 @@ impl Enemigo {
 
         self.cuerpo.flotar(segundos);
 
+        if self.tipo.es_largo() {
+            self.navegar(segundos, tablero, jugador, otros, azar);
+        } else {
+            self.moverse(segundos, tablero, jugador, otros, azar);
+        }
+        let dispara = jugador.is_some_and(|j| self.apunta(tablero, j))
+            && self.turno
+            && self.ataca()
+            && self.espera == 0.0;
+        if dispara {
+            self.espera = self.cadencia;
+            self.hostigado = false;
+        }
+        dispara
+    }
+
+    /// De dónde salen sus disparos hacia un punto: del centro, o de los tres cañones del costado que da
+    /// hacia él.
+    pub fn bocas(&self, blanco: V3) -> Vec<V3> {
+        let centro = self.cuerpo.centro();
+        let Some(barra) = &self.cuerpo.barra else {
+            return vec![centro];
+        };
+        (TERCIOS.iter())
+            .map(|t| {
+                let ([x, z], [dx, dz]) = barra.punto(*t);
+                let lado = dx * (blanco[2] - z) - dz * (blanco[0] - x);
+                let fuera = MEDIO_ANCHO.copysign(lado);
+                [x - dz * fuera, centro[1], z + dx * fuera]
+            })
+            .collect()
+    }
+
+    /// Si está en posición de disparar: los largos, con algún cañón que vea al jugador de costado.
+    fn apunta(&self, tablero: &Tablero, jugador: Jugador) -> bool {
+        let Some(barra) = &self.cuerpo.barra else {
+            return true;
+        };
+        (TERCIOS.iter().zip(self.bocas(jugador.centro))).any(|(t, boca)| {
+            let ([x, z], [dx, dz]) = barra.punto(*t);
+            let (hx, hz) = (jugador.sitio[0] - x, jugador.sitio[1] - z);
+            (hx * dx + hz * dz).abs() < COSTADO * hx.hypot(hz)
+                && se_ven(tablero, boca, jugador.centro)
+        })
+    }
+
+    /// Lo que hace el ortoedro: patrulla y persigue como los demás, pero cuando tiene cerca al
+    /// jugador se planta y le ofrece el costado.
+    fn navegar(
+        &mut self,
+        segundos: f32,
+        tablero: &Tablero,
+        jugador: Option<Jugador>,
+        otros: &Obstaculos,
+        azar: &mut Azar,
+    ) {
+        let sitio = self.cuerpo.sitio;
+        self.se_mueve = false;
+        self.recalcular -= segundos;
+        self.encajado = (self.encajado - segundos).max(0.0);
+        let a_tiro =
+            (jugador.filter(|_| self.ve)).filter(|j| separacion(j.sitio, sitio) <= ALCANCE);
+        if let (Some(j), true) = (a_tiro, self.encajado == 0.0) {
+            self.ruta.clear();
+            match self.ofrecer_costado(j, segundos, tablero, otros) {
+                Vuelta::Lista => return,
+                Vuelta::Girando => {
+                    self.se_mueve = true;
+                    return;
+                }
+                // Si ya puede disparar, le vale como está. Si no, sigue su marcha hasta otro sitio.
+                Vuelta::Choca if self.apunta(tablero, j) => return,
+                Vuelta::Choca => self.encajado = DESENCAJARSE,
+            }
+        }
+        let blanco = match self.peligro {
+            // Se le acerca por si gira al llegar a una esquina, pero no hasta quedarse pegado a él.
+            _ if a_tiro.is_some() => {
+                (a_tiro.map(|j| j.sitio)).filter(|j| separacion(*j, sitio) > CERCA + LARGO / 2.0)
+            }
+            Some([x, _, z]) if self.atencion.en_alerta() && !self.ve => Some([x, z]),
+            _ => self.visto,
+        };
+        if let Some(blanco) = blanco {
+            if self.recalcular <= 0.0 {
+                self.recalcular = 2.0 * RECALCULAR;
+                self.trazar(tablero, blanco);
+            }
+        } else if self.ruta.is_empty() {
+            self.descanso -= segundos;
+            if self.descanso <= 0.0 || a_tiro.is_some() {
+                self.descanso = 0.4 + azar.parte();
+                let destino = [tablero.columnas, tablero.filas].map(|t| azar.parte() * t as f32);
+                self.trazar(tablero, destino);
+            }
+        }
+        self.avanzar_barra(segundos, tablero, otros);
+    }
+
+    /// Se gira para que el jugador le quede de lado.
+    fn ofrecer_costado(
+        &mut self,
+        jugador: Jugador,
+        segundos: f32,
+        tablero: &Tablero,
+        otros: &Obstaculos,
+    ) -> Vuelta {
+        let [x, z] = self.cuerpo.sitio;
+        let (dx, dz) = (jugador.sitio[0] - x, jugador.sitio[1] - z);
+        let pies = self.cuerpo.pies;
+        let cabe =
+            |antes, ahora| tablero.cabe_ancho(ahora) && !choca_barra(antes, ahora, pies, otros);
+        // Las puntas van tan deprisa como cuando avanza.
+        let paso = self.rapidez * segundos / (LARGO / 2.0);
+        let Some(barra) = &mut self.cuerpo.barra else {
+            return Vuelta::Lista;
+        };
+        let vuelta = barra.girar(dx.atan2(-dz), paso, |p| tablero.pasa_ancho(p), cabe);
+        self.cuerpo.sitio = barra.centro();
+        vuelta
+    }
+
+    /// Busca el camino a un sitio, por delante o por detrás: lo que esté más cerca.
+    fn trazar(&mut self, tablero: &Tablero, destino: [f32; 2]) {
+        self.ruta.clear();
+        let Some(barra) = &mut self.cuerpo.barra else {
+            return;
+        };
+        // Su propio cuerpo también estorba: si no, se plegaría sobre sí mismo. Si no encuentra salida,
+        // maniobra más pegado a él.
+        let (giro, de_lado) = if self.trabado < TRABADO {
+            (GIRO + 0.05, -0.15)
+        } else {
+            (0.7, -0.5)
+        };
+        let cuerpo: Vec<_> = barra.linea().step_by(2).collect();
+        let lejos = PROPIO * PARTES as f32 / LARGO / 2.0;
+        let caminos = [false, true].map(|al_reves| {
+            let mut suyo = cuerpo.clone();
+            if al_reves {
+                suyo.reverse();
+            }
+            let punta = suyo[0];
+            let frente = [0, 1].map(|i| punta[i] - suyo[1][i]);
+            let largo = frente[0].hypot(frente[1]).max(1e-6);
+            let resto = suyo.split_off(lejos.ceil() as usize);
+            let libre = |p: [f32; 2]| {
+                // Ni sale hacia atrás: antes tiene que ponerse de lado.
+                let avanza = (p[0] - punta[0]) * frente[0] + (p[1] - punta[1]) * frente[1];
+                (avanza > de_lado * largo * separacion(p, punta) || separacion(p, punta) > GIRO)
+                    && resto.iter().all(|q| separacion(p, *q) > giro)
+            };
+            let camino = tablero.camino_ancho(punta, destino, libre);
+            let cuesta = camino.len() as f32 / tablero.divisiones as f32;
+            (camino, cuesta)
+        });
+        let [(delante, a), (detras, b)] = caminos;
+        let sigue = a <= b + CAMBIAR && !self.retrocede;
+        if detras.is_empty() || !delante.is_empty() && sigue {
+            self.ruta = delante;
+        } else {
+            barra.invertir(|p| tablero.pasa_ancho(p));
+            self.ruta = detras;
+        }
+        if !self.ruta.is_empty() {
+            self.retrocede = false;
+        }
+    }
+
+    /// Lleva la parte delantera por la ruta.
+    fn avanzar_barra(&mut self, segundos: f32, tablero: &Tablero, otros: &Obstaculos) {
+        let Some(barra) = &mut self.cuerpo.barra else {
+            return;
+        };
+        let punta = barra.puntas()[0];
+        let detras = (PROPIO * PARTES as f32 / LARGO).ceil() as usize;
+        let propio: Vec<_> = (barra.linea().skip(detras).step_by(2))
+            .map(|p| (p, GIRO))
+            .collect();
+        // Hacia atrás nunca: volvería por encima de sí mismo.
+        let atras = barra.punto(0.0).1;
+        let avanza = |[x, z]: [f32; 2]| {
+            let (dx, dz) = (x - punta[0], z - punta[1]);
+            dx * atras[0] + dz * atras[1] < 0.2 * dx.hypot(dz)
+        };
+        let vista = self.ruta.len().min(12);
+        let directo = (0..vista).rev().find(|i| {
+            avanza(self.ruta[*i])
+                && tablero.recto_ancho(punta, self.ruta[*i])
+                && !pasa_por(punta, self.ruta[*i], &propio)
+        });
+        self.ruta.drain(..directo.unwrap_or(0));
+        if (self.ruta.first()).is_some_and(|p| separacion(*p, punta) < 0.02) {
+            self.ruta.remove(0);
+        }
+        let Some(destino) = self.ruta.first() else {
+            self.trabado = (self.trabado + segundos).min(TRABADO + 1.0);
+            self.atascado = 0.0;
+            return;
+        };
+        let falta = separacion(*destino, punta).max(1e-4);
+        let parte = (self.rapidez * segundos / falta).min(1.0);
+        let paso = [0, 1].map(|i| (destino[i] - punta[i]) * parte);
+        // Si una esquina no lo deja, por el eje que pueda.
+        let distancia = falta * parte;
+        let por_eje = [0, 1].map(|i| {
+            let mut nueva = punta;
+            nueva[i] += (destino[i] - punta[i]).clamp(-distancia, distancia);
+            nueva
+        });
+        let nuevas = [
+            [punta[0] + paso[0], punta[1] + paso[1]],
+            por_eje[0],
+            por_eje[1],
+        ];
+        // Entre dos cuadros por los que cabe justo, roza un poco la esquina. Y de donde ya no debería
+        // estar siempre puede salir.
+        let cabe = |sitio| tablero.tope(sitio, SEPARADO - 0.04) == 0.0;
+        let pies = self.cuerpo.pies;
+        let nueva = nuevas.into_iter().find(|nueva| {
+            separacion(*nueva, punta) > 1e-3
+                && (avanza(*nueva) || *nueva == nuevas[0])
+                && (cabe(*nueva) || !cabe(punta))
+                && !choca_barra(punta, *nueva, pies, otros)
+        });
+        if let Some(nueva) = nueva {
+            let antes = barra.clone();
+            barra.seguir(nueva, |p| tablero.pasa_ancho(p));
+            // Al enderezarse, el resto del cuerpo también se puede arrimar a alguien. Si dos se
+            // bloquean el uno al otro, al rato se dejan rozar para soltarse.
+            let aprieta = self.trabado < TRABADO
+                && otros.iter().any(|(otro, suyos)| {
+                    let a = |barra: &Barra| separacion(barra.mas_cerca(*otro).0, *otro);
+                    (suyos - pies).abs() < 0.6 && a(barra) < 0.6 && a(barra) < a(&antes) - 1e-4
+                });
+            // Ni se pliega sobre sí mismo.
+            let [ahora, previa] = [&*barra, &antes].map(|b| b.apretura(PARTES / 4));
+            let pliega = ahora < 0.6 && ahora < previa;
+            if aprieta || pliega {
+                *barra = antes;
+            } else {
+                self.cuerpo.sitio = barra.centro();
+                self.se_mueve = true;
+                self.atascado = 0.0;
+                // Poco a poco: con un solo paso no se suelta.
+                self.trabado = (self.trabado - segundos / 2.0).max(0.0);
+            }
+        }
+        if !self.se_mueve {
+            self.trabado = (self.trabado + segundos).min(TRABADO + 1.0);
+            self.atascado += segundos;
+            if self.atascado > 1.0 {
+                self.atascado = 0.0;
+                self.ruta.clear();
+                self.retrocede = true;
+            }
+        }
+    }
+
+    fn moverse(
+        &mut self,
+        segundos: f32,
+        tablero: &Tablero,
+        jugador: Option<Jugador>,
+        otros: &Obstaculos,
+        azar: &mut Azar,
+    ) {
         let destino = self.decidir(segundos, tablero, jugador, otros, azar);
         let antes = self.cuerpo.sitio;
         if let Some(destino) = destino {
@@ -424,23 +755,18 @@ impl Enemigo {
             self.atascado = 0.0;
             self.ruta.clear();
         }
-        let dispara = jugador.is_some() && self.turno && self.ataca() && self.espera == 0.0;
-        if dispara {
-            self.espera = self.cadencia;
-            self.hostigado = false;
-        }
-        dispara
     }
 
     fn mirar(&mut self, segundos: f32, tablero: &Tablero, jugador: Option<Jugador>) {
         let veia = self.ve;
         // El que embiste y ya lo perseguía no se para a pensarlo otra vez.
         let sigue = self.tipo.embiste() && self.visto.is_some();
-        let centro = self.cuerpo.centro();
+        let centros = self.cuerpo.centros();
         let alerta = self.atencion.en_alerta();
         let vision = self.vision * if alerta { ATENTO } else { 1.0 };
         self.ve = jugador.is_some_and(|j| {
-            separacion(j.sitio, self.cuerpo.sitio) <= vision && se_ven(tablero, centro, j.centro)
+            separacion(j.sitio, self.cuerpo.sitio) <= vision
+                && centros.iter().any(|c| se_ven(tablero, *c, j.centro))
         });
         if self.ve {
             self.visto = jugador.map(|j| j.sitio);

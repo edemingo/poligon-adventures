@@ -649,6 +649,18 @@ impl Juego {
                 e.cuerpo.sitio,
             );
             let punto = centro + sitio * (RADIO - 6.0);
+            // El que es largo, con su forma.
+            if let (true, Some(barra)) = (cerca, &e.cuerpo.barra) {
+                let en = |sitio| {
+                    let (yo, frente) = (self.mundo.cuerpo.sitio, self.camara.frente);
+                    centro + en_radar(yo, frente, self.config.radar, sitio).0 * (RADIO - 6.0)
+                };
+                let linea: Vec<_> = barra.linea().step_by(4).map(en).collect();
+                for (grueso, color) in [(7.0, Color32::BLACK), (5.0, opaco(e.color))] {
+                    pintor.line(linea.clone(), Stroke::new(grueso, color));
+                }
+                continue;
+            }
             let radio = if cerca { 4.5 } else { 3.0 };
             pintor.circle_filled(punto, radio + 1.0, Color32::BLACK);
             pintor.circle_filled(punto, radio, opaco(e.color));

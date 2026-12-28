@@ -2,6 +2,7 @@
 
 use crate::armas::{Arma, Arsenal, Ayuda, PREMIOS, Premio};
 use crate::atencion::Atencion;
+use crate::barra::LARGO;
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
 use crate::enemigos::{Enemigo, Jugador, TIPOS, Tipo, repartir_turnos, se_ven};
@@ -308,8 +309,13 @@ impl Mundo {
     pub fn new(config: &Config, tablero: Tablero) -> Self {
         let mut sitios = huecos(&tablero, 1.5);
         let dianas = coger(&mut sitios, config.dianas, 0.0, &tablero, "dianas");
-        let mut enemigos = Vec::new();
+        // Los largos, primero: necesitan más sitio.
+        let largos = config.clases[Tipo::Ortoedro as usize].cuantos;
+        let mut enemigos = coger_largos(&mut sitios, largos, config, &tablero);
         for (clase, tipo) in config.clases.iter().zip(TIPOS) {
+            if tipo.es_largo() {
+                continue;
+            }
             let lejos = LEJOS_DE_LA_SALIDA;
             let sitios = coger(&mut sitios, clase.cuantos, lejos, &tablero, tipo.nombre());
             enemigos.extend((sitios.into_iter()).map(|sitio| Enemigo::new(tipo, sitio, config)));
@@ -470,18 +476,23 @@ impl Mundo {
 
     /// Enciende el suelo alrededor del icosaedro y de los enemigos que no están muy lejos.
     fn alumbrar(&mut self, segundos: f32) {
-        let foco = |cuerpo: &Cuerpo, color: u32| Foco {
-            sitio: cuerpo.sitio,
-            pies: cuerpo.pies,
-            color,
-        };
-        let propio = (self.vivo()).then(|| foco(&self.cuerpo, self.color));
+        let propio = (self.vivo()).then_some(Foco {
+            sitio: self.cuerpo.sitio,
+            pies: self.cuerpo.pies,
+            color: self.color,
+        });
         self.huella.avanzar(segundos, &self.tablero, propio);
         let [x, z] = self.cuerpo.sitio;
         let cerca = |c: &Cuerpo| (c.sitio[0] - x).hypot(c.sitio[1] - z) < HUELLAS_LEJOS;
         let suyos = (self.enemigos.iter())
             .filter(|e| cerca(&e.cuerpo))
-            .map(|e| foco(&e.cuerpo, e.color));
+            .flat_map(|e| {
+                (e.cuerpo.sitios().into_iter()).map(|sitio| Foco {
+                    sitio,
+                    pies: e.cuerpo.pies,
+                    color: e.color,
+                })
+            });
         (self.huella_enemigos).avanzar(segundos, &self.tablero, suyos);
     }
 
@@ -535,7 +546,7 @@ impl Mundo {
         self.empujado.1 -= dura;
         paso = [0, 1].map(|i| paso[i] + rumbo[i] * dura);
         let otros: Vec<_> = (self.enemigos.iter())
-            .map(|e| (e.cuerpo.sitio, e.cuerpo.pies))
+            .flat_map(|e| e.cuerpo.estorbos())
             .collect();
         let tope = |sitio| self.tablero.tope(sitio, CUERPO);
         self.cuerpo.mover(paso, segundos, tope, &otros);
@@ -755,7 +766,7 @@ impl Mundo {
         for i in 0..enemigos.len() {
             let mut otros: Vec<_> = (enemigos.iter().enumerate())
                 .filter(|(j, _)| *j != i)
-                .map(|(_, e)| (e.cuerpo.sitio, e.cuerpo.pies))
+                .flat_map(|(_, e)| e.cuerpo.estorbos())
                 .collect();
             if self.vivo() {
                 otros.push((self.cuerpo.sitio, self.cuerpo.pies));
@@ -771,9 +782,14 @@ impl Mundo {
             }
             if let (true, Some(jugador)) = (dispara, jugador) {
                 let centro = e.cuerpo.centro();
-                let mut disparo = Disparo::enemigo(centro, jugador.centro, e.color, e.dano);
-                disparo.frena = e.tipo.frena();
-                self.disparos.push(disparo);
+                for boca in e.bocas(jugador.centro) {
+                    let mut disparo = Disparo::enemigo(boca, jugador.centro, e.color, e.dano);
+                    disparo.frena = e.tipo.frena();
+                    self.disparos.push(disparo);
+                    if e.tipo.es_largo() {
+                        self.destello(boca, e.color, 0.45);
+                    }
+                }
                 self.suena(Sonido::TiroEnemigo, centro, e.tipo.tono());
             }
         }
@@ -863,7 +879,7 @@ impl Mundo {
     fn que_hay(&self, punto: V3, margen: f32) -> Option<Blanco> {
         let [x, y, z] = punto;
         let cerca = |centro: V3, radio: f32| largo(resta(punto, centro)) < radio + margen;
-        let enemigo = |e: &Enemigo| cerca(e.cuerpo.centro(), IMPACTO);
+        let enemigo = |e: &Enemigo| e.cuerpo.toca(punto, IMPACTO, margen);
         let diana = |[a, b]: &[f32; 2]| cerca([*a, ALTURA_DIANA, *b], RADIO_DIANA);
         if (self.jefe.iter()).any(|j| cerca(j.centro, IMPACTO_JEFE)) {
             Some(Blanco::Jefe)
@@ -911,7 +927,7 @@ impl Mundo {
             return;
         }
         for e in &mut self.enemigos {
-            let centro = e.cuerpo.centro();
+            let centro = e.cuerpo.mas_cerca(d.sitio);
             if largo(resta(centro, d.sitio)) < ROZA && se_ven(&self.tablero, d.sitio, centro) {
                 e.recibir(suma(d.origen, d.desvio), self.config.alerta_enemigos);
             }
@@ -962,7 +978,7 @@ impl Mundo {
                 let origen = suma(d.origen, d.desvio);
                 self.enemigos[i].recibir(origen, self.config.alerta_enemigos);
                 for _ in 0..d.impactos {
-                    self.herir_enemigo(i, por(d.rumbo, -1.0));
+                    self.herir_enemigo(i, por(d.rumbo, -1.0), d.sitio);
                     if self.enemigos.len() < habia {
                         break;
                     }
@@ -1070,16 +1086,18 @@ impl Mundo {
         }
     }
 
-    fn herir_enemigo(&mut self, i: usize, desde: V3) {
+    /// Un impacto que viene de una dirección y da en un punto.
+    fn herir_enemigo(&mut self, i: usize, desde: V3, punto: V3) {
         let e = &mut self.enemigos[i];
         let (centro, color) = (e.cuerpo.centro(), e.color);
         // Como al jugador: solo lo elimina un impacto cuando ya no le quedaban caras.
         let caras: Vec<_> = (0..self.dano)
-            .map_while(|_| e.cuerpo.solido.perder(desde))
+            .map_while(|_| e.cuerpo.perder(desde, punto))
             .collect();
         if caras.is_empty() {
-            self.enemigos.remove(i);
-            self.reventar(centro, color);
+            for parte in self.enemigos.remove(i).cuerpo.centros() {
+                self.reventar(parte, color);
+            }
         }
         for (sitio, normal) in caras {
             self.saltar_cara(suma(centro, sitio), normal, color);
@@ -1208,6 +1226,40 @@ fn coger(
     cogidos
 }
 
+/// Los ortoedros, donde quepan enteros. Quita de la lista los sitios que ocupan.
+fn coger_largos(
+    sitios: &mut Vec<[f32; 2]>,
+    cuantos: usize,
+    config: &Config,
+    tablero: &Tablero,
+) -> Vec<Enemigo> {
+    let mut cogidos: Vec<Enemigo> = Vec::new();
+    if cuantos == 0 {
+        return cogidos;
+    }
+    let anchurosos = tablero.anchurosos();
+    let comunicado = |[x, z]: [f32; 2]| {
+        let [c, f] = [x, z].map(|n| (n * tablero.divisiones as f32) as usize);
+        anchurosos[f * tablero.ancho() + c]
+    };
+    for lejos in [LEJOS_DE_LA_SALIDA + LARGO / 2.0, 0.0] {
+        while cogidos.len() < cuantos {
+            let nuevo = (sitios.iter())
+                .filter(|s| de_la_salida(tablero, **s) >= lejos && comunicado(**s))
+                .find_map(|s| Enemigo::largo(*s, config, tablero));
+            let Some(nuevo) = nuevo else { break };
+            let [x, z] = nuevo.cuerpo.sitio;
+            sitios.retain(|s| (s[0] - x).hypot(s[1] - z) > LARGO);
+            cogidos.push(nuevo);
+        }
+    }
+    if cogidos.len() < cuantos {
+        let nombre = Tipo::Ortoedro.nombre();
+        eprintln!("aviso: solo caben {} {nombre} de {cuantos}", cogidos.len());
+    }
+    cogidos
+}
+
 /// Hasta dónde se puede alejar la cámara de un punto sin que un muro la tape.
 pub fn despejado(tablero: &Tablero, desde: V3, rumbo: V3, distancia: f32) -> f32 {
     let mut d = RADIO;
@@ -1226,6 +1278,7 @@ mod tests {
     use super::*;
     use crate::armas::ARMAS;
     use crate::atencion::Senal;
+    use crate::barra::{MEDIO_ANCHO, PARTES};
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
     const DT: f32 = 1.0 / 60.0;
@@ -1480,15 +1533,15 @@ mod tests {
 
     #[test]
     fn un_enemigo_pierde_dos_caras_por_disparo_y_cae_con_uno_mas() {
-        for (tipo, caras) in TIPOS.into_iter().zip([4, 6, 8, 12, 12, 20]) {
+        for (tipo, caras) in TIPOS.into_iter().zip([4, 6, 8, 12, 12, 20, 14]) {
             let mut m = con_enemigo("", tipo, [5.5, 2.5]);
             m.enemigos[0].cuerpo.solido.asentar(9.0);
             for disparos in 1..=caras / 2 {
-                m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+                m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
                 assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), caras - 2 * disparos);
             }
             assert!(m.fin().is_none());
-            m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+            m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
             pasar(&mut m, 1.0, Ordenes::default());
             assert_eq!(m.fin(), Some(Final::Victoria));
         }
@@ -1506,7 +1559,7 @@ mod tests {
         while !m.enemigos.is_empty() {
             pasar(&mut m, 1.0, Ordenes::default());
             assert!(m.fin().is_none());
-            m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+            m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
         }
         pasar(&mut m, 2.0, Ordenes::default());
         assert_eq!((m.fin(), m.dianas.len()), (Some(Final::Victoria), 5));
@@ -1528,9 +1581,9 @@ mod tests {
         for _ in 0..3 {
             m.enemigos[0].cuerpo.solido.perder([0.0, 0.0, 1.0]);
         }
-        m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+        m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
         assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 0);
-        m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+        m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
         assert!(m.enemigos.is_empty());
     }
 
@@ -1827,7 +1880,7 @@ mod tests {
         ] {
             let mut m = con_enemigo("", tipo, [5.5, 1.5]);
             while m.enemigos[0].cuerpo.solido.quedan() > 0 {
-                m.herir_enemigo(0, [0.0, 0.0, 1.0]);
+                m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
             }
             let mira = apunta(&m, m.enemigos[0].cuerpo.centro());
             let ordenes = Ordenes {
@@ -2450,7 +2503,8 @@ mod tests {
     fn todos_pasan_por_encima_de_los_obstaculos_a_su_velocidad() {
         // Una fila de obstáculos de lado a lado: para llegar hay que subirse a ella.
         let mapa = (1..=11).map(|c| format!("o{c},5 ")).collect::<String>();
-        for tipo in TIPOS {
+        // El ortoedro no salta.
+        for tipo in TIPOS.into_iter().filter(|t| !t.es_largo()) {
             let mut m = mundo(&mapa);
             m.cuerpo.sitio = [5.5, 8.5];
             // El hexaedro solo cruza si su zona llega al otro lado.
@@ -2879,9 +2933,12 @@ mod tests {
         for clase in &mut config.clases {
             clase.cuantos = 3;
         }
+        config.clases[Tipo::Ortoedro as usize].cuantos = 1;
         let tablero = Tablero::new(&config, None).unwrap();
         let mut m = Mundo::new(&config, tablero);
-        assert_eq!(m.enemigos.len(), 18);
+        // Con los muros al azar, el largo puede no caber.
+        let largos = (m.enemigos.iter()).filter(|e| e.tipo.es_largo()).count();
+        assert_eq!(m.enemigos.len(), 18 + largos);
         for i in 0..1800 {
             let frente = (i / 90) as f32;
             let ordenes = Ordenes {
@@ -2895,11 +2952,155 @@ mod tests {
                 let c = &e.cuerpo;
                 assert!(m.tablero.tope(c.sitio, CUERPO) <= c.pies + 1e-3);
                 for otro in &m.enemigos[..n] {
-                    let d = separacion(c.sitio, otro.cuerpo.sitio);
+                    // El largo es siempre el primero.
+                    let suyo = otro.cuerpo.mas_cerca(c.centro());
+                    let d = separacion(c.sitio, [suyo[0], suyo[2]]);
                     let alturas = (c.pies - otro.cuerpo.pies).abs();
-                    assert!(d > 0.6 || alturas > 0.3, "{d}");
+                    let tope = if otro.tipo.es_largo() { 0.44 } else { 0.6 };
+                    assert!(d > tope || alturas > 0.3, "{d}");
                 }
             }
         }
+    }
+
+    /// Lo que se salen de los pasillos los puntos de un ortoedro, y si está muy doblado.
+    fn vigilar_barra(m: &Mundo, e: &Enemigo) -> bool {
+        let barra = e.cuerpo.barra.as_ref().unwrap();
+        for p in barra.linea() {
+            assert!(m.tablero.tope(p, MEDIO_ANCHO - 0.02) < 0.05, "{p:?}");
+        }
+        // Ni se pliega sobre sí mismo.
+        assert!(barra.apretura(PARTES) > 0.45, "{:?}", barra.linea().next());
+        let [a, b] = [barra.punto(0.0).1, barra.punto(1.0).1];
+        a[0] * b[0] + a[1] * b[1] < 0.3
+    }
+
+    #[test]
+    fn el_ortoedro_se_pone_de_costado_y_lanza_tres_disparos_cada_dos_segundos() {
+        let mut m = con_enemigo("", Tipo::Ortoedro, [5.5, 5.5]);
+        m.config.sin_dano = true;
+        // De frente no puede disparar: primero se tiene que girar.
+        m.cuerpo.sitio = [10.0, 5.5];
+        let mut salvas = Vec::new();
+        let mut antes = 0;
+        while m.reloj < 12.0 {
+            m.avanzar(DT, &Ordenes::default());
+            m.cuerpo.sitio = [10.0, 5.5];
+            if m.disparos.len() > antes {
+                assert_eq!(m.disparos.len(), antes + 3);
+                salvas.push(m.reloj);
+            }
+            antes = m.disparos.len();
+        }
+        assert!((0.7..2.5).contains(&salvas[0]), "{salvas:?}");
+        for par in salvas.windows(2) {
+            assert!((par[1] - par[0] - 2.0).abs() < 0.05, "{salvas:?}");
+        }
+        assert!(salvas.len() >= 5);
+        // Ha quedado de lado, sin moverse del sitio.
+        let [dx, _] = m.enemigos[0].cuerpo.barra.as_ref().unwrap().punto(0.5).1;
+        assert!(dx.abs() < 0.05);
+        cerca(m.enemigos[0].cuerpo.sitio, [5.5, 5.5]);
+        // Cada uno quita una cara, y dan los tres.
+        m.config.sin_dano = false;
+        while m.disparos.is_empty() {
+            m.avanzar(DT, &Ordenes::default());
+        }
+        let quedan = m.cuerpo.solido.quedan();
+        pasar(&mut m, 0.6, Ordenes::default());
+        assert_eq!(m.cuerpo.solido.quedan(), quedan - 3);
+    }
+
+    #[test]
+    fn en_un_pasillo_el_ortoedro_no_dispara_de_frente_pero_doblado_si() {
+        // Un pasillo de un hueco que tuerce: z de 5 a 6, y luego x de 8 a 9 hacia abajo.
+        let mapa = "1-9,5 1-8,7-11 10,5-11";
+        let mut m = con_enemigo(mapa, Tipo::Ortoedro, [2.5, 5.5]);
+        m.config.sin_dano = true;
+        m.cuerpo.sitio = [7.0, 5.5];
+        for _ in 0..240 {
+            m.avanzar(DT, &Ordenes::default());
+            m.cuerpo.sitio = [7.0, 5.5];
+            vigilar_barra(&m, &m.enemigos[0]);
+            assert!(m.enemigos[0].ve && m.disparos.is_empty());
+        }
+        // Al dar la vuelta a la esquina sí: a mitad, tiene de lado parte de sus cañones.
+        let mut m = con_enemigo(mapa, Tipo::Ortoedro, [2.5, 5.5]);
+        m.config.sin_dano = true;
+        m.cuerpo.sitio = [8.5, 10.5];
+        m.enemigos[0].ha_visto([8.5, 9.0]);
+        let mut doblado = false;
+        while !doblado && m.reloj < 40.0 {
+            let antes = m.disparos.len();
+            m.avanzar(DT, &Ordenes::default());
+            m.cuerpo.sitio = [8.5, 10.5];
+            let torcido = vigilar_barra(&m, &m.enemigos[0]);
+            doblado |= torcido && m.disparos.len() == antes + 3;
+        }
+        assert!(doblado);
+    }
+
+    #[test]
+    fn el_ortoedro_pierde_la_cara_en_la_que_le_dan_y_se_le_da_en_todo_su_largo() {
+        for x in [3.9, 5.5, 7.1] {
+            let mut m = con_vista("", Tipo::Ortoedro, [5.5, 2.5], 0.5);
+            m.cuerpo.sitio = [5.5, 6.5];
+            let blanco = [x, m.enemigos[0].cuerpo.centro()[1], 2.5];
+            assert!(m.hay_algo(blanco) && !m.hay_algo([x, blanco[1], 3.0]));
+            assert!(!m.hay_algo([x, blanco[1] + 0.5, 2.5]));
+            let mira = apunta(&m, blanco);
+            m.avanzar(
+                DT,
+                &Ordenes {
+                    disparar: true,
+                    mira,
+                    ..Default::default()
+                },
+            );
+            pasar(&mut m, 0.4, Ordenes::default());
+            assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 12, "{x}");
+        }
+        assert_eq!(Tipo::Ortoedro.nombre(), "ortoedros");
+    }
+
+    #[test]
+    fn los_ortoedros_recorren_todos_los_niveles_sin_tocar_un_muro_ni_atascarse() {
+        let niveles = [("default", 3..=10), ("theHunt", 1..=5)];
+        let niveles = niveles
+            .into_iter()
+            .flat_map(|(serie, n)| n.map(move |n| format!("levels/{serie}/mapa{n}.txt")));
+        // A la vez, que son muchos.
+        std::thread::scope(|s| {
+            for mapa in niveles {
+                s.spawn(move || {
+                    let args = ["--plantilla".to_owned(), mapa.clone()];
+                    let leer = |m: &str| std::fs::read_to_string(m).map_err(|e| e.to_string());
+                    let (mut config, texto) = Config::leer("", &args, leer).unwrap().remove(0);
+                    config = config.sin_enemigos();
+                    config.clases[Tipo::Ortoedro as usize].cuantos = 4;
+                    config.vision_enemigos = 1.0;
+                    let tablero = Tablero::new(&config, texto.as_deref()).unwrap();
+                    let mut m = Mundo::new(&config, tablero);
+                    assert_eq!(m.enemigos.len(), 4, "{mapa}");
+                    let mut andado = [0.0; 4];
+                    let mut doblados = 0;
+                    for _ in 0..(45.0 / DT) as usize {
+                        let antes: Vec<_> = m.enemigos.iter().map(|e| e.cuerpo.sitio).collect();
+                        m.mover_enemigos(DT);
+                        for (i, e) in m.enemigos.iter().enumerate() {
+                            doblados += vigilar_barra(&m, e) as usize;
+                            andado[i] += separacion(antes[i], e.cuerpo.sitio);
+                        }
+                    }
+                    assert!(
+                        andado.iter().all(|a| *a > 30.0) && doblados > 20,
+                        "{mapa} {andado:?} {doblados} {:.1?}",
+                        (m.enemigos.iter())
+                            .map(|e| e.cuerpo.sitios())
+                            .collect::<Vec<_>>()
+                    );
+                });
+            }
+        });
     }
 }

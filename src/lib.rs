@@ -2,6 +2,7 @@
 
 mod armas;
 mod atencion;
+mod barra;
 mod config;
 mod cuerpo;
 mod enemigos;

@@ -26,7 +26,7 @@ class Mapa:
     def texto(s,titulo,enem,jefe=False):
         n=s.n; t=f"# {titulo}\nhorizontales = {n}\nverticales = {n}\n\n"
         t+="# En este nivel solo está el gran icosaedro estrellado\njefe = 1\n" if jefe else "# Enemigos de este nivel\n"
-        for q,v in zip(("tetraedros","hexaedros","octaedros","dodecaedros","estrellados"),enem): t+=f"{q} = {v}\n"
+        for q,v in zip(("tetraedros","hexaedros","octaedros","dodecaedros","estrellados","ortoedros"),enem): t+=f"{q} = {v}\n"
         t+=f"\n# El icosaedro empieza en {n//2+1},{n//2+1}, que tiene que quedar libre.\n\n# Bloques, cada uno con sus dos rampas\n"
         r=lambda a,b: str(a) if a==b else f"{a}-{b}"
         i=0; fila=[]

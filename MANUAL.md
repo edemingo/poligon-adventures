@@ -44,7 +44,7 @@ adorno: los enemigos no la siguen, y no depende de la energía.
 
 ## Niveles
 
-Hay once: diez con cada vez más enemigos, de 22 a 41, y el último, con el jefe final. Al superar uno
+Hay once: diez con cada vez más enemigos, de 22 a 44, y el último, con el jefe final. Al superar uno
 empieza una cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con
 todas las vidas y las caras. Las armas recogidas se conservan. Al perder, o con RESTART en la pausa,
 se repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la
@@ -175,14 +175,15 @@ De izquierda a derecha: salud, Rapid fire, triGun y una diana sin romper, la del
   tener las 20. Moverse, saltar o recibir un impacto pone la cuenta a cero; disparar, no. Los
   enemigos no se curan.
 - Con los enemigos pasa lo mismo, pero cada disparo tuyo les quita dos caras (`dano`). Para
-  eliminar a un tetraedro hacen falta 3 disparos; a un hexaedro, 4; a un octaedro, 5; y a un
-  dodecaedro, 7.
+  eliminar a un tetraedro hacen falta 3 disparos; a un hexaedro, 4; a un octaedro, 5; a un
+  dodecaedro, 7; y a un ortoedro, 8.
 
 ## Enemigos
 
-![Los cinco enemigos que salen en los niveles](capturas/enemigos.jpg)
+![Los seis enemigos que salen en los niveles](capturas/enemigos.jpg)
 
-De izquierda a derecha: tetraedro, hexaedro, octaedro, dodecaedro y dodecaedro estrellado.
+De izquierda a derecha: tetraedro, hexaedro, octaedro, dodecaedro y dodecaedro estrellado. Detrás, el
+ortoedro.
 
 | Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
 |---|---|---|---|---|---|
@@ -192,6 +193,7 @@ De izquierda a derecha: tetraedro, hexaedro, octaedro, dodecaedro y dodecaedro e
 | Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
+| Ortoedro | Gris azulado | 14 | −65 % | 1 por disparo, y lanza tres | Largo y el más lento de todos. Flota, se curva para doblar las esquinas y dispara de costado |
 
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
 cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
@@ -199,6 +201,7 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 - La velocidad es respecto a la tuya, y el daño, las caras que quita cada disparo o cada golpe.
 - Los dodecaedros estrellados salen en los niveles 8 a 10 y en toda la serie theHunt, menos en su
   último nivel. El gran dodecaedro estrellado está desactivado: `grandes-estrellados` vale 0 en todos.
+- Los ortoedros salen en los niveles 3 a 10 y en toda la serie theHunt, menos en su último nivel.
 
 ### Cómo ataca cada uno
 
@@ -242,10 +245,25 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 
 - Saben siempre dónde estás, aunque no te vean, y van a por ti. No se cubren.
 
+**Ortoedro**
+
+- Dispara como la batería de un barco de guerra: tres proyectiles a la vez, cada 2 segundos
+  (`espera-ortoedros`). Cada uno quita una cara (`dano-ortoedros`).
+- Solo dispara por sus lados largos. Cuando te tiene a menos de 6 huecos se para y gira hasta
+  ponerse de costado. De frente no puede: el mejor sitio para atacarlo es una de sus puntas.
+- Mide casi 4 huecos de largo, pero cabe por los pasillos de uno: se curva y el resto del cuerpo pasa
+  por donde ha pasado la parte de delante. Doblado también dispara, si alguno de sus tres cañones te
+  ve de lado. En un pasillo donde no puede girar, se te acerca o busca otro sitio.
+- Anda igual hacia delante que hacia atrás. No sube a los bloques ni salta.
+- No se cubre: si le disparas sin que te vea, va hacia donde salió el disparo.
+- Cada impacto le quita las caras que tiene más cerca: cada lado largo tiene tres.
+
+![El ortoedro lanza una andanada](capturas/andanada.jpg)
+
 ### Qué ven y cómo reaccionan
 
 - Ven a 8 huecos si no hay un muro en medio (`vision-enemigos`), y los que disparan lo hacen una vez
-  cada 3 segundos (`espera-enemigos`). Cuanto más brillan, menos les falta para el siguiente disparo.
+  cada 3 segundos (`espera-enemigos`); el ortoedro, cada 2. Cuanto más brillan, menos les falta para el siguiente disparo.
 - Llevan encima una señal que dice lo que saben de ti:
 
 | Señal | Qué significa |
@@ -299,7 +317,7 @@ línea de comandos el juego avisa y no arranca, porque saldría en todos los niv
 Arriba a la derecha se ven los enemigos alrededor del icosaedro, cada uno de su color. Lo que
 queda arriba en el radar es lo que hay delante, hacia la mira. Alcanza 20 huecos (`radar`): los
 que están más lejos salen más pequeños en el borde, en la dirección en la que están. No enseña
-los muros ni la altura.
+los muros ni la altura. El ortoedro se ve con su forma.
 
 ## Muros, obstáculos y bloques
 
@@ -311,7 +329,7 @@ mapas, pero solo aparecen con `con-obstaculos = 1`.
 Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el icosaedro
 (`altura-bloques`). Se sube a ellos rodando por sus rampas, y se puede uno dejar caer desde
 arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
-una zona que no llegue.
+una zona que no llegue y menos los ortoedros, que no salen del suelo.
 
 En los mapas del juego, cada bloque tiene dos rampas.
 
@@ -355,12 +373,13 @@ Al rodar se oye un pasito cuando el icosaedro cambia de cara de apoyo, y otro al
 
 Los enemigos también se oyen moverse a menos de 9 huecos, por el lado en el que están y siempre más
 flojo que tus pasitos. Cada tipo suena distinto, y con varios cerca solo se oyen los tres más próximos
-de los que ruedan, dos tetraedros y dos hexaedros:
+de los que ruedan y dos de cada tipo de los que flotan:
 
 | Enemigo | Cómo suena |
 |---|---|
 | Tetraedro | Un zumbido suave: flota |
 | Hexaedro | Un zumbido eléctrico más grave, como el de un transformador: también flota |
+| Ortoedro | Un ronroneo muy grave, como las máquinas de un barco: también flota |
 | Octaedro | Un toque seco y agudo, como de uña en un cristal |
 | Dodecaedro | Un golpe grave, de piedra |
 | Dodecaedros estrellados | Dos puntas de metal seguidas |

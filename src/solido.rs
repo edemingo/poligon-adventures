@@ -1,5 +1,6 @@
 //! Los cuerpos geométricos: sus caras, cómo ruedan sobre ellas y cómo las pierden.
 
+use crate::barra::{LARGO, MEDIO_ALTO, MEDIO_ANCHO, PARTES};
 use crate::mates::*;
 
 /// Radianes por segundo con los que cae sobre una cara al pararse.
@@ -11,6 +12,8 @@ struct Cara {
     triangulos: Vec<[V3; 3]>,
     /// Si los triángulos salen del centro de la cara, y solo su lado de fuera es una arista.
     abanico: bool,
+    /// Si solo tienen arista uno de cada dos, los pares.
+    alternos: bool,
     normal: V3,
     centro: V3,
 }
@@ -100,6 +103,7 @@ impl Forma {
                 Cara {
                     triangulos,
                     abanico,
+                    alternos: false,
                     normal,
                     centro,
                 }
@@ -123,6 +127,7 @@ impl Forma {
                         .map(|i| [borde[i], borde[(i + 1) % borde.len()], punta])
                         .collect(),
                     abanico: false,
+                    alternos: false,
                     normal: punta,
                     centro: por(suma(media(&borde), punta), 0.5),
                 }
@@ -157,6 +162,65 @@ impl Forma {
 
     pub fn icosaedro() -> Self {
         Self::convexa(vertices_20(), vertices_12())
+    }
+
+    /// Una barra a lo largo de x, que ya mide lo suyo: se usa con radio 1. Sus lados largos tienen tres
+    /// caras cada uno, partidas en trozos para poder curvarlas.
+    pub fn ortoedro() -> Self {
+        let medio = [LARGO / 2.0, MEDIO_ALTO, MEDIO_ANCHO];
+        let punto = |signos: V3| [0, 1, 2].map(|i| medio[i] * signos[i]);
+        let mut caras = Vec::new();
+        // Alrededor de x: arriba, un lado, abajo y el otro.
+        let esquinas = [[1.0, -1.0], [1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0]];
+        for i in 0..4 {
+            let ([ya, za], [yb, zb]) = (esquinas[i], esquinas[(i + 1) % 4]);
+            let normal = [0.0, (ya + yb) / 2.0, (za + zb) / 2.0];
+            let trozos = PARTES / 3;
+            for tercio in 0..3 {
+                let x = |k: usize| 2.0 * (tercio * trozos + k) as f32 / PARTES as f32 - 1.0;
+                let triangulos = (0..trozos).flat_map(|k| {
+                    let [p, q] = [x(k), x(k + 1)].map(|x| [punto([x, ya, za]), punto([x, yb, zb])]);
+                    let m = media(&[p[0], p[1], q[0], q[1]]);
+                    // Las aristas son solo las que van a lo largo.
+                    let mut suyos = vec![[m, q[0], p[0]], [m, p[0], p[1]]];
+                    suyos.extend([[m, p[1], q[1]], [m, q[1], q[0]]]);
+                    suyos
+                });
+                let en_medio = x(trozos / 2);
+                caras.push(Cara {
+                    triangulos: triangulos.collect(),
+                    abanico: true,
+                    alternos: true,
+                    normal,
+                    centro: punto([en_medio, normal[1], normal[2]]),
+                });
+            }
+        }
+        for signo in [-1.0, 1.0] {
+            let normal = [signo, 0.0, 0.0];
+            let mut borde = esquinas.map(|[y, z]| punto([signo, y, z]));
+            if signo < 0.0 {
+                borde.reverse();
+            }
+            let centro = punto(normal);
+            caras.push(Cara {
+                triangulos: (0..4)
+                    .map(|i| [centro, borde[i], borde[(i + 1) % 4]])
+                    .collect(),
+                abanico: true,
+                alternos: false,
+                normal,
+                centro,
+            });
+        }
+        Self {
+            caras,
+            vertices: vertices_8()
+                .into_iter()
+                .map(|v| punto(v.map(f32::signum)))
+                .collect(),
+            apoyos: vertices_6(),
+        }
     }
 
     /// Pequeño dodecaedro estrellado: 12 puntas de cinco lados sobre un dodecaedro.
@@ -203,6 +267,8 @@ pub struct Solido {
 pub struct Triangulo {
     pub esquinas: [V3; 3],
     pub abanico: bool,
+    /// Si no se le marca ninguna arista.
+    pub liso: bool,
     /// Si es de una cara que conserva.
     pub viva: bool,
 }
@@ -232,9 +298,10 @@ impl Solido {
 
     pub fn triangulos(&self) -> impl Iterator<Item = Triangulo> {
         (self.forma.caras.iter().zip(&self.vivas)).flat_map(|(cara, viva)| {
-            cara.triangulos.iter().map(|t| Triangulo {
+            cara.triangulos.iter().enumerate().map(|(i, t)| Triangulo {
                 esquinas: t.map(|v| por(self.giro.girar(v), self.radio)),
                 abanico: cara.abanico,
+                liso: cara.alternos && i % 2 == 1,
                 viva: *viva,
             })
         })
@@ -243,10 +310,20 @@ impl Solido {
     /// Pierde la cara que más mira hacia una dirección. Devuelve su centro, respecto al del
     /// cuerpo, y hacia dónde miraba.
     pub fn perder(&mut self, hacia: V3) -> Option<(V3, V3)> {
-        let mira = |i: &usize| escalar(self.giro.girar(self.forma.caras[*i].normal), hacia);
+        self.perder_la_de_mas(|solido, i| {
+            escalar(solido.giro.girar(solido.forma.caras[i].normal), hacia)
+        })
+    }
+
+    /// Lo mismo, pero la que tiene el centro más cerca de un punto, respecto al del cuerpo.
+    pub fn perder_cerca(&mut self, punto: V3) -> Option<(V3, V3)> {
+        self.perder_la_de_mas(|solido, i| -largo(resta(solido.centro_de(i), punto)))
+    }
+
+    fn perder_la_de_mas(&mut self, cuanto: impl Fn(&Self, usize) -> f32) -> Option<(V3, V3)> {
         let i = (0..self.vivas.len())
             .filter(|i| self.vivas[*i])
-            .max_by(|a, b| mira(a).total_cmp(&mira(b)))?;
+            .max_by(|a, b| cuanto(self, *a).total_cmp(&cuanto(self, *b)))?;
         self.vivas[i] = false;
         self.perdidas.push(i);
         Some((

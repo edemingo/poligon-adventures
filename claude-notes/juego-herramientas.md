@@ -18,3 +18,16 @@ ICO Adventures, escenas para capturas (las del manual): `herramientas/ico-escena
 - De una en una: varias ventanas a la vez dan fotos repetidas o se quedan en la portada.
 
 El directorio temporal tiene cuota: si `cargo` falla al enlazar, mirar `df` y borrar compilaciones viejas propias.
+
+Escenas exactas de las capturas del manual (mejor de una en una: a la vez repiten fotogramas). `I="0.4 start 0;0.5 start 1;0.6 start 0"`; salvo aviso, `-resize 960x`, y siempre `-strip -interlace Plane -quality 88`:
+- portada y series: `0.9 foto a;1.1 en 562 576 1;1.2 en 562 576 0;1.8 foto b;2 fin` (pulsa LEVELS). Pausa: `$I;1.6 tecla Esc 1;2.2 foto a;2.4 fin`.
+- estela: `QUIETOS=1 ESCENA="hexa 1.4 -2.4;octa 4.2 -2.6;tetra 5.4 -1"`, `$I;0.8 tecla D 1;1.5 foto a;1.7 fin`.
+- combate: `YO=0,-3.6 ESCENA="hexa -1.3 -4;octa 1.3 -4.6;dode 0 -7"`, `$I;0.75 raton 0 25;1.4 start 1;2.15 foto 3;2.7 start 0;2.8 fin`; repetir hasta que salga bien.
+- andanada (1920x1080, recorte `960x540+476+270`): `YO=0,-3.6 ESCENA="orto 0 -4.4 -8 -35"`, `raton 0 25`, fotos entre 1,8 y 2,1 s después de la primera salva. Si la ventana tarda en abrir, START no se pulsa: retrasar `I` a 2.4, 2.6 y 2.8.
+- huida (recorte `640x340+330+180`): `YO=0,-3.6 ESCENA="tetra -1.7 -4.6;octa 1.2 -4.8;hexa -0.3 -5.6"`, `$I;0.75 raton 0 25;2.2 start 1;2.6 foto 2;3.3 start 0;3.5 fin`.
+- embestida (mismo recorte): `YO=0,-2.5 ESCENA="dode -0.8 -6"`, foto a los 2.3 s.
+- bloques: `YO=0,8 ESCENA="octa 2 -3;hexa -9 -21"`, `$I;0.8 raton 0 60;1.5 raton 250 0;2.0 foto b;2.2 fin --plantilla levels/default/mapa6.txt`. Jefe: `YO=7,23 ESCENA="jefe -1 -12"`, `raton 0 -200` a los 0.8 y foto a los 2.0, `mapa11.txt`.
+- enemigos y ayudas (`--ancho 1920 --alto 1080`, recorte `800x400+560+330`, `QUIETOS=1`, `raton 0 -60`): `tetra -2.2 -2.6;hexa -1.1 -2.6;octa 0 -2.6;dode 1.1 -2.6;estre 2.2 -2.6;orto 0 -4.6 0 25` (orto lleva ángulo y doblez en grados; recorte `800x400+556+270`), y `salud -1.8 -2.6 x;rapida -0.6 -2.6 x;tridente 0.6 -2.6 x;canon 1.8 -2.6`.
+- miras: `QUIETOS=1 YO=0,-3.6 ESCENA="dode 0 -5.2"`, `--AllWeapons 1`, tecla 2 a 4; recorte `160x120+560+226`, al 200 %, montadas en fila.
+
+Para enseñar un efecto del icosaedro frenado sin combate: en la copia, que `Mundo::frenado` devuelva siempre `Some((1.5, 2.0))`.

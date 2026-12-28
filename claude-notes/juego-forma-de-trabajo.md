@@ -15,3 +15,5 @@ metadata:
 **How to apply:** en cada cambio del [[juego-laberinto]]; mantener los dos manuales al día.
 
 En cambios de aspecto (miras, iconos, formas), enseñar antes el diseño: una imagen con dos o tres propuestas sobre una captura del juego, abierta con `xdg-open`, y aplicar solo la elegida. **Why:** el 2026-12-28 rechazó unas miras ya publicadas y pidió «ver el diseño antes de aplicarlo». **How to apply:** no tocar el código hasta que elija.
+
+Repetir las pruebas con azar 45 veces como mucho, no 90, salvo que sea imprescindible (pedido el 2026-12-28). **Why:** 90 le parece excesivo. **How to apply:** tandas de 45 en total, tres a la vez.

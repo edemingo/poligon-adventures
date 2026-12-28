@@ -33,14 +33,14 @@ El tamaño va en huecos. Cada bloque alto tiene dos rampas para subir a él.
 
 ## Enemigos
 
-| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Total |
-|---|---|---|---|---|---|---|
-| 1 | 8 | 6 | 7 | 6 | 1 | 28 |
-| 2 | 8 | 6 | 7 | 7 | 2 | 30 |
-| 3 | 8 | 5 | 8 | 8 | 3 | 32 |
-| 4 | 9 | 5 | 8 | 9 | 4 | 35 |
-| 5 | 9 | 4 | 9 | 11 | 5 | 38 |
-| 6 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Ortoedros | Total |
+|---|---|---|---|---|---|---|---|
+| 1 | 8 | 6 | 7 | 6 | 1 | 1 | 29 |
+| 2 | 8 | 6 | 7 | 7 | 2 | 1 | 31 |
+| 3 | 8 | 5 | 8 | 8 | 3 | 2 | 34 |
+| 4 | 9 | 5 | 8 | 9 | 4 | 2 | 37 |
+| 5 | 9 | 4 | 9 | 11 | 5 | 2 | 40 |
+| 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Qué hace cada uno está en la [ficha de los niveles por defecto](../default/README.md#enemigos). Una
 prueba comprueba que esta tabla coincide con los mapas: si se cambian los enemigos en ellos, hay que

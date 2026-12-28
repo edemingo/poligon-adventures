@@ -1,7 +1,8 @@
 //! Lo que tienen en común el jugador y los enemigos: rodar o flotar, saltar, caer y estorbarse.
 
+use crate::barra::{Barra, MEDIO_ALTO, MEDIO_ANCHO};
 use crate::mates::*;
-use crate::solido::Solido;
+use crate::solido::{Solido, Triangulo};
 
 /// Altura del salto, en huecos, y segundos que dura.
 const ALTURA_SALTO: f32 = 0.6;
@@ -20,6 +21,9 @@ const VAIVEN: f32 = 0.05;
 const MECERSE: f32 = 2.4;
 const VUELTAS: f32 = 1.1;
 
+/// A qué partes de su largo están los centros de los tres tercios de una barra.
+pub const TERCIOS: [f32; 3] = [1.0 / 6.0, 0.5, 5.0 / 6.0];
+
 /// Sitio y altura de los pies de los otros cuerpos.
 pub type Obstaculos = [([f32; 2], f32)];
 
@@ -32,6 +36,8 @@ pub struct Cuerpo {
     en_el_aire: bool,
     /// Si flota sobre una punta en vez de rodar: por dónde va su vaivén.
     flota: Option<f32>,
+    /// Si es una barra larga que se curva; `sitio` es entonces su centro.
+    pub barra: Option<Barra>,
     /// La cara en la que se apoya, y si estaba en el aire.
     apoyo: usize,
     volaba: bool,
@@ -46,6 +52,7 @@ impl Cuerpo {
             subida: 0.0,
             en_el_aire: false,
             flota: None,
+            barra: None,
             apoyo: 0,
             volaba: true,
         }
@@ -61,11 +68,98 @@ impl Cuerpo {
         }
     }
 
+    /// Una barra que flota tumbada.
+    pub fn largo(solido: Solido, barra: Barra) -> Self {
+        let sitio = barra.centro();
+        Self {
+            flota: Some(sitio[0] * 1.7 + sitio[1] * 2.3),
+            barra: Some(barra),
+            ..Self::new(solido, sitio)
+        }
+    }
+
+    /// Los puntos en los que estorba a los demás.
+    pub fn estorbos(&self) -> Vec<([f32; 2], f32)> {
+        match &self.barra {
+            Some(barra) => barra.estorbos().map(|sitio| (sitio, self.pies)).collect(),
+            None => vec![(self.sitio, self.pies)],
+        }
+    }
+
+    /// Los puntos del suelo sobre los que está, para alumbrarlo.
+    pub fn sitios(&self) -> Vec<[f32; 2]> {
+        match &self.barra {
+            Some(barra) => barra.linea().step_by(4).collect(),
+            None => vec![self.sitio],
+        }
+    }
+
+    /// Los centros de sus partes: uno, o tres si es largo.
+    pub fn centros(&self) -> Vec<V3> {
+        let [_, y, _] = self.centro();
+        match &self.barra {
+            Some(barra) => (TERCIOS.iter())
+                .map(|t| barra.punto(*t).0)
+                .map(|[x, z]| [x, y, z])
+                .collect(),
+            None => vec![self.centro()],
+        }
+    }
+
+    /// Lo más cercano a un punto de su línea central, o su centro si no es largo.
+    pub fn mas_cerca(&self, punto: V3) -> V3 {
+        let centro = self.centro();
+        match &self.barra {
+            Some(barra) => {
+                let ([x, z], _) = barra.mas_cerca([punto[0], punto[2]]);
+                [x, centro[1], z]
+            }
+            None => centro,
+        }
+    }
+
+    /// Si algo que está en un punto lo toca. `radio` es el de los que no son largos.
+    pub fn toca(&self, punto: V3, radio: f32, margen: f32) -> bool {
+        let [dx, dy, dz] = resta(punto, self.mas_cerca(punto));
+        if self.barra.is_some() {
+            dx.hypot(dz) < MEDIO_ANCHO + margen && dy.abs() < MEDIO_ALTO + margen
+        } else {
+            largo([dx, dy, dz]) < radio + margen
+        }
+    }
+
+    /// Pierde la cara que recibe un impacto: viene de una dirección y le ha dado en un punto.
+    /// Devuelve dónde está, respecto al centro, y hacia dónde miraba.
+    pub fn perder(&mut self, desde: V3, punto: V3) -> Option<(V3, V3)> {
+        let centro = self.centro();
+        let Some(barra) = &self.barra else {
+            return self.solido.perder(desde);
+        };
+        let recto = barra.estirar([punto[0], punto[1] - centro[1], punto[2]]);
+        let (sitio, normal) = self.solido.perder_cerca(recto)?;
+        let ([x, y, z], normal) = barra.doblar(sitio, normal);
+        Some(([x - centro[0], y, z - centro[2]], normal))
+    }
+
+    /// Los triángulos de sus caras, cada uno en su sitio.
+    pub fn triangulos(&self) -> impl Iterator<Item = Triangulo> {
+        let centro = self.centro();
+        self.solido.triangulos().map(move |mut t| {
+            t.esquinas = t.esquinas.map(|v| match &self.barra {
+                Some(barra) => suma(barra.doblar(v, v).0, [0.0, centro[1], 0.0]),
+                None => suma(v, centro),
+            });
+            t
+        })
+    }
+
     /// Se mece y da vueltas despacio, si es de los que flotan.
     pub fn flotar(&mut self, segundos: f32) {
         if let Some(fase) = &mut self.flota {
             *fase = (*fase + MECERSE * segundos) % std::f32::consts::TAU;
-            self.solido.girar([0.0, 1.0, 0.0], VUELTAS * segundos);
+            if self.barra.is_none() {
+                self.solido.girar([0.0, 1.0, 0.0], VUELTAS * segundos);
+            }
         }
     }
 

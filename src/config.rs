@@ -113,7 +113,7 @@ pub struct Config {
     /// Disparos normales por los que vale uno del cañón.
     pub potencia_canon: usize,
     /// Por tipo de enemigo, en el orden de `TIPOS`.
-    pub clases: [Clase; 6],
+    pub clases: [Clase; 7],
     /// Trucos: no recibir daño, empezar con todas las armas y no gastar munición ni energía.
     pub sin_dano: bool,
     pub todas_las_armas: bool,
@@ -148,6 +148,8 @@ pub struct Config {
     pub empuje: f32,
     /// Segundos entre dos disparos de un enemigo.
     pub espera_enemigos: f32,
+    /// Y entre dos andanadas de un ortoedro.
+    pub espera_ortoedros: f32,
     /// Radio de la zona que vigila un hexaedro.
     pub zona_hexaedros: f32,
 }
@@ -211,6 +213,7 @@ impl Default for Config {
                     Tipo::Octaedro => (4, 52.0, 1, 0xFFD92E),
                     Tipo::Dodecaedro => (2, 52.0, 2, 0xFF3B30),
                     Tipo::Estrellado | Tipo::GranEstrellado => (0, 49.0, 3, 0xB04DFF),
+                    Tipo::Ortoedro => (0, 65.0, 1, 0xA0A0BE),
                 };
                 Clase {
                     cuantos,
@@ -240,6 +243,7 @@ impl Default for Config {
             lentitud_embestida: 10.0,
             empuje: 0.5,
             espera_enemigos: 3.0,
+            espera_ortoedros: 2.0,
             zona_hexaedros: 6.0,
         }
     }
@@ -345,6 +349,7 @@ impl Config {
             "alerta-enemigos" => self.alerta_enemigos = numero(nombre, valor, 0.0..=120.0)?,
             "vision-enemigos" => self.vision_enemigos = numero(nombre, valor, 1.0..=50.0)?,
             "espera-enemigos" => self.espera_enemigos = numero(nombre, valor, 0.2..=60.0)?,
+            "espera-ortoedros" => self.espera_ortoedros = numero(nombre, valor, 0.2..=60.0)?,
             "zona-hexaedros" => self.zona_hexaedros = numero(nombre, valor, 1.0..=20.0)?,
             _ => return self.aplicar_clase(nombre, valor),
         }
