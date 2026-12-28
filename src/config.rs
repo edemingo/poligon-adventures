@@ -134,6 +134,11 @@ pub struct Config {
     pub alerta_enemigos: f32,
     /// Enemigos que pueden disparar al jugador a la vez. Los demás esperan su turno.
     pub atacantes: usize,
+    /// Los tetraedros que pueden hacerlo, aparte de los demás. Cada disparo suyo hace ir más
+    /// despacio: cuánto, en tanto por ciento, y los segundos que dura.
+    pub atacantes_tetraedros: usize,
+    pub freno: f32,
+    pub tiempo_freno: f32,
     /// Segundos entre dos disparos de un enemigo.
     pub espera_enemigos: f32,
     /// Radio de la zona que vigila un hexaedro.
@@ -194,7 +199,7 @@ impl Default for Config {
             ritmo_curacion: 2.0,
             clases: TIPOS.map(|tipo| {
                 let (cuantos, lentitud, dano, color) = match tipo {
-                    Tipo::Tetraedro => (6, 55.0, 1, 0x3D8BFF),
+                    Tipo::Tetraedro => (6, 55.0, 0, 0x3D8BFF),
                     Tipo::Hexaedro => (6, 52.0, 1, 0xFF8A2B),
                     Tipo::Octaedro => (4, 52.0, 1, 0xFFD92E),
                     Tipo::Dodecaedro => (2, 52.0, 2, 0xFF3B30),
@@ -221,6 +226,9 @@ impl Default for Config {
             vision_enemigos: 8.0,
             alerta_enemigos: 20.0,
             atacantes: 2,
+            atacantes_tetraedros: 2,
+            freno: 10.0,
+            tiempo_freno: 3.0,
             espera_enemigos: 3.0,
             zona_hexaedros: 3.0,
         }
@@ -296,6 +304,11 @@ impl Config {
             "radar" => self.radar = numero(nombre, valor, 0.0..=100.0)?,
             "vidas" => self.vidas = numero(nombre, valor, 1..=99)?,
             "atacantes" => self.atacantes = numero(nombre, valor, 0..=300)?,
+            "atacantes-tetraedros" => {
+                self.atacantes_tetraedros = numero(nombre, valor, 0..=300)?;
+            }
+            "freno-tetraedros" => self.freno = numero(nombre, valor, 0.0..=90.0)?,
+            "tiempo-freno" => self.tiempo_freno = numero(nombre, valor, 0.1..=60.0)?,
             // Los trucos, con mayúsculas o sin ellas.
             n if n.eq_ignore_ascii_case("godMode") => {
                 self.sin_dano = numero(nombre, valor, 0..=1)? == 1;

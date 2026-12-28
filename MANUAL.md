@@ -151,7 +151,7 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 
 | Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
 |---|---|---|---|---|---|
-| Tetraedro | Azul | 4 | −55 % | 1 | No dispara. Persigue si te ve y levanta barreras |
+| Tetraedro | Azul | 4 | −55 % | 0 | Flota sobre una punta. Patrulla y persigue, y sus disparos no quitan caras: te frenan |
 | Hexaedro | Naranja | 6 | −52 % | 1 | Vigila una zona y no sale de ella; si te ve, dispara |
 | Octaedro | Amarillo | 8 | −52 % | 1 | Patrulla todo el mapa y persigue hasta perderte de vista |
 | Dodecaedro | Rojo | 12 | −52 % | 2 | Como el octaedro |
@@ -185,13 +185,13 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
   disparo (`alerta-enemigos`). Si te asomas, te ataca; si te pierde, vuelve a cubrirse. Sin nada
   detrás de lo que ponerse, se aleja. El hexaedro puede salir de su zona para cubrirse, y luego vuelve.
 - Solo dos pueden dispararte a la vez (`atacantes`). Los demás se acercan, pero esperan su turno
-  casi apagados, hasta que uno de los dos cae o te pierde de vista. Los tetraedros no cuentan.
+  casi apagados, hasta que uno de los dos cae o te pierde de vista. Los tetraedros van aparte: además
+  de esos dos, pueden dispararte otros dos tetraedros (`atacantes-tetraedros`).
 - A los 5 segundos de perderte de vista se olvidan de ti y vuelven a su ronda.
-- Las barreras del tetraedro salen delante de donde vas. No se pueden saltar, pero se rompen de
-  un disparo y desaparecen solas a los 10 segundos. Solo te paran a ti: los enemigos y sus
-  disparos las atraviesan.
-- Muy cerca, el tetraedro lanza una losa: se la ve crecer medio segundo antes. Se puede esquivar
-  de lado o romper de un disparo.
+- El disparo de un tetraedro te hace ir un 10 % más despacio durante 3 segundos (`freno-tetraedros` y
+  `tiempo-freno`). El tiempo de otro disparo se suma, hasta 6 segundos como mucho; el 10 % no aumenta.
+  Mientras dura llevas encima una almohadilla azul, `#`. Se te pasa si te eliminan.
+- El tetraedro zumba flojito al moverse cerca, a menos de 9 huecos: menos que tus pasitos.
 
 ## El jefe final
 

@@ -1,4 +1,4 @@
-//! Lo que tienen en común el jugador y los enemigos: rodar, saltar, caer y estorbarse.
+//! Lo que tienen en común el jugador y los enemigos: rodar o flotar, saltar, caer y estorbarse.
 
 use crate::mates::*;
 use crate::solido::Solido;
@@ -13,6 +13,12 @@ const PASO: f32 = 0.05;
 pub const ESCALON: f32 = 0.04;
 /// Lo más cerca que están los centros de dos cuerpos.
 const HOLGURA: f32 = 0.64;
+/// Los que flotan: lo que se separa su punta del suelo, lo que sube y baja, y los radianes por
+/// segundo de ese vaivén y de sus vueltas.
+const FLOTA: f32 = 0.12;
+const VAIVEN: f32 = 0.05;
+const MECERSE: f32 = 2.4;
+const VUELTAS: f32 = 1.1;
 
 /// Sitio y altura de los pies de los otros cuerpos.
 pub type Obstaculos = [([f32; 2], f32)];
@@ -24,6 +30,8 @@ pub struct Cuerpo {
     pub pies: f32,
     subida: f32,
     en_el_aire: bool,
+    /// Si flota sobre una punta en vez de rodar: por dónde va su vaivén.
+    flota: Option<f32>,
 }
 
 impl Cuerpo {
@@ -34,12 +42,44 @@ impl Cuerpo {
             pies: 0.0,
             subida: 0.0,
             en_el_aire: false,
+            flota: None,
         }
+    }
+
+    /// Uno que flota de punta, sin rodar nunca.
+    pub fn flotante(mut solido: Solido, sitio: [f32; 2]) -> Self {
+        solido.de_punta();
+        Self {
+            // Cada uno a su aire.
+            flota: Some(sitio[0] * 1.7 + sitio[1] * 2.3),
+            ..Self::new(solido, sitio)
+        }
+    }
+
+    /// Se mece y da vueltas despacio, si es de los que flotan.
+    pub fn flotar(&mut self, segundos: f32) {
+        if let Some(fase) = &mut self.flota {
+            *fase = (*fase + MECERSE * segundos) % std::f32::consts::TAU;
+            self.solido.girar([0.0, 1.0, 0.0], VUELTAS * segundos);
+        }
+    }
+
+    /// Al pararse cae sobre una cara, si no flota.
+    pub fn asentar(&mut self, segundos: f32) {
+        if self.flota.is_none() {
+            self.solido.asentar(segundos);
+        }
+    }
+
+    /// Altura del centro sobre los pies.
+    pub fn altura(&self) -> f32 {
+        let flota = (self.flota).map_or(0.0, |fase| FLOTA + VAIVEN * fase.sin());
+        self.solido.altura() + flota
     }
 
     pub fn centro(&self) -> V3 {
         let [x, z] = self.sitio;
-        [x, self.pies + self.solido.altura(), z]
+        [x, self.pies + self.altura(), z]
     }
 
     pub fn en_el_aire(&self) -> bool {
@@ -81,7 +121,7 @@ impl Cuerpo {
         }
     }
 
-    /// Rueda ese desplazamiento, o lo que le dejen. `tope` es la altura de lo que hay en un
+    /// Rueda o flota ese desplazamiento, o lo que le dejen. `tope` es la altura de lo que hay en un
     /// sitio.
     pub fn mover(
         &mut self,
@@ -112,6 +152,9 @@ impl Cuerpo {
                     }
                 }
             }
+        }
+        if self.flota.is_some() {
+            return;
         }
         let (dx, dz) = (self.sitio[0] - antes[0], self.sitio[1] - antes[1]);
         if largo > 0.0 && dx.hypot(dz) > 0.05 * largo {

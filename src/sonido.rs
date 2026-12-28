@@ -29,7 +29,7 @@ pub enum Sonido {
     HiereEnemigo,
     HiereJefe,
     HierePropio,
-    /// Una barrera, una losa o una diana que se rompe.
+    /// Una ayuda o una diana que se rompe.
     Rompe,
     EstallaEnemigo,
     EstallaJefe,
@@ -48,12 +48,15 @@ pub enum Sonido {
     /// Al superar un nivel, y al ganar la partida.
     Superado,
     Victoria,
+    /// Un tetraedro que pasa flotando, y el disparo suyo que hace ir más despacio.
+    Levita,
+    Frena,
 }
 
 use Sonido::*;
 
 /// En el mismo orden que el enumerado.
-pub const SONIDOS: [Sonido; 23] = [
+pub const SONIDOS: [Sonido; 25] = [
     TiroNormal,
     TiroRapido,
     TiroTridente,
@@ -77,6 +80,8 @@ pub const SONIDOS: [Sonido; 23] = [
     Salida,
     Superado,
     Victoria,
+    Levita,
+    Frena,
 ];
 
 /// Algo que ha sonado en el mundo.
@@ -161,6 +166,15 @@ impl Onda {
             let i = i as f32;
             let parte = fuerza / (1.0 + 0.5 * i);
             self = self.tono(cuando, *tono, *tono, caida / (1.0 + 0.35 * i), parte, 0.0);
+        }
+        self
+    }
+
+    /// Entra y sale poco a poco, de forma que al empezar otra igual a la mitad no se nota.
+    fn ola(mut self) -> Self {
+        let total = self.muestras.len() as f32;
+        for (i, m) in self.muestras.iter_mut().enumerate() {
+            *m *= (i as f32 / total * TAU / 2.0).sin().powi(2);
         }
         self
     }
@@ -321,6 +335,20 @@ fn fabricar(sonido: Sonido) -> Vec<f32> {
         .tono(1.12, 880.0, 880.0, 0.55, 0.5, 0.2)
         .tono(1.12, 1046.5, 1046.5, 0.55, 0.6, 0.2)
         .acabada(0.65),
+        // Un zumbido suave que late: dos tonos casi iguales y su quinta. Más flojo que los pasitos,
+        // porque no para. Los tonos encajan con los del siguiente, que empieza a 0,6 s.
+        Levita => Onda::new(1.2)
+            .tono(0.0, 220.0, 220.0, 1e6, 0.6, 0.0)
+            .tono(0.0, 225.0, 225.0, 1e6, 0.5, 0.0)
+            .tono(0.0, 330.0, 330.0, 1e6, 0.35, 0.0)
+            .tono(0.0, 445.0, 445.0, 1e6, 0.2, 0.0)
+            .ola()
+            .acabada(0.032),
+        // Algo que se queda sin fuerza.
+        Frena => Onda::new(0.7)
+            .tono(0.0, 760.0, 150.0, 0.17, 0.7, 0.05)
+            .tono(0.0, 1140.0, 226.0, 0.13, 0.3, 0.0)
+            .acabada(0.32),
         // Una explosión y algo que se apaga.
         EstallaPropio => Onda::new(1.8)
             .soplo(0.0, 4500.0, 130.0, 0.3, 0.55)
@@ -583,7 +611,7 @@ mod tests {
             assert_eq!(sonido as usize, i);
             let onda = fabricar(sonido);
             let mayor = onda.iter().fold(0.0, |a: f32, m| a.max(m.abs()));
-            assert!((0.1..=1.0).contains(&mayor), "{sonido:?} {mayor}");
+            assert!((0.03..=1.0).contains(&mayor), "{sonido:?} {mayor}");
             assert!(
                 onda[0].abs() < 0.01 && onda[onda.len() - 1].abs() < 0.01,
                 "{sonido:?}"
@@ -600,6 +628,29 @@ mod tests {
             let (a, b) = (agudeza(&par[0]), agudeza(&par[1]));
             assert!(a > b, "{a} {b}");
         }
+    }
+
+    #[test]
+    fn los_tetraedros_se_oyen_menos_que_los_pasitos_y_sin_cortes() {
+        // Lo más fuerte que suena, en trozos de 20 ms.
+        let fuerza = |onda: &[f32]| {
+            let trozos = onda.chunks(RITMO / 50);
+            let media = |t: &[f32]| (t.iter().map(|m| m * m).sum::<f32>() / t.len() as f32).sqrt();
+            trozos.map(media).fold(0.0, f32::max)
+        };
+        let (levita, paso) = (fabricar(Levita), fabricar(Paso));
+        // Dos a la vez, que son los que suenan como mucho.
+        let (dos, uno) = (fuerza(&levita) * 2f32.sqrt(), fuerza(&paso));
+        println!("zumbido {dos}, pasito {uno}");
+        assert!(dos < uno * 0.8, "{dos} {uno}");
+        // Uno detrás de otro, el volumen no sube ni baja más que por su latido.
+        let medio = levita.len() / 2;
+        let seguido: Vec<_> = (0..medio).map(|i| levita[i] + levita[i + medio]).collect();
+        let latidos = seguido.chunks(RITMO / 5).map(fuerza);
+        let (menos, mas) = latidos.fold((f32::MAX, 0.0), |(a, b): (f32, f32), f| {
+            (a.min(f), b.max(f))
+        });
+        assert!(mas < menos * 1.15, "{menos} {mas}");
     }
 
     #[test]

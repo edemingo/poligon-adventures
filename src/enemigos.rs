@@ -63,24 +63,19 @@ impl Tipo {
         }
     }
 
-    fn dispara(self) -> bool {
-        self != Self::Tetraedro
+    /// Los que con sus disparos hacen ir más despacio.
+    pub fn frena(self) -> bool {
+        self == Self::Tetraedro
     }
 
     /// Los que buscan al jugador aunque no lo vean.
     pub fn caza(self) -> bool {
         matches!(self, Self::Estrellado | Self::GranEstrellado)
     }
-
-    /// Distancia a la que deja de acercarse.
-    fn cerca(self) -> f32 {
-        match self {
-            Self::Tetraedro => 1.4,
-            _ => 2.5,
-        }
-    }
 }
 
+/// Distancia a la que deja de acercarse.
+const CERCA: f32 = 2.5;
 /// Segundos que tarda en reaccionar al ver al jugador.
 const REACCION: f32 = 0.6;
 /// Altura del saltito que da al descubrir al jugador.
@@ -95,19 +90,6 @@ const ATENTO: f32 = 2.5;
 const REFUGIO: f32 = 12.0;
 /// Segundos después de recibir un disparo en los que tiene preferencia para responder.
 const RESPUESTA: f32 = 5.0;
-/// Un tetraedro: distancias a las que lanza una losa y a las que levanta una barrera,
-/// segundos que avisa antes de lanzarla y los que espera después de cada cosa.
-const LANZAR: f32 = 2.3;
-const LEVANTAR: f32 = 7.0;
-const AVISO: f32 = 0.5;
-const ENTRE_BARRERAS: f32 = 4.0;
-
-/// Lo que un enemigo hace además de moverse.
-pub enum Acto {
-    Disparar,
-    Levantar,
-    Lanzar,
-}
 
 /// Lo que los enemigos saben del jugador; no hay si está eliminado o en la zona segura.
 #[derive(Clone, Copy)]
@@ -141,10 +123,10 @@ pub struct Enemigo {
     peligro: Option<V3>,
     /// Segundos que le quedan de preferencia para responder a un disparo.
     agredido: f32,
-    /// Segundos para el siguiente disparo o barrera.
+    /// Segundos para el siguiente disparo.
     espera: f32,
-    /// Segundos que faltan para lanzar la losa que está preparando.
-    pub aviso: Option<f32>,
+    /// Si en este instante se ha desplazado.
+    pub se_mueve: bool,
     recalcular: f32,
     descanso: f32,
     atascado: f32,
@@ -166,7 +148,17 @@ fn separacion(a: [f32; 2], b: [f32; 2]) -> f32 {
 /// Reparte los turnos de disparo entre los que ven al jugador. Quien tiene uno lo conserva
 /// mientras lo vea; los que quedan libres son para los más cercanos. Los que acaban de recibir un
 /// disparo van antes, aunque tengan que quitárselo a otro.
-pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: usize, jugador: Option<Jugador>) {
+/// Los tetraedros tienen los suyos aparte, que son los segundos de `atacantes`.
+pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: [usize; 2], jugador: Option<Jugador>) {
+    for (frenan, atacantes) in [false, true].into_iter().zip(atacantes) {
+        let mut suyos: Vec<_> = (enemigos.iter_mut())
+            .filter(|e| e.tipo.frena() == frenan)
+            .collect();
+        repartir(&mut suyos, atacantes, jugador);
+    }
+}
+
+fn repartir(enemigos: &mut [&mut Enemigo], atacantes: usize, jugador: Option<Jugador>) {
     let mut libres = atacantes;
     for e in enemigos.iter_mut() {
         e.turno &= e.ve && libres > 0;
@@ -175,16 +167,14 @@ pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: usize, jugador: Opti
     let Some(jugador) = jugador else { return };
     let responde = |e: &Enemigo| e.agredido > 0.0;
     let piden = (enemigos.iter())
-        .filter(|e| e.ve && !e.turno && e.tipo.dispara() && responde(e))
+        .filter(|e| e.ve && !e.turno && responde(e))
         .count();
     let ceden = (enemigos.iter_mut()).filter(|e| e.turno && !responde(e));
     for e in ceden.take(piden.saturating_sub(libres)) {
         e.turno = false;
         libres += 1;
     }
-    let mut esperan: Vec<_> = (enemigos.iter_mut())
-        .filter(|e| e.ve && !e.turno && e.tipo.dispara())
-        .collect();
+    let mut esperan: Vec<_> = (enemigos.iter_mut()).filter(|e| e.ve && !e.turno).collect();
     let lejos = |e: &Enemigo| separacion(e.cuerpo.sitio, jugador.sitio);
     esperan.sort_by(|a, b| {
         let antes = responde(b).cmp(&responde(a));
@@ -201,7 +191,11 @@ impl Enemigo {
         let clase = &config.clases[tipo as usize];
         Self {
             tipo,
-            cuerpo: Cuerpo::new(tipo.solido(), sitio),
+            cuerpo: if tipo == Tipo::Tetraedro {
+                Cuerpo::flotante(tipo.solido(), sitio)
+            } else {
+                Cuerpo::new(tipo.solido(), sitio)
+            },
             color: clase.color,
             dano: clase.dano,
             rapidez: config.velocidad * (1.0 - clase.lentitud / 100.0),
@@ -218,7 +212,7 @@ impl Enemigo {
             peligro: None,
             agredido: 0.0,
             espera: 0.0,
-            aviso: None,
+            se_mueve: false,
             recalcular: 0.0,
             // Cada uno empieza su ronda en un momento, para no calcularlas todas a la vez.
             descanso: (sitio[0] * 0.37 + sitio[1] * 0.61).fract(),
@@ -228,20 +222,10 @@ impl Enemigo {
 
     /// Lo cargado que está, de 0 a 1: es lo que brilla. Si espera su turno, poco.
     pub fn brillo(&self) -> f32 {
-        if self.ve && self.tipo.dispara() && !self.turno {
+        if self.ve && !self.turno {
             return 0.3;
         }
-        let total = if self.tipo == Tipo::Tetraedro {
-            ENTRE_BARRERAS
-        } else {
-            self.cadencia
-        };
-        1.0 - 0.75 * (self.espera / total).clamp(0.0, 1.0)
-    }
-
-    /// Lo formada que está la losa que prepara, de 0 a 1.
-    pub fn lista(&self) -> f32 {
-        1.0 - self.aviso.unwrap_or(0.0) / AVISO
+        1.0 - 0.75 * (self.espera / self.cadencia).clamp(0.0, 1.0)
     }
 
     /// Le dan con un disparo que ha salido de un sitio. Si no ve quién ha sido, se queda un
@@ -272,7 +256,7 @@ impl Enemigo {
 
     /// Deja de buscar al jugador si lo estaba haciendo, aunque se queda con la duda.
     pub fn perder_de_vista(&mut self) {
-        if self.ve || self.visto.is_some() || self.aviso.is_some() {
+        if self.ve || self.visto.is_some() {
             self.soltar();
         }
     }
@@ -285,10 +269,11 @@ impl Enemigo {
     }
 
     fn soltar(&mut self) {
-        (self.ve, self.visto, self.aviso) = (false, None, None);
+        (self.ve, self.visto) = (false, None);
         self.ruta.clear();
     }
 
+    /// Devuelve si dispara.
     pub fn avanzar(
         &mut self,
         segundos: f32,
@@ -296,7 +281,7 @@ impl Enemigo {
         jugador: Option<Jugador>,
         otros: &Obstaculos,
         azar: &mut Azar,
-    ) -> Option<Acto> {
+    ) -> bool {
         self.espera = (self.espera - segundos).max(0.0);
         self.agredido = (self.agredido - segundos).max(0.0);
         self.mirar(segundos, tablero, jugador);
@@ -307,20 +292,18 @@ impl Enemigo {
         self.cuerpo
             .caer(segundos, tablero.tope(self.cuerpo.sitio, CUERPO));
 
-        let destino = if self.aviso.is_some() {
-            None
-        } else {
-            self.decidir(segundos, tablero, jugador, azar)
-        };
+        self.cuerpo.flotar(segundos);
+
+        let destino = self.decidir(segundos, tablero, jugador, azar);
         let antes = self.cuerpo.sitio;
         if let Some(destino) = destino {
             self.ir(destino, segundos, tablero, otros);
         } else {
-            self.cuerpo.solido.asentar(segundos);
+            self.cuerpo.asentar(segundos);
         }
         // Si algo no lo deja avanzar un rato, busca otro camino.
-        let avanza = separacion(antes, self.cuerpo.sitio) > 0.3 * self.rapidez * segundos;
-        self.atascado = if destino.is_none() || avanza {
+        self.se_mueve = separacion(antes, self.cuerpo.sitio) > 0.3 * self.rapidez * segundos;
+        self.atascado = if destino.is_none() || self.se_mueve {
             0.0
         } else {
             self.atascado + segundos
@@ -329,7 +312,11 @@ impl Enemigo {
             self.atascado = 0.0;
             self.ruta.clear();
         }
-        self.actuar(segundos, jugador)
+        let dispara = jugador.is_some() && self.turno && self.ve && self.espera == 0.0;
+        if dispara {
+            self.espera = self.cadencia;
+        }
+        dispara
     }
 
     fn mirar(&mut self, segundos: f32, tablero: &Tablero, jugador: Option<Jugador>) {
@@ -382,7 +369,7 @@ impl Enemigo {
                 let lejos = separacion(j.sitio, casa).max(0.01);
                 let parte = (radio / lejos).min(1.0);
                 let borde = [0, 1].map(|i| casa[i] + (j.sitio[i] - casa[i]) * parte);
-                let ir = separacion(j.sitio, sitio) > self.tipo.cerca()
+                let ir = separacion(j.sitio, sitio) > CERCA
                     && separacion(borde, sitio) > 0.2
                     && tablero.recto(sitio, borde);
                 return ir.then_some(borde);
@@ -394,7 +381,7 @@ impl Enemigo {
                 self.visto
             };
             if let Some(blanco) = blanco {
-                if self.ve && separacion(blanco, sitio) <= self.tipo.cerca() {
+                if self.ve && separacion(blanco, sitio) <= CERCA {
                     return None;
                 }
                 if tablero.recto(sitio, blanco) {
@@ -424,7 +411,7 @@ impl Enemigo {
 
     /// Va a donde no lo vean desde el peligro, y se queda ahí.
     fn cubrirse(&mut self, tablero: &Tablero, peligro: V3) -> Option<[f32; 2]> {
-        let alto = self.cuerpo.solido.altura();
+        let alto = self.cuerpo.altura();
         // El cuerpo entero: el centro y los dos lados.
         let oculto = |[x, z]: [f32; 2], pies: f32| {
             let (dx, dz) = (x - peligro[0], z - peligro[2]);
@@ -494,32 +481,5 @@ impl Enemigo {
         }
         let tope = |sitio| tablero.tope_enemigo(sitio);
         (self.cuerpo).mover(rumbo.map(|c| c * distancia), segundos, tope, otros);
-    }
-
-    fn actuar(&mut self, segundos: f32, jugador: Option<Jugador>) -> Option<Acto> {
-        let distancia = largo(resta(jugador?.centro, self.cuerpo.centro()));
-        if self.tipo.dispara() {
-            if self.turno && self.ve && self.espera == 0.0 {
-                self.espera = self.cadencia;
-                return Some(Acto::Disparar);
-            }
-            return None;
-        }
-        if let Some(aviso) = &mut self.aviso {
-            *aviso -= segundos;
-            if *aviso <= 0.0 {
-                self.aviso = None;
-                self.espera = ENTRE_BARRERAS;
-                return Some(Acto::Lanzar);
-            }
-        } else if self.ve && self.espera == 0.0 {
-            if distancia <= LANZAR {
-                self.aviso = Some(AVISO);
-            } else if distancia <= LEVANTAR {
-                self.espera = ENTRE_BARRERAS;
-                return Some(Acto::Levantar);
-            }
-        }
-        None
     }
 }

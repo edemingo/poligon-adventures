@@ -55,7 +55,7 @@ quita 5 caras.
 
 | Enemigo | Color | Disparos para eliminarlo | Caras que quita | Qué hace |
 |---|---|---|---|---|
-| Tetraedro | Azul | 3 | 1 | No dispara: persigue, levanta barreras y lanza losas de cerca |
+| Tetraedro | Azul | 3 | 0 | Flota sobre una punta, patrulla y persigue. Sus disparos no quitan caras: te frenan un 10 % durante 3 segundos |
 | Hexaedro | Naranja | 4 | 1 | Vigila una zona y dispara a quien entra |
 | Octaedro | Amarillo | 5 | 1 | Patrulla todo el mapa y persigue |
 | Dodecaedro | Rojo | 7 | 2 | Como el octaedro, pero más duro |

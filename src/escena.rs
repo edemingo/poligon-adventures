@@ -2,7 +2,6 @@
 
 use crate::armas::{Arma, Premio};
 use crate::atencion::{Atencion, Senal};
-use crate::barreras::{Barrera, LOSA, Losa};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
 use crate::enemigos::se_ven;
@@ -289,33 +288,6 @@ impl Malla {
         poner([arriba[0], arriba[2], arriba[3]], SUELO);
     }
 
-    /// Una cara de cristal de cuatro lados, con sus bordes marcados.
-    fn cristal(&mut self, esquinas: [V3; 4], color: V3, brillo: f32) {
-        let centro = por(esquinas.into_iter().fold([0.0; 3], suma), 0.25);
-        for i in 0..4 {
-            let cara = [centro, esquinas[i], esquinas[(i + 1) % 4]];
-            self.triangulo(cara, color, brillo, BORDE);
-        }
-    }
-
-    /// Una caja de cristal, dada por su centro y sus tres medios lados.
-    fn bloque(&mut self, centro: V3, lados: [V3; 3], color: V3, brillo: f32) {
-        for i in 0..3 {
-            for signo in [1.0, -1.0] {
-                let fuera = suma(centro, por(lados[i], signo));
-                let (u, v) = (por(lados[(i + 1) % 3], signo), lados[(i + 2) % 3]);
-                let punto = |a: f32, b: f32| suma(fuera, suma(por(u, a), por(v, b)));
-                let esquinas = [
-                    punto(-1.0, -1.0),
-                    punto(1.0, -1.0),
-                    punto(1.0, 1.0),
-                    punto(-1.0, 1.0),
-                ];
-                self.cristal(esquinas, color, brillo);
-            }
-        }
-    }
-
     /// Mancha de luz alargada entre dos puntos.
     fn estela(&mut self, camara: &Camara, a: V3, b: V3, medio: f32, color: V3, fuerza: f32) {
         let [_, _, adelante] = camara.ejes();
@@ -528,15 +500,58 @@ fn color_senal(senal: Senal) -> V3 {
     }
 }
 
-/// La señal de un enemigo, de pie en un sitio. Aparece de golpe, crece un poco de más y vuelve
-/// a su tamaño, y se encoge al irse.
+/// El tamaño de una señal: aparece de golpe, crece un poco de más y vuelve al suyo, y se encoge
+/// al irse.
+fn aparicion(hace: f32, queda: f32) -> f32 {
+    let entra = (hace / 0.12).min(1.0);
+    let rebote = 0.35 * (1.0 - ((hace - 0.12) / 0.15).clamp(0.0, 1.0));
+    entra * (1.0 + rebote * entra) * (queda / 0.15).min(1.0)
+}
+
+/// La derecha, el arriba y el frente de algo que está de pie mirando a la cámara.
+fn de_cara(sitio: V3, ojo: V3) -> [V3; 3] {
+    let [x, _, z] = resta(ojo, sitio);
+    let lejos = x.hypot(z).max(1e-3);
+    let frente = [x / lejos, 0.0, z / lejos];
+    [vectorial([0.0, 1.0, 0.0], frente), [0.0, 1.0, 0.0], frente]
+}
+
+/// La almohadilla azul que lleva encima el icosaedro cuando va más despacio.
+fn poner_almohadilla(malla: &mut Malla, base: V3, ojo: V3, (hace, queda): (f32, f32)) {
+    const GRUESO: f32 = 0.034;
+    let escala = aparicion(hace, queda);
+    if escala <= 0.0 {
+        return;
+    }
+    let base = suma(base, [0.0, 0.05 * (hace * 3.0).sin(), 0.0]);
+    let ejes = de_cara(base, ojo).map(|e| por(e, escala));
+    let centro = suma(base, por(ejes[1], 0.31));
+    let color = color_senal(Senal::Busca);
+    // Las de pie, algo inclinadas, y las tumbadas, que sobresalen por delante y por detrás.
+    let de_pie = unitario(suma(por(ejes[0], 0.16), ejes[1]));
+    let a_lo_ancho = unitario(vectorial(de_pie, ejes[2]));
+    for lado in [-0.09, 0.09] {
+        let lados = [
+            por(a_lo_ancho, GRUESO * escala),
+            por(de_pie, 0.26 * escala),
+            por(ejes[2], GRUESO),
+        ];
+        poner_caja(malla, suma(centro, por(ejes[0], lado)), lados, color);
+        let lados = [
+            por(ejes[0], 0.24),
+            por(ejes[1], GRUESO),
+            por(ejes[2], GRUESO * 1.2),
+        ];
+        poner_caja(malla, suma(centro, por(ejes[1], lado)), lados, color);
+    }
+}
+
+/// La señal de un enemigo, de pie en un sitio.
 fn poner_senal(malla: &mut Malla, atencion: &Atencion, base: V3, ojo: V3, tamano: f32) {
     let Some((senal, hace, queda)) = atencion.senal() else {
         return;
     };
-    let entra = (hace / 0.12).min(1.0);
-    let rebote = 0.35 * (1.0 - ((hace - 0.12) / 0.15).clamp(0.0, 1.0));
-    let escala = tamano * entra * (1.0 + rebote * entra) * (queda / 0.15).min(1.0);
+    let escala = tamano * aparicion(hace, queda);
     if escala <= 0.0 {
         return;
     }
@@ -544,10 +559,7 @@ fn poner_senal(malla: &mut Malla, atencion: &Atencion, base: V3, ojo: V3, tamano
     let color = color_senal(senal);
     if senal == Senal::Busca {
         // De cara a la cámara: girando no se leerían.
-        let [x, _, z] = resta(ojo, base);
-        let lejos = x.hypot(z).max(1e-3);
-        let frente = [x / lejos, 0.0, z / lejos];
-        let derecha = vectorial([0.0, 1.0, 0.0], frente);
+        let [derecha, _, frente] = de_cara(base, ojo);
         let (cerca, medio) = (por(derecha, 0.19 * escala), [0.0, 0.31 * escala, 0.0]);
         let ejes = [derecha, [0.0, 1.0, 0.0], frente].map(|e| por(e, escala));
         // La de abrir es la misma, cabeza abajo.
@@ -621,7 +633,10 @@ fn poner_interrogacion(malla: &mut Malla, centro: V3, ejes: [V3; 3], color: V3) 
     poner_caja(malla, en([0.0, -0.25]), lados, color);
 }
 
-/// Las dianas de práctica y las ayudas, cerradas o abiertas.
+/// Lo que está la señal del icosaedro por encima de su centro.
+const SOBRE_MI: f32 = 0.5;
+
+/// Las dianas de práctica y las ayudas, cerradas o abiertas, y las señales.
 fn malla_dianas(mundo: &Mundo, ojo: V3, color: V3) -> Malla {
     let mut malla = Malla::default();
     for ayuda in mundo.ayudas.iter().filter(|a| a.abierta) {
@@ -639,6 +654,10 @@ fn malla_dianas(mundo: &Mundo, ojo: V3, color: V3) -> Malla {
     for e in &mundo.enemigos {
         let [x, y, z] = e.cuerpo.centro();
         poner_senal(&mut malla, &e.atencion, [x, y + 0.55, z], ojo, 1.0);
+    }
+    if let Some(tiempos) = mundo.frenado() {
+        let sitio = suma(mundo.centro(), [0.0, SOBRE_MI, 0.0]);
+        poner_almohadilla(&mut malla, sitio, ojo, tiempos);
     }
     if let Some(jefe) = &mundo.jefe {
         let [x, y, z] = jefe.centro;
@@ -713,27 +732,7 @@ fn poner_cuerpo(malla: &mut Malla, cuerpo: &Cuerpo, color: V3, brillo: f32) {
     }
 }
 
-fn poner_barrera(malla: &mut Malla, barrera: &Barrera) {
-    let [x, z] = [0, 1].map(|i| (barrera.max[i] - barrera.min[i]) / 2.0);
-    let lados = [
-        [x, 0.0, 0.0],
-        [0.0, barrera.altura() / 2.0, 0.0],
-        [0.0, 0.0, z],
-    ];
-    malla.bloque(barrera.centro(), lados, rgb(barrera.color), 0.5);
-}
-
-fn poner_losa(malla: &mut Malla, sitio: V3, [x, z]: [f32; 2], color: V3, tamano: f32) {
-    let lados = [
-        por([-z, 0.0, x], LOSA[0] * tamano),
-        por([0.0, 1.0, 0.0], LOSA[1] * tamano),
-        por([x, 0.0, z], LOSA[2]),
-    ];
-    malla.bloque(sitio, lados, color, 0.8);
-}
-
-/// Todo lo que es de cristal: el icosaedro, los enemigos, las barreras y las losas. Lo más
-/// lejano va primero.
+/// Todo lo que es de cristal: el icosaedro y los enemigos. Lo más lejano va primero.
 fn malla_cristal(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
     let mut cosas: Vec<(f32, Malla)> = Vec::new();
     let mut poner = |sitio: V3, dibuja: &dyn Fn(&mut Malla)| {
@@ -751,16 +750,6 @@ fn malla_cristal(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
         poner(centro, &|malla| {
             poner_cuerpo(malla, &e.cuerpo, rgb(e.color), e.brillo());
         });
-        // Antes de lanzar una losa se la ve crecer.
-        if e.aviso.is_some() {
-            let [x, _, z] = resta(mundo.centro(), centro);
-            let lejos = x.hypot(z).max(1e-3);
-            let rumbo = [x / lejos, z / lejos];
-            let sitio = suma(centro, [rumbo[0] * 0.3, 0.1, rumbo[1] * 0.3]);
-            poner(sitio, &|malla| {
-                poner_losa(malla, sitio, rumbo, rgb(e.color), e.lista());
-            });
-        }
     }
     if let Some(jefe) = &mundo.jefe {
         poner(jefe.centro, &|malla| {
@@ -769,15 +758,6 @@ fn malla_cristal(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
                 let cara = t.esquinas.map(|v| suma(v, jefe.centro));
                 malla.triangulo(cara, rgb(jefe.color), brillo, ESQUINAS);
             }
-        });
-    }
-    for barrera in &mundo.barreras {
-        poner(barrera.centro(), &|malla| poner_barrera(malla, barrera));
-    }
-    for losa in &mundo.losas {
-        let Losa { sitio, rumbo, .. } = *losa;
-        poner(sitio, &|malla| {
-            poner_losa(malla, sitio, rumbo, rgb(losa.color), 1.0);
         });
     }
     cosas.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -816,6 +796,12 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
             color_senal(senal),
             fuerza * queda.min(1.0),
         );
+    }
+    if let Some((hace, queda)) = mundo.frenado() {
+        let sitio = suma(mundo.centro(), [0.0, SOBRE_MI + 0.31, 0.0]);
+        let fuerza = 0.18 + 0.35 * (1.0 - hace).max(0.0);
+        let color = color_senal(Senal::Busca);
+        malla.halo(camara, sitio, 0.55, color, fuerza * queda.min(1.0));
     }
     if let Some(jefe) = &mundo.jefe {
         let color = rgb(jefe.color);
@@ -1409,6 +1395,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn la_almohadilla_es_solida_y_se_encoge_al_irse() {
+        let ancho = |tiempos| {
+            let mut malla = Malla::default();
+            poner_almohadilla(&mut malla, [0.0; 3], [0.0, 2.0, 5.0], tiempos);
+            assert!(malla.0.iter().all(|n| n.is_finite()));
+            let x = malla.0.chunks_exact(POR_VERTICE).map(|v| v[0]);
+            x.fold(0.0, f32::max)
+        };
+        assert!((ancho((1.0, 2.0)) - 0.24).abs() < 0.03);
+        assert!(ancho((3.0, 0.05)) < 0.1 && ancho((3.0, 0.0)) == 0.0);
+    }
+
     fn mundo(mapa: &str) -> Mundo {
         let config = Config {
             columnas: 15,
@@ -1565,7 +1564,12 @@ mod tests {
     fn las_caras_de_las_mallas_miran_hacia_fuera() {
         let mut malla = Malla::default();
         malla.caja([0.0; 3], [1.0; 3], [1.0; 3], Some(LISA));
-        malla.bloque([0.5; 3], ESQUINAS.map(|e| por(e, 0.5)), [1.0; 3], 1.0);
+        poner_caja(
+            &mut malla,
+            [0.5; 3],
+            ESQUINAS.map(|e| por(e, 0.5)),
+            [1.0; 3],
+        );
         for v in malla.0.chunks_exact(POR_VERTICE) {
             let fuera = resta([v[0], v[1], v[2]], [0.5; 3]);
             assert!(escalar(fuera, [v[3], v[4], v[5]]) > 0.4);

@@ -284,6 +284,14 @@ impl Solido {
         self.giro = self.giro.luego(Giro::new(unitario(eje), angulo));
     }
 
+    /// Se pone derecho sobre uno de sus vértices.
+    pub fn de_punta(&mut self) {
+        const ABAJO: V3 = [0.0, -1.0, 0.0];
+        let punta = self.forma.vertices[0];
+        let eje = vectorial(punta, ABAJO);
+        self.giro = Giro::new(unitario(eje), largo(eje).atan2(escalar(punta, ABAJO)));
+    }
+
     /// Altura del centro sobre el suelo: la del vértice más bajo.
     pub fn altura(&self) -> f32 {
         let bajo = (self.forma.vertices.iter()).map(|v| -self.giro.girar(*v)[1]);
