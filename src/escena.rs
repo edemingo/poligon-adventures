@@ -669,7 +669,8 @@ fn malla_descarga(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
     let Some(tiempos) = mundo.frenado() else {
         return malla;
     };
-    let medio = 0.012 * fuerza_descarga(tiempos);
+    // Más gruesos cuanto más lo frenan.
+    let medio = (0.007 + 0.013 * mundo.lentitud()) * fuerza_descarga(tiempos);
     for tramo in tramos(mundo.centro(), camara.ojo, mundo.reloj) {
         let lado = costado(&tramo, camara, medio);
         let [a, b] = tramo.puntas;

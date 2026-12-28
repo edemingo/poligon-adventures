@@ -244,9 +244,15 @@ más rápido. Un muro largo lo cruzan; una esquina la doblan.
 
 **Tetraedro**
 
-- Su disparo te hace ir un 10 % más despacio durante 3 segundos (`freno-tetraedros` y `tiempo-freno`).
-  El tiempo de otro disparo se suma, hasta 6 segundos como mucho; el 10 % no aumenta. Mientras dura
-  te rodea una descarga eléctrica, con rayos de tu mismo color. Se te pasa si te eliminan.
+- Su primer disparo te deja a la mitad de velocidad durante 3,5 segundos. Si te da otro antes de que
+  se te pase, no puedes moverte (`freno-tetraedros` y `tiempo-freno`).
+- Parado sigues pudiendo apuntar, disparar y saltar en el sitio. Si estabas trepando, caes.
+- Sin más disparos, a los 3,5 segundos vuelves a la mitad de velocidad, y a los otros 3,5, a la normal.
+- Desde que te quedas parado hasta que se te pasa del todo, ningún tetraedro te dispara, y los disparos
+  que ya vengan no te frenan. Después tienen que volver a cargar: te da tiempo a escapar.
+- Los demás enemigos sí siguen atacando mientras estás parado.
+- Mientras dura te rodea una descarga eléctrica, con rayos de tu mismo color, más gruesos si estás
+  parado. Se te pasa si te eliminan.
 - Si le disparas, o el disparo le pasa cerca, huye aunque te esté viendo (`lentitud-huida`) y se
   esconde detrás de lo que haya. No sale hasta que se le pasa la alerta, 20 segundos después del
   último disparo; si lo encuentras antes, busca otro escondite.

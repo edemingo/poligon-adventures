@@ -486,6 +486,12 @@ impl Enemigo {
         Some(nuevo)
     }
 
+    /// Descarga su disparo: tiene que volver a cargarlo entero. Si hay otros antes, espera un poco más
+    /// por cada uno, para no disparar todos a la vez.
+    pub fn descargar(&mut self, antes: usize) {
+        self.espera = self.cadencia * (1.0 + antes as f32 / 2.0);
+    }
+
     /// Lo cargado que está, de 0 a 1: es lo que brilla. Si espera su turno, poco.
     pub fn brillo(&self) -> f32 {
         if self.tipo.embiste() {

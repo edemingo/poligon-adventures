@@ -248,6 +248,8 @@ pub struct Mundo {
     /// Segundos que le quedan de ir más despacio, y desde que empezó.
     freno: f32,
     frenado: f32,
+    /// Si lo han dejado parado y aún no se le ha pasado del todo: hasta entonces no lo frenan más.
+    paralizado: bool,
     /// Hacia dónde lo está apartando un golpe, en huecos por segundo, y los segundos que le quedan.
     empujado: ([f32; 2], f32),
     /// Disparos que quedan, con decimales.
@@ -333,6 +335,7 @@ impl Mundo {
             velocidad: config.velocidad,
             freno: 0.0,
             frenado: 0.0,
+            paralizado: false,
             empujado: ([0.0; 2], 0.0),
             energia: capacidad,
             capacidad,
@@ -433,10 +436,24 @@ impl Mundo {
         (self.freno > 0.0 && self.vivo()).then_some((self.frenado, self.freno))
     }
 
+    /// Los disparos que lo frenan: se le pasan de uno en uno.
+    fn frenos(&self) -> f32 {
+        // El margen, por el redondeo.
+        (self.freno / self.config.tiempo_freno - 1e-3)
+            .ceil()
+            .max(0.0)
+    }
+
+    /// Lo que va más despacio por ellos, de 0 a 1: con 1 no se puede mover.
+    pub fn lentitud(&self) -> f32 {
+        (self.frenos() * self.config.freno / 100.0).min(1.0)
+    }
+
     pub fn avanzar(&mut self, segundos: f32, ordenes: &Ordenes) {
         self.reloj += segundos;
         self.herido += segundos;
         self.freno = (self.freno - segundos).max(0.0);
+        self.paralizado &= self.freno > 0.0;
         self.frenado += segundos;
         if let Some(falta) = self.eliminado {
             self.eliminado = Some((falta - segundos).max(0.0));
@@ -533,12 +550,7 @@ impl Mundo {
                 hacia(ordenes.frente + std::f32::consts::FRAC_PI_2),
             );
             // En diagonal no se va más deprisa.
-            let freno = if self.freno > 0.0 {
-                self.config.freno / 100.0
-            } else {
-                0.0
-            };
-            let distancia = self.velocidad * (1.0 - freno) * segundos / largo;
+            let distancia = self.velocidad * (1.0 - self.lentitud()) * segundos / largo;
             paso = [
                 (fx * frente + lx * lado) * distancia,
                 (fz * frente + lz * lado) * distancia,
@@ -767,6 +779,7 @@ impl Mundo {
         repartir_turnos(&mut self.enemigos, atacantes, jugador);
         let mut enemigos = std::mem::take(&mut self.enemigos);
         let mut golpes = Vec::new();
+        let mut descargados = 0;
         for i in 0..enemigos.len() {
             let mut otros: Vec<_> = (enemigos.iter().enumerate())
                 .filter(|(j, _)| *j != i)
@@ -776,6 +789,11 @@ impl Mundo {
                 otros.push((self.cuerpo.sitio, self.cuerpo.pies));
             }
             let e = &mut enemigos[i];
+            if self.paralizado && e.tipo.frena() {
+                // Al liberarse le queda lo que tardan en cargar para escapar.
+                e.descargar(descargados);
+                descargados += e.ve as usize;
+            }
             let dispara = e.avanzar(segundos, &self.tablero, jugador, &otros, &mut self.azar);
             if e.sorprendido {
                 self.suena(Sonido::Alarma, e.cuerpo.centro(), e.tipo.tono());
@@ -1027,18 +1045,20 @@ impl Mundo {
         true
     }
 
-    /// Un disparo de un tetraedro: no hace daño, pero va más despacio un tiempo. El de varios se suma,
-    /// como mucho uno por cada tetraedro que puede disparar a la vez.
+    /// Un disparo de un tetraedro: no hace daño, pero va más despacio un tiempo. Con otro antes de que
+    /// se le pase, más despacio todavía, hasta quedarse parado. Desde ahí, ninguno más hasta que se
+    /// libere del todo: si no, no podría escapar.
     fn frenar(&mut self, color: u32) {
-        if self.config.freno == 0.0 || self.ganada() {
+        if self.config.freno == 0.0 || self.paralizado || self.ganada() {
             return;
         }
         if self.freno == 0.0 {
             self.frenado = 0.0;
         }
-        let uno = self.config.tiempo_freno;
-        let tope = uno * self.config.atacantes_tetraedros.max(1) as f32;
-        self.freno = (self.freno + uno).min(tope);
+        // Cada uno dura lo suyo entero, y al pasarse se queda en el anterior.
+        let hasta_pararlo = (100.0 / self.config.freno).ceil();
+        self.freno = (self.frenos() + 1.0).min(hasta_pararlo) * self.config.tiempo_freno;
+        self.paralizado = self.lentitud() >= 1.0;
         self.suena(Sonido::Frena, self.centro(), 1.0);
         self.destello(self.centro(), color, 1.0);
     }
@@ -2619,7 +2639,7 @@ mod tests {
     }
 
     #[test]
-    fn el_tetraedro_frena_tres_segundos_por_disparo_y_no_hace_dano() {
+    fn el_tetraedro_frena_la_mitad_con_un_disparo_y_del_todo_con_dos() {
         let anda = Ordenes {
             mover: [1.0, 0.0],
             ..Default::default()
@@ -2639,26 +2659,82 @@ mod tests {
             assert!(m.reloj < 3.0);
         }
         assert!(m.sucesos.iter().any(|s| s.sonido == Sonido::Frena));
-        assert!((m.frenado().unwrap().1 - 3.0).abs() < 1e-3);
+        assert!((m.frenado().unwrap().1 - 3.5).abs() < 1e-3);
         m.enemigos[0].cuerpo.sitio = [0.5, 0.5];
         m.enemigos.clear();
-        assert!((anda_un_rato(&mut m) / normal - 0.9).abs() < 0.01);
-        pasar(&mut m, 2.7, Ordenes::default());
+        assert!((anda_un_rato(&mut m) / normal - 0.5).abs() < 0.01);
+        pasar(&mut m, 3.2, Ordenes::default());
         assert!(m.frenado().is_some());
         pasar(&mut m, 0.1, Ordenes::default());
         assert!(m.frenado().is_none());
         assert!((anda_un_rato(&mut m) / normal - 1.0).abs() < 0.01);
         assert_eq!(m.cuerpo.solido.quedan(), 20);
-        // Se suman, pero solo dos.
+        // Con otro antes de que se pase no se puede mover. Más de dos no suman.
         m.total_enemigos = 0;
-        for (veces, quedan) in [(1, 3.0), (2, 6.0), (3, 6.0)] {
-            m.frenar(0);
-            assert_eq!(m.frenado().unwrap().1, quedan, "{veces}");
-        }
+        m.frenar(0);
+        pasar(&mut m, 2.0, Ordenes::default());
+        m.frenar(0);
+        m.frenar(0);
+        assert_eq!((m.frenado().unwrap().1, m.lentitud()), (7.0, 1.0));
+        assert_eq!(anda_un_rato(&mut m), 0.0);
+        // Se le pasan de uno en uno.
+        pasar(&mut m, 3.0, anda);
+        assert_eq!(m.lentitud(), 1.0);
+        pasar(&mut m, 0.4, Ordenes::default());
+        assert!((anda_un_rato(&mut m) / normal - 0.5).abs() < 0.01);
+        // Y hasta que se libera del todo, otro no lo vuelve a frenar.
+        let queda = m.frenado().unwrap().1;
+        m.frenar(0);
+        assert_eq!(m.frenado().unwrap().1, queda);
+        pasar(&mut m, 3.3, Ordenes::default());
+        assert!(m.frenado().is_none() && m.lentitud() == 0.0);
+        m.frenar(0);
         // Al eliminarlo se le pasa.
         m.enemigos = vec![Enemigo::new(Tipo::Hexaedro, [0.5, 0.5], &m.config)];
         (0..21).for_each(|_| m.herir(1, [1.0, 0.0, 0.0]));
         assert!(!m.vivo() && m.frenado().is_none());
+    }
+
+    #[test]
+    fn los_tetraedros_no_disparan_al_que_han_paralizado_hasta_que_se_libera() {
+        for cuantos in [1, 2] {
+            let mut m = con_enemigo("", Tipo::Tetraedro, [5.5, 2.0]);
+            if cuantos == 2 {
+                let otro = Enemigo::new(Tipo::Tetraedro, [2.0, 5.5], &m.config);
+                m.enemigos.push(otro);
+            }
+            let mut visto = vec![0.0];
+            let (mut parado, mut libre) = (false, None);
+            // Hasta que lo paran dos veces.
+            while visto.iter().filter(|v| **v == 1.0).count() < 2 {
+                let tiros = |m: &Mundo| {
+                    let suyos = m.sucesos.iter().filter(|s| s.sonido == Sonido::TiroEnemigo);
+                    suyos.count()
+                };
+                m.sucesos.clear();
+                let antes_parado = m.paralizado;
+                m.avanzar(DT, &Ordenes::default());
+                assert!(m.reloj < 40.0, "{visto:?}");
+                if visto.last() != Some(&m.lentitud()) {
+                    visto.push(m.lentitud());
+                }
+                if m.lentitud() == 1.0 {
+                    parado = true;
+                } else if parado && m.frenado().is_none() {
+                    (parado, libre) = (false, Some(m.reloj));
+                }
+                if tiros(&m) > 0 {
+                    assert!(!antes_parado, "dispara estando parado");
+                    // Le da tiempo a escapar.
+                    if let Some(libre) = libre.take() {
+                        assert!(m.reloj - libre > 2.8, "{}", m.reloj - libre);
+                    }
+                }
+            }
+            // Se le pasa del todo antes de que lo vuelvan a parar.
+            // Y aunque sean dos, primero uno y luego otro.
+            assert!(visto.ends_with(&[1.0, 0.5, 0.0, 0.5, 1.0]), "{visto:?}");
+        }
     }
 
     #[test]
@@ -2839,7 +2915,7 @@ mod tests {
         let frenan = colores.iter().filter(|c| c.1).count();
         assert_eq!((frenan, colores.len()), (2, 4), "{colores:?}");
         assert!(colores.iter().all(|c| c.1 == (c.0 >= 100)));
-        assert!(m.frenado().unwrap().1 <= 6.0);
+        assert!(m.frenado().is_none_or(|f| f.1 <= 7.0));
     }
 
     #[test]

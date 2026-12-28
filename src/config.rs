@@ -239,8 +239,8 @@ impl Default for Config {
             alerta_enemigos: 20.0,
             atacantes: 2,
             atacantes_tetraedros: 2,
-            freno: 10.0,
-            tiempo_freno: 3.0,
+            freno: 50.0,
+            tiempo_freno: 3.5,
             lentitud_huida: 25.0,
             lentitud_embestida: 10.0,
             empuje: 0.5,
@@ -326,7 +326,7 @@ impl Config {
             "atacantes-tetraedros" => {
                 self.atacantes_tetraedros = numero(nombre, valor, 0..=300)?;
             }
-            "freno-tetraedros" => self.freno = numero(nombre, valor, 0.0..=90.0)?,
+            "freno-tetraedros" => self.freno = numero(nombre, valor, 0.0..=100.0)?,
             "tiempo-freno" => self.tiempo_freno = numero(nombre, valor, 0.1..=60.0)?,
             "lentitud-huida" => self.lentitud_huida = numero(nombre, valor, 0.0..=90.0)?,
             "lentitud-embestida" => self.lentitud_embestida = numero(nombre, valor, 0.0..=90.0)?,
