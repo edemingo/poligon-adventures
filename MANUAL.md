@@ -148,7 +148,8 @@ De izquierda a derecha: salud, Rapid fire, triGun y una diana sin romper, la del
 
 ![Los puntos de mira de Blaster, Rapid fire, triGun y Cannon](capturas/miras.jpg)
 
-- El cañón elimina de un disparo a cualquier enemigo que esté activado.
+- El cañón elimina de un disparo a cualquier enemigo que esté activado, menos al ortoedro, al que le
+  quita 3 caras.
 - Al acabarse un arma se vuelve a la primera. Al perder una vida no se pierden las armas.
 
 ## Energía y brillo
@@ -176,7 +177,7 @@ De izquierda a derecha: salud, Rapid fire, triGun y una diana sin romper, la del
   enemigos no se curan.
 - Con los enemigos pasa lo mismo, pero cada disparo tuyo les quita dos caras (`dano`). Para
   eliminar a un tetraedro hacen falta 3 disparos; a un hexaedro, 4; a un octaedro, 5; a un
-  dodecaedro, 7; y a un ortoedro, 8.
+  dodecaedro, 7; y a un ortoedro, 43.
 
 ## Enemigos
 
@@ -193,7 +194,7 @@ ortoedro.
 | Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
-| Ortoedro | Gris azulado | 14 | −65 % | 1 por disparo, y lanza tres | Largo y el más lento de todos. Flota, se curva en las esquinas, vuela por encima de los edificios y dispara de costado, sin apuntar |
+| Ortoedro | Gris azulado | 14 | −65 % | 1 por disparo, y lanza tres | Largo y el más lento de todos. Flota, se curva en las esquinas, se asoma a lo alto de los bloques y dispara de costado, sin apuntar |
 
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
 cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
@@ -253,13 +254,16 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
   hacia fuera por uno de sus lados largos. Si está doblado, cada uno sale hacia donde mira su parte.
 - Para darte tiene que ponerse a tu altura y de costado, contigo enfrente, y gira despacio para
   seguirte. Apártate de la línea de sus cañones, quédate en el hueco entre dos o atácalo por una punta.
-- Para buscarte no necesita rampas: se eleva por encima de muros y bloques, hasta lo que mide él más
-  arriba que el edificio más alto, va derecho y baja donde quepa. También baja a dispararte encima de
-  un bloque. Si no hay sitio para ponerse, como en un pasillo estrecho, te vigila desde arriba.
-- Cuando patrulla va unas veces volando y otras a ras de suelo. Mide casi 4 huecos de largo, pero cabe
-  por los pasillos de uno: se curva y el resto del cuerpo pasa por donde ha pasado la parte de delante.
+- Te busca por el suelo. Mide casi 4 huecos de largo, pero cabe por los pasillos de uno: se curva y el
+  resto del cuerpo pasa por donde ha pasado la parte de delante.
+- Solo se eleva cuando llega junto a un bloque, para mirar encima, y no necesita rampas. Si estás ahí,
+  te ataca a tu altura; si no, baja enseguida y sigue buscando por el suelo.
+- Si te pierde, rastrea la zona durante medio minuto. Si no consigue ponerse de costado, se aparta y
+  lo intenta de otra manera.
 - No se cubre: si le disparas sin que te vea, va hacia donde salió el disparo.
-- Cada impacto le quita las caras que tiene más cerca: cada lado largo tiene tres.
+- Es el más duro: hacen falta 3 disparos normales para quitarle cada cara (`dureza-ortoedros`), y no
+  le afecta `dano`. Con sus 14 caras aguanta 42, y cae con uno más. Un disparo del cañón vale por 10.
+  Pierde las caras que tiene más cerca de donde le das.
 
 ![El ortoedro lanza una andanada](capturas/andanada.jpg)
 
@@ -332,7 +336,7 @@ mapas, pero solo aparecen con `con-obstaculos = 1`.
 Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el icosaedro
 (`altura-bloques`). Se sube a ellos rodando por sus rampas, y se puede uno dejar caer desde
 arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
-una zona que no llegue. Los ortoedros no usan las rampas: pasan volando por encima.
+una zona que no llegue. Los ortoedros no usan las rampas: se elevan junto al bloque.
 
 En los mapas del juego, cada bloque tiene dos rampas.
 

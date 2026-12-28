@@ -1095,7 +1095,11 @@ impl Mundo {
         let e = &mut self.enemigos[i];
         let (centro, color) = (e.cuerpo.centro(), e.color);
         // Como al jugador: solo lo elimina un impacto cuando ya no le quedaban caras.
-        let caras: Vec<_> = (0..self.dano)
+        let Some(quita) = e.encajar(self.dano) else {
+            self.destello(punto, color, 0.35);
+            return;
+        };
+        let caras: Vec<_> = (0..quita)
             .map_while(|_| e.cuerpo.perder(desde, punto))
             .collect();
         if caras.is_empty() {
@@ -1537,7 +1541,7 @@ mod tests {
 
     #[test]
     fn un_enemigo_pierde_dos_caras_por_disparo_y_cae_con_uno_mas() {
-        for (tipo, caras) in TIPOS.into_iter().zip([4, 6, 8, 12, 12, 20, 14]) {
+        for (tipo, caras) in TIPOS.into_iter().zip([4, 6, 8, 12, 12, 20]) {
             let mut m = con_enemigo("", tipo, [5.5, 2.5]);
             m.enemigos[0].cuerpo.solido.asentar(9.0);
             for disparos in 1..=caras / 2 {
@@ -2963,7 +2967,14 @@ mod tests {
                     let d = separacion(c.sitio, [suyo[0], suyo[2]]);
                     let alturas = (c.pies - otro.cuerpo.pies).abs();
                     let tope = if otro.tipo.es_largo() { 0.44 } else { 0.6 };
-                    assert!(d > tope || alturas > 0.3, "{d}");
+                    assert!(
+                        d > tope || alturas > 0.3,
+                        "{d} {:?} {:?} {} {}",
+                        otro.tipo,
+                        e.tipo,
+                        otro.cuerpo.pies,
+                        c.pies
+                    );
                 }
             }
         }
@@ -3054,42 +3065,61 @@ mod tests {
     }
 
     #[test]
-    fn el_ortoedro_pasa_por_encima_de_los_edificios_y_baja_a_disparar() {
-        // Un muro de lado a lado, sin paso. Y encima de un bloque, al que no llega ninguna rampa.
-        for (mapa, yo, pies) in [("1-11,5", [5.5, 9.0], 0.0), ("b4-8,7-11", [6.0, 9.0], 3.2)] {
+    fn el_ortoedro_busca_por_el_suelo_y_solo_sube_junto_al_bloque_del_jugador() {
+        // A la vuelta de un muro, y encima de un bloque al que no llega ninguna rampa.
+        for (mapa, yo, pies) in [("3-11,5", [6.5, 9.0], 0.0), ("b4-8,7-11", [6.0, 9.0], 3.2)] {
             let mut m = con_enemigo(mapa, Tipo::Ortoedro, [5.5, 1.5]);
             m.config.sin_dano = true;
             m.enemigos[0].ha_visto(yo);
+            m.enemigos[0].peligro = Some([yo[0], pies + 0.4, yo[1]]);
             let (mut alto, mut tiros) = (0f32, 0);
-            while m.reloj < 25.0 {
+            while m.reloj < 40.0 {
                 (m.cuerpo.sitio, m.cuerpo.pies) = (yo, pies);
                 let antes = m.disparos.len();
                 m.avanzar(DT, &Ordenes::default());
-                vigilar_barra(&m, &m.enemigos[0]);
-                alto = alto.max(m.enemigos[0].cuerpo.pies);
+                let e = &m.enemigos[0];
+                vigilar_barra(&m, e);
+                alto = alto.max(e.cuerpo.pies);
+                if e.cuerpo.pies > 0.6 {
+                    // Al lado del bloque, o encima.
+                    let barra = e.cuerpo.barra.as_ref().unwrap();
+                    assert!(barra.linea().any(|p| p[1] > 3.0), "{:?}", e.cuerpo.sitio);
+                }
                 if m.disparos.len() >= antes + 3 {
                     tiros += 1;
                     // A la altura del jugador.
-                    assert!((m.enemigos[0].cuerpo.pies - pies).abs() < 0.35);
+                    assert!((e.cuerpo.pies - pies).abs() < 0.35);
                 }
             }
-            let techo = m.tablero.techo();
-            assert!(alto > techo + 0.8, "{mapa} {alto} {techo}");
             assert!(tiros >= 3, "{mapa} {tiros}");
+            assert_eq!(alto > 1.0, pies > 0.0, "{mapa} {alto}");
         }
     }
 
     #[test]
-    fn si_no_tiene_donde_ponerse_el_ortoedro_lo_vigila_desde_arriba() {
+    fn si_no_tiene_donde_ponerse_el_ortoedro_no_sube_ni_dispara() {
         // Un pozo de un hueco.
         let mut m = con_enemigo("5-7,5 5-7,7 5,6 7,6", Tipo::Ortoedro, [5.5, 2.5]);
         m.enemigos[0].ha_visto([5.5, 5.5]);
         for _ in 0..(12.0 / DT) as usize {
             m.cuerpo.sitio = [5.5, 5.5];
             m.avanzar(DT, &Ordenes::default());
-            assert!(m.disparos.is_empty());
+            assert!(m.disparos.is_empty() && m.enemigos[0].cuerpo.pies < 1.0);
         }
-        assert!(m.enemigos[0].ve && m.enemigos[0].cuerpo.pies > m.tablero.techo());
+    }
+
+    #[test]
+    fn cada_cara_del_ortoedro_aguanta_tres_impactos() {
+        let mut m = con_enemigo("", Tipo::Ortoedro, [5.5, 2.5]);
+        m.enemigos[0].cuerpo.solido.asentar(9.0);
+        for impactos in 1..=42 {
+            m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
+            assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 14 - impactos / 3);
+        }
+        assert!(m.fin().is_none());
+        m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
+        pasar(&mut m, 1.0, Ordenes::default());
+        assert_eq!(m.fin(), Some(Final::Victoria));
     }
 
     #[test]
@@ -3097,6 +3127,8 @@ mod tests {
         for x in [3.9, 5.5, 7.1] {
             let mut m = con_vista("", Tipo::Ortoedro, [5.5, 2.5], 0.5);
             m.cuerpo.sitio = [5.5, 6.5];
+            // A falta de un impacto para perder una cara.
+            assert!((0..2).all(|_| m.enemigos[0].encajar(1).is_none()));
             let blanco = [x, m.enemigos[0].cuerpo.centro()[1], 2.5];
             assert!(m.hay_algo(blanco) && !m.hay_algo([x, blanco[1], 3.0]));
             assert!(!m.hay_algo([x, blanco[1] + 0.5, 2.5]));
@@ -3110,7 +3142,7 @@ mod tests {
                 },
             );
             pasar(&mut m, 0.4, Ordenes::default());
-            assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 12, "{x}");
+            assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 13, "{x}");
         }
         assert_eq!(Tipo::Ortoedro.nombre(), "ortoedros");
     }
@@ -3137,13 +3169,24 @@ mod tests {
                     let mut m = Mundo::new(&config, tablero);
                     assert_eq!(m.enemigos.len(), 4, "{mapa}");
                     let mut andado = [0.0; 4];
-                    let (mut doblados, mut volando) = (0, 0);
+                    let (mut doblados, mut volando, mut seguido) = (0, 0, [0; 4]);
                     for _ in 0..(45.0 / DT) as usize {
                         let antes: Vec<_> = m.enemigos.iter().map(|e| e.cuerpo.sitio).collect();
                         m.mover_enemigos(DT);
                         for (i, e) in m.enemigos.iter().enumerate() {
                             doblados += vigilar_barra(&m, e) as usize;
                             volando += (e.cuerpo.pies > 1.0) as usize;
+                            // Se asoma y baja: no se queda arriba.
+                            seguido[i] = if e.cuerpo.pies > 1.0 {
+                                seguido[i] + 1
+                            } else {
+                                0
+                            };
+                            assert!(
+                                (seguido[i] as f32 * DT) < 10.0,
+                                "{mapa} {:?}",
+                                e.cuerpo.sitio
+                            );
                             andado[i] += separacion(antes[i], e.cuerpo.sitio);
                         }
                     }
@@ -3159,8 +3202,13 @@ mod tests {
                 });
             }
         });
-        // Entre todos se han doblado y han volado muchas veces.
-        assert!(vuelos.load(std::sync::atomic::Ordering::Relaxed) > 5000);
+        // Entre todos se han doblado muchas veces, y se han asomado a los bloques solo a ratos.
+        let vuelos = vuelos.load(std::sync::atomic::Ordering::Relaxed);
+        let pasos = 13 * 4 * (45.0 / DT) as usize;
+        assert!(
+            (pasos / 200..pasos / 4).contains(&vuelos),
+            "{vuelos} de {pasos}"
+        );
         assert!(total.load(std::sync::atomic::Ordering::Relaxed) > 500);
     }
 }

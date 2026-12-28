@@ -1,7 +1,7 @@
 //! Los enemigos: qué tipos hay, qué ven y qué deciden hacer.
 
 use crate::atencion::{Atencion, DUDA};
-use crate::barra::{Barra, LARGO, MEDIO_ALTO, MEDIO_ANCHO, PARTES, SEPARADO, Vuelta};
+use crate::barra::{Barra, LARGO, MEDIO_ANCHO, PARTES, SEPARADO, Vuelta};
 use crate::config::Config;
 use crate::cuerpo::{Cuerpo, ESCALON, HOLGURA, Obstaculos, TERCIOS};
 use crate::mates::*;
@@ -152,8 +152,21 @@ const DESENCAJARSE: f32 = 3.0;
 /// tres todo el costado. Y lo que puede estar más arriba o más abajo.
 const DESVIO: f32 = LARGO / 6.0;
 const DESNIVEL: f32 = 0.35;
-/// Lo que sube por encima del edificio más alto: lo que mide él.
-const SOBREVOLAR: f32 = 2.0 * MEDIO_ALTO;
+/// Lo alto que tiene que estar el jugador para tener que subir a por él.
+const EN_ALTO: f32 = 1.0;
+/// Lo que se puede levantar, como al rozar el pie de una rampa, sin dejar de andar por el suelo.
+const RASO: f32 = 0.12;
+/// Lo más que se arrima a otro para soltarse, desde su eje.
+const ROCE: f32 = 0.48;
+/// Huecos a los que tiene que estar de un bloque para asomarse.
+const JUNTO: f32 = 2.6;
+/// Segundos que rastrea la zona en la que perdió al jugador, y los huecos a la redonda.
+const RASTREAR: f32 = 30.0;
+/// Segundos que se aparta si no consigue colocarse.
+const MANIOBRA: f32 = 2.0;
+/// Segundos que tarda en volver a asomarse al mismo sitio si no puede atacar desde él.
+const REINTENTAR: f32 = 6.0;
+const ALREDEDOR: f32 = 7.0;
 /// Segundos entre dos búsquedas de un sitio desde el que disparar.
 const BUSCAR: f32 = 1.0;
 /// Huecos de más que tiene que ahorrar para ponerse a andar hacia atrás.
@@ -209,7 +222,7 @@ pub struct Enemigo {
     visto: Option<[f32; 2]>,
     olvido: f32,
     /// De dónde le han disparado, si está en alerta.
-    peligro: Option<V3>,
+    pub peligro: Option<V3>,
     /// Segundos que le quedan de preferencia para responder a un disparo.
     agredido: f32,
     /// Si le han vuelto a disparar mientras huía: puede responder una vez.
@@ -225,6 +238,10 @@ pub struct Enemigo {
     atascado: f32,
     /// Segundos que le quedan de buscar un sitio donde girarse, si es largo.
     encajado: f32,
+    /// Segundos que le quedan de apartarse, para volver a colocarse de otra manera.
+    maniobra: f32,
+    /// Si ya estaba en un sitio desde el que atacar.
+    colocado: bool,
     /// Si alguien le ha cortado el paso y tiene que salir por el otro lado.
     retrocede: bool,
     /// Segundos que lleva sin poder dar un paso.
@@ -236,6 +253,16 @@ pub struct Enemigo {
     a_tiro: bool,
     /// Si ve al jugador, pero no hay desde dónde dispararle: no gasta turno.
     sin_puesto: bool,
+    /// El bloque al que va a asomarse, y si ya está subiendo a mirar.
+    azotea: Option<usize>,
+    asomado: bool,
+    /// Dónde se asomó la última vez: no repite hasta haberse alejado.
+    mirado: Option<[f32; 2]>,
+    /// Por dónde andaba el jugador la última vez, y los segundos que lo seguirá rastreando por ahí.
+    rastro: Option<([f32; 2], f32)>,
+    /// Los impactos que aguanta cada cara, si no es la de todos, y los que lleva la de ahora.
+    dureza: Option<usize>,
+    golpes: usize,
 }
 
 /// Si dos puntos se ven, sin muros de por medio.
@@ -292,21 +319,25 @@ fn encara(barra: &Barra, alto: f32, tablero: &Tablero, jugador: Jugador) -> bool
         })
 }
 
-/// Un sitio cualquiera del suelo en el que quepa un ortoedro.
-fn aterrizaje(tablero: &Tablero, azar: &mut Azar) -> Option<Vuelo> {
+/// El punto de un bloque más cercano a otro.
+fn en_azotea([min, max]: [[f32; 2]; 2], p: [f32; 2]) -> [f32; 2] {
+    [0, 1].map(|i| p[i].clamp(min[i], max[i]))
+}
+
+/// El sitio del suelo más cercano a otro en el que quepa un ortoedro.
+fn aterrizaje(tablero: &Tablero, desde: [f32; 2]) -> Option<Vuelo> {
     use std::f32::consts::FRAC_PI_4;
-    (0..INTENTOS * 4).find_map(|_| {
-        // Por el centro de los huecos, que es por donde van los pasillos.
-        let sitio = [tablero.columnas, tablero.filas]
-            .map(|t| (azar.parte() * t as f32).floor().min(t as f32 - 1.0) + 0.5);
+    let mut sitios: Vec<_> = (0..tablero.filas)
+        .flat_map(|f| (0..tablero.columnas).map(move |c| [c as f32 + 0.5, f as f32 + 0.5]))
+        .filter(|s| tablero.cabe_a(*s, 0.0, 0.02))
+        .collect();
+    sitios.sort_by(|a, b| separacion(*a, desde).total_cmp(&separacion(*b, desde)));
+    sitios.into_iter().find_map(|sitio| {
+        let cabe = |a: &f32| (Barra::new(sitio, *a).linea()).all(|p| tablero.cabe_a(p, 0.0, 0.02));
         let angulo = [0.0, 2.0, 1.0, 3.0]
             .map(|i| i * FRAC_PI_4)
             .into_iter()
-            .find(|a| {
-                Barra::new(sitio, *a)
-                    .linea()
-                    .all(|p| tablero.cabe_a(p, 0.0, 0.02))
-            })?;
+            .find(cabe)?;
         Some(Vuelo {
             sitio,
             angulo,
@@ -421,12 +452,20 @@ impl Enemigo {
             descanso: (sitio[0] * 0.37 + sitio[1] * 0.61).fract(),
             atascado: 0.0,
             encajado: 0.0,
+            maniobra: 0.0,
+            colocado: false,
             retrocede: false,
             trabado: 0.0,
             nivel: 0.0,
             vuelo: None,
             a_tiro: false,
             sin_puesto: false,
+            azotea: None,
+            asomado: false,
+            mirado: None,
+            rastro: None,
+            dureza: tipo.es_largo().then_some(config.dureza_ortoedros),
+            golpes: 0,
         }
     }
 
@@ -576,6 +615,20 @@ impl Enemigo {
         dispara
     }
 
+    /// Recibe un impacto de los que quitan unas cuantas caras. Devuelve las que pierde de verdad, o nada
+    /// si la que tiene debajo aguanta.
+    pub fn encajar(&mut self, caras: usize) -> Option<usize> {
+        let Some(dureza) = self.dureza else {
+            return Some(caras);
+        };
+        self.golpes += 1;
+        if self.golpes < dureza && self.cuerpo.solido.quedan() > 0 {
+            return None;
+        }
+        self.golpes = 0;
+        Some(1)
+    }
+
     /// Sus disparos contra un punto: de dónde salen y hacia dónde van. Los largos no apuntan: sus tres
     /// cañones están fijos, y disparan en horizontal, derechos hacia fuera por el costado que da al
     /// jugador.
@@ -595,9 +648,9 @@ impl Enemigo {
             .is_none_or(|b| encara(b, self.cuerpo.centro()[1], tablero, jugador))
     }
 
-    /// Lo que hace el ortoedro. Patrulla a ras de suelo, doblándose por los pasillos, o por el aire.
-    /// Si busca al jugador, se eleva por encima de los edificios y va derecho. Para atacarlo baja a su
-    /// altura, donde quepa, y le ofrece el costado.
+    /// Lo que hace el ortoedro. Anda siempre por el suelo, doblándose por los pasillos: persigue,
+    /// rastrea y patrulla. Solo sube al llegar junto a un bloque, para mirar en su azotea; si ahí está
+    /// el jugador lo ataca a su altura, y si no, baja enseguida.
     fn navegar(
         &mut self,
         segundos: f32,
@@ -607,81 +660,254 @@ impl Enemigo {
         azar: &mut Azar,
     ) {
         let sitio = self.cuerpo.sitio;
-        let techo = tablero.techo() + SOBREVOLAR;
         (self.se_mueve, self.sin_puesto) = (false, false);
         self.recalcular -= segundos;
         self.encajado = (self.encajado - segundos).max(0.0);
+        self.maniobra = (self.maniobra - segundos).max(0.0);
+        self.rastro = (self.rastro)
+            .map(|(p, queda)| (p, queda - segundos))
+            .filter(|(_, queda)| *queda > 0.0);
         // Un poco más si ya lo tenía, para no dudar en el borde.
         let alcance = ALCANCE + if self.a_tiro { 1.0 } else { 0.0 };
         let a_tiro =
             (jugador.filter(|_| self.ve)).filter(|j| separacion(j.sitio, sitio) <= alcance);
-        if a_tiro.is_some() && !self.a_tiro {
+        if a_tiro.is_some() != self.a_tiro {
             self.recalcular = 0.0;
         }
         self.a_tiro = a_tiro.is_some();
-        let busca = match self.peligro {
-            Some([x, _, z]) if self.atencion.en_alerta() && !self.ve => Some([x, z]),
-            _ => self.visto,
-        };
-        if let Some(j) = a_tiro {
-            self.ruta.clear();
-            let altura = (j.centro[1] - PIES_JUGADOR).max(0.0);
-            if self.sirve(tablero, j, altura) {
-                self.vuelo = None;
+        // Dónde está o estaba, si sabe algo de él.
+        let sabe = self.ve || self.visto.is_some() || self.atencion.en_alerta();
+        let blanco = self.peligro.filter(|_| sabe && jugador.is_some());
+        if let Some([x, y, z]) = blanco {
+            self.rastro = Some(([x, z], RASTREAR));
+            let altura = y - PIES_JUGADOR;
+            let altura = if altura > DESNIVEL { altura } else { 0.0 };
+            if let Some(j) = a_tiro
+                && self.sirve(tablero, j, altura)
+            {
+                self.ruta.clear();
+                (self.vuelo, self.azotea, self.asomado) = (None, None, false);
                 let sube = self.elevar(altura, segundos, tablero, otros);
                 let gira = self.ofrecer_costado(j, altura, segundos, tablero, otros);
                 self.se_mueve = sube || gira;
+                self.colocado = true;
                 return;
             }
-            let vale = self.vuelo.is_some_and(|v| {
-                let barra = Barra::new(v.sitio, v.angulo);
-                (v.altura - altura).abs() < DESNIVEL
-                    && encara(&barra, altura + self.cuerpo.altura(), tablero, j)
-            });
-            if !vale && self.recalcular <= 0.0 {
-                self.recalcular = BUSCAR;
-                self.vuelo = self.puesto(tablero, j, altura, otros);
+            if self.colocado {
+                // Lo acaba de perder: anda un poco antes de volver a girarse.
+                self.encajado = self.encajado.max(0.3);
             }
-            // Si no hay desde dónde, lo vigila desde arriba.
-            self.sin_puesto = self.vuelo.is_none();
-            if self.sin_puesto {
-                self.se_mueve = self.elevar(techo, segundos, tablero, otros);
-                return;
+            self.colocado = false;
+            // Mientras se coloca no gasta turno.
+            self.sin_puesto = true;
+            if altura > EN_ALTO {
+                let ahi = Jugador {
+                    sitio: [x, z],
+                    centro: [x, y, z],
+                };
+                self.subir_a_por_el(ahi, altura, tablero, otros);
+            } else {
+                (self.azotea, self.asomado) = (None, false);
+                if self.ruta.is_empty() {
+                    // Sin camino no espera tanto para buscar otro.
+                    self.recalcular = self.recalcular.min(RECALCULAR / 2.0);
+                }
+                if (self.trabado >= TRABADO || self.retrocede)
+                    && self.maniobra == 0.0
+                    && self.nivel <= RASO
+                {
+                    self.maniobra = MANIOBRA;
+                    self.rondar(tablero, azar);
+                }
+                if self.nivel > RASO {
+                    self.bajar(tablero);
+                } else if self.maniobra > 0.0 {
+                    if self.ruta.is_empty() && self.recalcular <= 0.0 {
+                        self.recalcular = RECALCULAR;
+                        self.rondar(tablero, azar);
+                    }
+                    // Lo de asomarse, para cuando no sepa dónde está.
+                    self.azotea = None;
+                } else if self.recalcular <= 0.0 {
+                    self.recalcular = 2.0 * BUSCAR;
+                    let puesto = a_tiro.and_then(|j| self.puesto(tablero, j, 0.0, otros));
+                    if !puesto.is_some_and(|p| self.ir_al_puesto(tablero, p)) {
+                        self.trazar(tablero, [x, z]);
+                    }
+                }
             }
-        } else if let Some([x, z]) = busca {
-            self.ruta.clear();
-            if self.recalcular <= 0.0 {
-                self.recalcular = BUSCAR;
-                self.vuelo = Some(Vuelo {
-                    sitio: [
-                        x.clamp(1.0, tablero.columnas as f32 - 1.0),
-                        z.clamp(1.0, tablero.filas as f32 - 1.0),
-                    ],
-                    angulo: (z - sitio[1]).atan2(x - sitio[0]),
-                    altura: techo,
-                    cerca: false,
-                    encima: false,
-                });
-            }
-        } else if self.vuelo.is_none() && self.ruta.is_empty() {
+        } else if self.azotea.is_none() && self.vuelo.is_none() && self.nivel > RASO {
+            self.bajar(tablero);
+        } else if self.azotea.is_none() && self.vuelo.is_none() && self.ruta.is_empty() {
             self.descanso -= segundos;
             if self.descanso <= 0.0 {
                 self.descanso = 0.4 + azar.parte();
-                // La mitad de las veces, por el suelo.
-                if self.nivel == 0.0 && azar.parte() < 0.5 {
-                    let destino =
-                        [tablero.columnas, tablero.filas].map(|t| azar.parte() * t as f32);
-                    self.trazar(tablero, destino);
-                } else {
-                    self.vuelo = aterrizaje(tablero, azar);
-                }
+                self.rondar(tablero, azar);
             }
         }
         if self.vuelo.is_some() {
-            self.volar(techo, segundos, tablero, otros);
-        } else if self.nivel == 0.0 {
+            self.volar(segundos, tablero, otros);
+        } else if self.nivel > RASO || self.asomado {
+            // Sube derecho a mirar, o baja.
+            let hasta = if self.asomado {
+                tablero.altura_bloque()
+            } else {
+                0.0
+            };
+            self.se_mueve = self.elevar(hasta, segundos, tablero, otros);
+            if self.asomado && !self.se_mueve {
+                self.mirado = Some(self.cuerpo.sitio);
+                (self.azotea, self.asomado) = (None, false);
+            }
+        } else {
+            self.nivel = 0.0;
             self.avanzar_barra(segundos, tablero, otros);
+            if let (true, Some(i)) = (self.ruta.is_empty(), self.azotea) {
+                self.asomado = self.lejos_de(tablero.azoteas()[i]) < JUNTO;
+                if !self.asomado {
+                    self.azotea = None;
+                }
+            }
         }
+    }
+
+    /// Lo que le falta para llegar a un bloque.
+    fn lejos_de(&self, azotea: [[f32; 2]; 2]) -> f32 {
+        let hasta = |p| separacion(p, en_azotea(azotea, p));
+        (self.cuerpo.barra.iter())
+            .flat_map(|b| b.linea().map(hasta))
+            .fold(f32::MAX, f32::min)
+    }
+
+    /// Va por el suelo hasta el bloque en el que está el jugador, y ahí sube a su altura.
+    fn subir_a_por_el(
+        &mut self,
+        jugador: Jugador,
+        altura: f32,
+        tablero: &Tablero,
+        otros: &Obstaculos,
+    ) {
+        if self.asomado || self.recalcular > 0.0 {
+            return;
+        }
+        self.recalcular = BUSCAR;
+        let blanco = jugador.sitio;
+        let lejos = |a: &[[f32; 2]; 2]| separacion(blanco, en_azotea(*a, blanco));
+        let Some((i, azotea)) =
+            (tablero.azoteas().iter().enumerate()).min_by(|a, b| lejos(a.1).total_cmp(&lejos(b.1)))
+        else {
+            return self.trazar(tablero, blanco);
+        };
+        if self.nivel <= RASO && self.lejos_de(*azotea) >= JUNTO {
+            if self.azotea != Some(i) || self.ruta.is_empty() {
+                self.azotea = Some(i);
+                self.trazar(tablero, en_azotea(*azotea, self.cuerpo.sitio));
+            }
+            return;
+        }
+        // Ya está al lado, o arriba.
+        self.ruta.clear();
+        self.azotea = None;
+        let vale = self.vuelo.is_some_and(|v| {
+            (v.altura - altura).abs() < DESNIVEL
+                && encara(
+                    &Barra::new(v.sitio, v.angulo),
+                    altura + self.cuerpo.altura(),
+                    tablero,
+                    jugador,
+                )
+        });
+        if vale {
+            return;
+        }
+        self.vuelo = self.puesto(tablero, jugador, altura, otros);
+        let ya = |v: Vuelo| {
+            separacion(v.sitio, self.cuerpo.sitio) < 0.2 && (v.altura - self.nivel).abs() < 0.1
+        };
+        if self.vuelo.is_some_and(ya) {
+            // Ahí ya está, y no le sirve: baja.
+            self.vuelo = None;
+            self.recalcular = REINTENTAR;
+        } else if self.vuelo.is_none() {
+            // No hay dónde ponerse: solo se asoma.
+            (self.azotea, self.asomado) = (Some(i), true);
+            self.recalcular = REINTENTAR;
+        }
+    }
+
+    /// Vuelve al suelo: ahí mismo si cabe, o en el sitio más cercano.
+    fn bajar(&mut self, tablero: &Tablero) {
+        if self.vuelo.is_some_and(|v| v.altura == 0.0) {
+            return;
+        }
+        let cabe = |b: &Barra| b.linea().all(|p| tablero.cabe_a(p, 0.0, 0.0));
+        self.vuelo = if self.cuerpo.barra.as_ref().is_some_and(cabe) {
+            None
+        } else {
+            aterrizaje(tablero, self.cuerpo.sitio)
+        };
+    }
+
+    /// Elige adónde ir cuando no sabe dónde está el jugador: por donde lo perdió, si hace poco, y a
+    /// ratos a mirar en la azotea de un bloque.
+    fn rondar(&mut self, tablero: &Tablero, azar: &mut Azar) {
+        let total = [tablero.columnas, tablero.filas].map(|t| t as f32);
+        let (centro, lejos) = match self.rastro {
+            Some((p, _)) => (p, ALREDEDOR),
+            None => (self.cuerpo.sitio, 2.0 * ALREDEDOR),
+        };
+        let cerca: Vec<_> = (tablero.azoteas().iter().enumerate())
+            .filter(|(_, a)| separacion(en_azotea(**a, centro), centro) < lejos)
+            .collect();
+        let repite = |p| separacion(p, self.cuerpo.sitio) < ALREDEDOR;
+        if !cerca.is_empty() && !self.mirado.is_some_and(repite) && azar.parte() < 0.35 {
+            let n = (azar.parte() * cerca.len() as f32) as usize;
+            let (i, azotea) = cerca[n.min(cerca.len() - 1)];
+            self.trazar(tablero, en_azotea(*azotea, self.cuerpo.sitio));
+            self.azotea = Some(i);
+            return;
+        }
+        let destino = [0, 1].map(|i| match self.rastro {
+            Some((p, _)) => {
+                (p[i] + (azar.parte() * 2.0 - 1.0) * ALREDEDOR).clamp(0.5, total[i] - 0.5)
+            }
+            None => azar.parte() * total[i],
+        });
+        self.trazar(tablero, destino);
+    }
+
+    /// Traza el camino por el suelo para quedar colocado en un puesto. Devuelve si lo hay.
+    fn ir_al_puesto(&mut self, tablero: &Tablero, puesto: Vuelo) -> bool {
+        let (s, c) = puesto.angulo.sin_cos();
+        let punta = |signo: f32| {
+            let medio = signo * LARGO / 2.0;
+            [puesto.sitio[0] + c * medio, puesto.sitio[1] + s * medio]
+        };
+        let mut puntas = [punta(1.0), punta(-1.0)];
+        let sitio = self.cuerpo.sitio;
+        if separacion(puntas[1], sitio) < separacion(puntas[0], sitio) {
+            puntas.reverse();
+        }
+        // Entra por la punta de este lado y sigue hasta la otra: así queda derecho.
+        self.trazar(tablero, puntas[0]);
+        let Some(barra) = &self.cuerpo.barra else {
+            return false;
+        };
+        let llega = (self.ruta.last()).is_some_and(|p| separacion(*p, puntas[0]) < 0.5);
+        // Sin darse la vuelta sobre sí mismo al llegar.
+        let antes = match self.ruta.len() {
+            n if n > 6 => self.ruta[n - 6],
+            _ => barra.punto(0.1).0,
+        };
+        let (llegada, sigue) = (
+            [0, 1].map(|i| puntas[0][i] - antes[i]),
+            [0, 1].map(|i| puntas[1][i] - puntas[0][i]),
+        );
+        let vale = llega && llegada[0] * sigue[0] + llegada[1] * sigue[1] > -0.1;
+        if vale {
+            self.ruta.push(puntas[1]);
+        }
+        vale
     }
 
     /// Si donde está, a esa altura, puede disparar al jugador o ponerse de costado para hacerlo.
@@ -698,7 +924,10 @@ impl Enemigo {
         let de_lado = (jugador.sitio[0] - x).atan2(z - jugador.sitio[1]);
         let girada = Barra::new([x, z], de_lado);
         encara(barra, alto, tablero, jugador)
-            || self.encajado == 0.0 && encara(&girada, alto, tablero, jugador) && cabe(&girada)
+            || self.encajado == 0.0
+                && self.vuelo.is_none()
+                && encara(&girada, alto, tablero, jugador)
+                && cabe(&girada)
     }
 
     /// El sitio más a mano para posarse con el jugador enfrente de un cañón.
@@ -727,7 +956,8 @@ impl Enemigo {
                     }
                     let cuesta = separacion(sitio, self.cuerpo.sitio)
                         + (separacion(sitio, jugador.sitio) - CERCA).abs() / 2.0;
-                    if mejor.is_some_and(|(menos, _)| cuesta >= menos) {
+                    let lejos = separacion(sitio, jugador.sitio) > ALCANCE - 0.2;
+                    if lejos || mejor.is_some_and(|(menos, _)| cuesta >= menos) {
                         continue;
                     }
                     let cabe = (-6..=6).all(|k| {
@@ -767,13 +997,20 @@ impl Enemigo {
         };
         let suelo = (barra.linea())
             .map(|p| tablero.tope(p, MEDIO_ANCHO - 0.02))
-            .filter(|tope| tope.is_finite())
+            // Lo más alto que él no lo tiene debajo: lo roza por un lado.
+            .filter(|tope| *tope <= self.nivel + 0.1)
             .fold(0.0, f32::max);
         let hasta = altura.max(suelo);
-        // Encima de nadie baja.
-        let pisa = hasta < self.nivel
+        // Encima de nadie baja, ni sube contra quien tenga encima.
+        let sube = hasta > self.nivel;
+        let pisa = hasta != self.nivel
             && otros.iter().any(|(otro, pies)| {
-                (-0.3..1.0).contains(&(self.nivel - pies))
+                let queda = if sube {
+                    pies - self.nivel
+                } else {
+                    self.nivel - pies
+                };
+                (if sube { 0.3..1.0 } else { -0.3..1.0 }).contains(&queda)
                     && separacion(barra.mas_cerca(*otro).0, *otro) < HOLGURA + 0.14
             });
         if pisa {
@@ -786,12 +1023,13 @@ impl Enemigo {
         self.nivel != antes
     }
 
-    /// Va por el aire adonde vuela: sube, gira hacia allí, cruza por encima de todo, se coloca y baja.
-    fn volar(&mut self, techo: f32, segundos: f32, tablero: &Tablero, otros: &Obstaculos) {
+    /// Va por el aire adonde vuela: sube lo justo, gira hacia allí, cruza, se coloca y baja.
+    fn volar(&mut self, segundos: f32, tablero: &Tablero, otros: &Obstaculos) {
         let Some(mut vuelo) = self.vuelo else {
             return;
         };
         let falta = separacion(vuelo.sitio, self.cuerpo.sitio);
+        let techo = tablero.techo().max(vuelo.altura);
         // Al girar se le mueve un poco el centro: una vez cerca, ya no vuelve a encararse.
         vuelo.cerca |= falta < 0.5;
         vuelo.encima |= falta < 0.01;
@@ -811,9 +1049,14 @@ impl Enemigo {
         } else {
             hacia[1].atan2(hacia[0])
         };
-        // Ahí arriba no hay nada con lo que chocar.
-        let gira = barra.girar(angulo, paso / (LARGO / 2.0), |_| true, |_, _| true);
+        // Ahí arriba no hay muros, pero puede haber alguien encima de un bloque.
+        let cabe = |antes, ahora| !choca_barra(antes, ahora, pies, otros);
+        let gira = barra.girar(angulo, paso / (LARGO / 2.0), |_| true, cabe);
         self.cuerpo.sitio = barra.centro();
+        if gira == Vuelta::Choca {
+            self.estorbado(segundos);
+            return;
+        }
         if gira == Vuelta::Girando {
             self.se_mueve = true;
             return;
@@ -829,17 +1072,25 @@ impl Enemigo {
         }
         let parte = (paso / falta).min(1.0);
         let paso = hacia.map(|h| h * parte);
-        let choca = self.trabado < TRABADO
-            && (barra.linea())
-                .any(|p| choca_barra(p, [p[0] + paso[0], p[1] + paso[1]], pies, otros));
+        let choca =
+            (barra.linea()).any(|p| choca_barra(p, [p[0] + paso[0], p[1] + paso[1]], pies, otros));
         if choca {
-            self.trabado = (self.trabado + segundos).min(TRABADO + 1.0);
+            self.estorbado(segundos);
             return;
         }
         barra.trasladar(paso);
         self.cuerpo.sitio = barra.centro();
         self.se_mueve = true;
         self.trabado = (self.trabado - segundos / 2.0).max(0.0);
+    }
+
+    /// Alguien no lo deja pasar por el aire. Al rato lo deja, y elegirá otro sitio.
+    fn estorbado(&mut self, segundos: f32) {
+        self.trabado += segundos;
+        if self.trabado >= TRABADO {
+            (self.vuelo, self.trabado) = (None, 0.0);
+            self.recalcular = REINTENTAR;
+        }
     }
 
     /// Se gira para que el jugador le quede enfrente del costado. Devuelve si se mueve.
@@ -871,7 +1122,8 @@ impl Enemigo {
         let libre = |p| tablero.tope(p, MEDIO_ANCHO) <= altura + 0.05;
         let vuelta = barra.girar(dx.atan2(-dz), paso, libre, cabe);
         self.cuerpo.sitio = barra.centro();
-        if vuelta == Vuelta::Choca && !encarado {
+        // No cabe girado, o desde ahí una esquina se lo tapa: tendrá que ponerse en otro sitio.
+        if vuelta != Vuelta::Girando && !encarado {
             self.encajado = DESENCAJARSE;
         }
         vuelta == Vuelta::Girando
@@ -985,11 +1237,12 @@ impl Enemigo {
             barra.seguir(nueva, |p| tablero.pasa_ancho(p));
             // Al enderezarse, el resto del cuerpo también se puede arrimar a alguien. Si dos se
             // bloquean el uno al otro, al rato se dejan rozar para soltarse.
-            let aprieta = self.trabado < TRABADO
-                && otros.iter().any(|(otro, suyos)| {
-                    let a = |barra: &Barra| separacion(barra.mas_cerca(*otro).0, *otro);
-                    (suyos - pies).abs() < 0.6 && a(barra) < 0.6 && a(barra) < a(&antes) - 1e-4
-                });
+            let suelto = self.trabado >= TRABADO;
+            let aprieta = otros.iter().any(|(otro, suyos)| {
+                let a = |barra: &Barra| separacion(barra.mas_cerca(*otro).0, *otro);
+                let tope = if suelto { ROCE } else { 0.6 };
+                (suyos - pies).abs() < 0.6 && a(barra) < tope && a(barra) < a(&antes) - 1e-4
+            });
             // Ni se pliega sobre sí mismo.
             let [ahora, previa] = [&*barra, &antes].map(|b| b.apretura(PARTES / 4));
             let pliega = ahora < 0.6 && ahora < previa;

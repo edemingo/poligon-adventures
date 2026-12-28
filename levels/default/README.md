@@ -60,7 +60,7 @@ quita 5 caras.
 | Octaedro | Amarillo | 5 | 1 | Patrulla todo el mapa y persigue |
 | Dodecaedro | Rojo | 7 | 2 | Patrulla todo el mapa. No dispara: si te ve se lanza contra ti, y cada golpe te aparta |
 | Dodecaedro estrellado | Morado | 7 | 3 | Sabe siempre dónde estás y va a por ti |
-| Ortoedro | Gris azulado | 8 | 1 cada uno, y lanza tres | Largo y muy lento. Flota, se curva en las esquinas, vuela por encima de los edificios y dispara de costado tres proyectiles a la vez, sin apuntar, cada 2 segundos |
+| Ortoedro | Gris azulado | 43 | 1 cada uno, y lanza tres | Largo y muy lento. Flota, se curva en las esquinas, se asoma a lo alto de los bloques y dispara de costado tres proyectiles a la vez, sin apuntar, cada 2 segundos |
 
 Cómo reaccionan, y todo lo demás: [MANUAL.md](../../MANUAL.md).
 

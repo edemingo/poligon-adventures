@@ -77,6 +77,8 @@ pub struct Tablero {
     /// Si en cada cuadro, a ras de suelo, cabe a lo ancho un ortoedro.
     anchos: Vec<bool>,
     techo: f32,
+    /// Los bloques: sus dos esquinas opuestas.
+    azoteas: Vec<[[f32; 2]; 2]>,
 }
 
 /// Lo que ocupa el icosaedro alrededor de su centro, en huecos.
@@ -103,6 +105,7 @@ impl Tablero {
             apoyos: Vec::new(),
             anchos: Vec::new(),
             techo: 0.0,
+            azoteas: Vec::new(),
         };
         match mapa {
             Some(texto) => tablero
@@ -134,6 +137,7 @@ impl Tablero {
             .filter(|c| matches!(c, Cuadro::Muro | Cuadro::Bloque))
             .map(|c| tablero.altura_de(*c, [0.0; 2]))
             .fold(0.0, f32::max);
+        tablero.azoteas = tablero.buscar_azoteas();
         tablero.anchos = (0..tablero.cuadros.len())
             .map(|i| tablero.tope(tablero.centro_de(i % ancho, i / ancho), SEPARADO) == 0.0)
             .collect();
@@ -451,6 +455,44 @@ impl Tablero {
     /// La altura del edificio más alto que hay: muros y bloques.
     pub fn techo(&self) -> f32 {
         self.techo
+    }
+
+    pub fn azoteas(&self) -> &[[[f32; 2]; 2]] {
+        &self.azoteas
+    }
+
+    pub fn altura_bloque(&self) -> f32 {
+        self.altura_bloque
+    }
+
+    /// Los bloques que hay, juntando los cuadros que se tocan.
+    fn buscar_azoteas(&self) -> Vec<[[f32; 2]; 2]> {
+        let (ancho, largo) = (self.ancho(), self.largo());
+        let mut visto = vec![false; self.cuadros.len()];
+        let mut azoteas = Vec::new();
+        for desde in 0..visto.len() {
+            let mut pendientes = vec![desde];
+            let (mut min, mut max) = ([usize::MAX; 2], [0; 2]);
+            while let Some(i) = pendientes.pop() {
+                if visto[i] || self.cuadros[i] != Cuadro::Bloque {
+                    continue;
+                }
+                visto[i] = true;
+                let (c, f) = (i % ancho, i / ancho);
+                for (e, n) in [c, f].into_iter().enumerate() {
+                    min[e] = min[e].min(n);
+                    max[e] = max[e].max(n + 1);
+                }
+                pendientes.extend((c > 0).then(|| i - 1));
+                pendientes.extend((c + 1 < ancho).then_some(i + 1));
+                pendientes.extend((f > 0).then(|| i - ancho));
+                pendientes.extend((f + 1 < largo).then_some(i + ancho));
+            }
+            if max[0] > 0 {
+                azoteas.push([min, max].map(|p| p.map(|n| n as f32 / self.divisiones as f32)));
+            }
+        }
+        azoteas
     }
 
     /// Si un punto de un ortoedro cabe a una altura, con algo de holgura.

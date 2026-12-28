@@ -150,6 +150,8 @@ pub struct Config {
     pub espera_enemigos: f32,
     /// Y entre dos andanadas de un ortoedro.
     pub espera_ortoedros: f32,
+    /// Disparos normales que aguanta cada una de sus caras.
+    pub dureza_ortoedros: usize,
     /// Radio de la zona que vigila un hexaedro.
     pub zona_hexaedros: f32,
 }
@@ -244,6 +246,7 @@ impl Default for Config {
             empuje: 0.5,
             espera_enemigos: 3.0,
             espera_ortoedros: 2.0,
+            dureza_ortoedros: 3,
             zona_hexaedros: 6.0,
         }
     }
@@ -350,6 +353,7 @@ impl Config {
             "vision-enemigos" => self.vision_enemigos = numero(nombre, valor, 1.0..=50.0)?,
             "espera-enemigos" => self.espera_enemigos = numero(nombre, valor, 0.2..=60.0)?,
             "espera-ortoedros" => self.espera_ortoedros = numero(nombre, valor, 0.2..=60.0)?,
+            "dureza-ortoedros" => self.dureza_ortoedros = numero(nombre, valor, 1..=50)?,
             "zona-hexaedros" => self.zona_hexaedros = numero(nombre, valor, 1.0..=20.0)?,
             _ => return self.aplicar_clase(nombre, valor),
         }

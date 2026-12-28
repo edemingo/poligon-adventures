@@ -16,4 +16,6 @@ metadata:
 
 En cambios de aspecto (miras, iconos, formas), enseñar antes el diseño: una imagen con dos o tres propuestas sobre una captura del juego, abierta con `xdg-open`, y aplicar solo la elegida. **Why:** el 2026-12-28 rechazó unas miras ya publicadas y pidió «ver el diseño antes de aplicarlo». **How to apply:** no tocar el código hasta que elija.
 
-Repetir las pruebas con azar 25 veces como mucho, salvo que sea imprescindible (pedido el 2026-12-28: primero bajó de 90 a 45 y luego a 25). **Why:** más le parece excesivo. **How to apply:** 25 en total, repartidas en tres a la vez (9, 8 y 8).
+Repetir las pruebas con azar 15 veces como mucho, salvo que sea imprescindible (pedido el 2026-12-28: primero bajó de 90 a 45, luego a 25 y luego a 15). **Why:** más le parece excesivo. **How to apply:** 15 en total, también al buscar un fallo raro. Una detrás de otra.
+
+No cargar la CPU con pruebas, medidas y compilaciones. **Why:** el 2026-12-28 se quejó de que se la estaba comiendo. **How to apply:** todo seguido, no a la vez, con `nice -n 19 taskset -c 8-15` (8 de sus 16 núcleos, los que dijo).
