@@ -1,21 +1,57 @@
-MIT License
+ICO Adventures
+Copyright (c) 2026 edemingo. Todos los derechos reservados.
 
-Copyright (c) 2026 edemingo
+Esta licencia vale para el programa, su código, sus niveles, sus imágenes, sus
+sonidos y su documentación («el Juego»).
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. Qué se permite
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+   Se puede, gratis y solo para uso personal y no comercial:
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+   a) Descargar el Juego de su página oficial, instalarlo y jugar.
+   b) Hacer las copias de seguridad que hagan falta para ese uso.
+   c) Cambiar su configuración y hacer niveles propios para jugar con ellos.
+
+   Este permiso no se puede ceder a otros, y se pierde al incumplir la licencia.
+
+2. Qué no se permite
+
+   Sin permiso previo y por escrito del titular no se puede:
+
+   a) Redistribuir el Juego ni ninguna de sus partes, gratis o cobrando, ni
+      ponerlo a disposición de otros en otro sitio.
+   b) Venderlo, alquilarlo, sublicenciarlo o usarlo con fines comerciales.
+   c) Modificar el programa o su código, traducirlo o hacer obras derivadas.
+   d) Usar su código, niveles, imágenes o sonidos en otros proyectos.
+   e) Descompilarlo o aplicarle ingeniería inversa.
+   f) Quitar o cambiar los avisos de autoría y de licencia.
+
+   Que el código se pueda leer en un repositorio público no da más permisos que
+   los de esta licencia.
+
+3. Lo que esta licencia no cambia
+
+   a) Los derechos que la ley reconoce y que no se pueden quitar por contrato.
+   b) Los que dan las condiciones de GitHub a sus usuarios mientras el
+      repositorio sea público, como verlo y bifurcarlo dentro de GitHub.
+   c) Las bibliotecas y tipos de letra de terceros, que siguen cada uno con su
+      licencia. Están en LICENCIAS-DE-TERCEROS.txt, junto al Juego.
+   d) Las versiones hasta la 1.6.0 incluida, que se publicaron con la licencia
+      MIT y la conservan.
+
+4. Sin garantía
+
+   El Juego se ofrece tal cual, sin garantías de ningún tipo. Hasta donde
+   permita la ley, el titular no responde de los daños que cause su uso.
+
+Para pedir permiso: https://github.com/edemingo/poligon-adventures/issues
+
+--------------------------------------------------------------------------------
+Summary in English, for information only; the Spanish text above prevails.
+
+All rights reserved. You may download the Game from its official page and play
+it for free, for personal, non-commercial use, change its settings and make
+your own levels to play. Without prior written permission you may not
+redistribute, sell, modify or reverse engineer it, or reuse its code, levels,
+images or sounds. Statutory rights, GitHub's terms, third-party licenses and
+the MIT license of versions up to 1.6.0 are not affected. No warranty.

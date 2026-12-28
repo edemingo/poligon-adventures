@@ -386,7 +386,7 @@ Deja en `dist/` la carpeta `ICO-Adventures` y la misma carpeta comprimida, que e
     icosaedro.conf            la configuración, con los trucos apagados
     levels/                   las series de niveles
     MANUAL.md
-    LICENSE                   la licencia del juego, MIT
+    LICENSE                   la licencia del juego: solo para uso personal
     LICENCIAS-DE-TERCEROS.txt las de las bibliotecas y tipos de letra que lleva dentro
 
 - El juego busca `icosaedro.conf` y `levels` junto al `.AppImage`, se abra desde donde se abra, y deja

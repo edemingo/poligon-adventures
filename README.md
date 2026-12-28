@@ -20,4 +20,7 @@ Controles, mapas y configuración: [MANUAL.md](MANUAL.md). Los niveles:
 
 ## Licencia
 
-[MIT](LICENSE).
+Todos los derechos reservados. Se puede descargar y jugar gratis, para uso personal. No se puede
+redistribuir, vender, modificar ni reutilizar sin permiso por escrito: [LICENSE](LICENSE).
+
+Las versiones hasta la 1.6.0 se publicaron con la licencia MIT y la conservan.
