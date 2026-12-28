@@ -2,11 +2,11 @@
 
 use crate::atencion::{Atencion, DUDA};
 use crate::config::Config;
-use crate::cuerpo::{Cuerpo, ESCALON, Obstaculos};
+use crate::cuerpo::{Cuerpo, ESCALON, HOLGURA, Obstaculos};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
 use crate::sonido::Sonido;
-use crate::tablero::{CUERPO, Tablero};
+use crate::tablero::{CUERPO, PEGADO, Tablero};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tipo {
@@ -81,6 +81,16 @@ impl Tipo {
         self == Self::Tetraedro
     }
 
+    /// Los que huyen a esconderse cuando les disparan, aunque vean al jugador.
+    pub fn huye(self) -> bool {
+        self == Self::Tetraedro
+    }
+
+    /// Los que no disparan: se lanzan contra el jugador.
+    pub fn embiste(self) -> bool {
+        self == Self::Dodecaedro
+    }
+
     /// Los que buscan al jugador aunque no lo vean.
     pub fn caza(self) -> bool {
         matches!(self, Self::Estrellado | Self::GranEstrellado)
@@ -91,6 +101,14 @@ impl Tipo {
 const CERCA: f32 = 2.5;
 /// Segundos que tarda en reaccionar al ver al jugador.
 const REACCION: f32 = 0.6;
+/// Segundos que se queda parado después de golpear al jugador, y lo cerca que tiene que estar de él
+/// para darle, en horizontal y en altura.
+const REPOSO: f32 = 1.2;
+const CONTACTO: f32 = HOLGURA + 0.08;
+const CONTACTO_ALTURA: f32 = 0.5;
+/// Segundos huyendo a partir de los que otro disparo es que lo hostigan: uno solo pasa cerca varios
+/// instantes seguidos.
+const ACOSO: f32 = 0.3;
 /// Altura del saltito que da al descubrir al jugador.
 const BRINCO: f32 = 0.3;
 /// Sitios que prueba de una vez al elegir adónde va en su ronda.
@@ -101,6 +119,8 @@ const RECALCULAR: f32 = 0.5;
 /// para ponerse a cubierto.
 const ATENTO: f32 = 2.5;
 const REFUGIO: f32 = 12.0;
+/// Lo que tiene que sobrar a cada lado en un escondite.
+const MARGEN: f32 = 0.1;
 /// Segundos después de recibir un disparo en los que tiene preferencia para responder.
 const RESPUESTA: f32 = 5.0;
 
@@ -117,6 +137,8 @@ pub struct Enemigo {
     pub color: u32,
     pub dano: usize,
     rapidez: f32,
+    /// La que lleva al embestir o al huir.
+    carrera: f32,
     vision: f32,
     /// Segundos entre disparos.
     cadencia: f32,
@@ -136,7 +158,9 @@ pub struct Enemigo {
     peligro: Option<V3>,
     /// Segundos que le quedan de preferencia para responder a un disparo.
     agredido: f32,
-    /// Segundos para el siguiente disparo.
+    /// Si le han vuelto a disparar mientras huía: puede responder una vez.
+    hostigado: bool,
+    /// Segundos para el siguiente disparo, o para volver a embestir.
     espera: f32,
     /// Si en este instante se ha desplazado.
     pub se_mueve: bool,
@@ -163,11 +187,12 @@ fn separacion(a: [f32; 2], b: [f32; 2]) -> f32 {
 /// Reparte los turnos de disparo entre los que ven al jugador. Quien tiene uno lo conserva
 /// mientras lo vea; los que quedan libres son para los más cercanos. Los que acaban de recibir un
 /// disparo van antes, aunque tengan que quitárselo a otro.
-/// Los tetraedros tienen los suyos aparte, que son los segundos de `atacantes`.
+/// Los tetraedros tienen los suyos aparte, que son los segundos de `atacantes`. Los que embisten no
+/// los necesitan.
 pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: [usize; 2], jugador: Option<Jugador>) {
     for (frenan, atacantes) in [false, true].into_iter().zip(atacantes) {
         let mut suyos: Vec<_> = (enemigos.iter_mut())
-            .filter(|e| e.tipo.frena() == frenan)
+            .filter(|e| e.tipo.frena() == frenan && !e.tipo.embiste())
             .collect();
         repartir(&mut suyos, atacantes, jugador);
     }
@@ -176,20 +201,22 @@ pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: [usize; 2], jugador:
 fn repartir(enemigos: &mut [&mut Enemigo], atacantes: usize, jugador: Option<Jugador>) {
     let mut libres = atacantes;
     for e in enemigos.iter_mut() {
-        e.turno &= e.ve && libres > 0;
+        e.turno &= e.ataca() && libres > 0;
         libres -= e.turno as usize;
     }
     let Some(jugador) = jugador else { return };
     let responde = |e: &Enemigo| e.agredido > 0.0;
     let piden = (enemigos.iter())
-        .filter(|e| e.ve && !e.turno && responde(e))
+        .filter(|e| e.ataca() && !e.turno && responde(e))
         .count();
     let ceden = (enemigos.iter_mut()).filter(|e| e.turno && !responde(e));
     for e in ceden.take(piden.saturating_sub(libres)) {
         e.turno = false;
         libres += 1;
     }
-    let mut esperan: Vec<_> = (enemigos.iter_mut()).filter(|e| e.ve && !e.turno).collect();
+    let mut esperan: Vec<_> = (enemigos.iter_mut())
+        .filter(|e| e.ataca() && !e.turno)
+        .collect();
     let lejos = |e: &Enemigo| separacion(e.cuerpo.sitio, jugador.sitio);
     esperan.sort_by(|a, b| {
         let antes = responde(b).cmp(&responde(a));
@@ -214,6 +241,14 @@ impl Enemigo {
             color: clase.color,
             dano: clase.dano,
             rapidez: config.velocidad * (1.0 - clase.lentitud / 100.0),
+            carrera: {
+                let lentitud = if tipo.huye() {
+                    config.lentitud_huida
+                } else {
+                    config.lentitud_embestida
+                };
+                config.velocidad * (1.0 - lentitud / 100.0)
+            },
             vision: config.vision_enemigos,
             cadencia: config.espera_enemigos,
             zona: (tipo == Tipo::Hexaedro).then_some((sitio, config.zona_hexaedros)),
@@ -226,6 +261,7 @@ impl Enemigo {
             olvido: 0.0,
             peligro: None,
             agredido: 0.0,
+            hostigado: false,
             espera: 0.0,
             se_mueve: false,
             paso: 0.0,
@@ -238,21 +274,25 @@ impl Enemigo {
 
     /// Lo cargado que está, de 0 a 1: es lo que brilla. Si espera su turno, poco.
     pub fn brillo(&self) -> f32 {
+        if self.tipo.embiste() {
+            return 1.0 - 0.75 * (self.espera / REPOSO).clamp(0.0, 1.0);
+        }
         if self.ve && !self.turno {
             return 0.3;
         }
         1.0 - 0.75 * (self.espera / self.cadencia).clamp(0.0, 1.0)
     }
 
-    /// Le dan con un disparo que ha salido de un sitio. Si no ve quién ha sido, se queda un
-    /// tiempo en alerta.
+    /// Le dan con un disparo que ha salido de un sitio. Si no ve quién ha sido, o si es de los que
+    /// huyen, se queda un tiempo en alerta.
     pub fn recibir(&mut self, origen: V3, alerta: f32) {
-        if self.agredido == 0.0 {
+        if self.agredido == 0.0 && !self.tipo.embiste() {
             // Responde enseguida, pero solo al primero: si no, dispararía más cuanto más le dan.
             self.espera = self.espera.min(REACCION);
         }
         self.agredido = RESPUESTA;
-        if self.ve || self.tipo.caza() || alerta == 0.0 {
+        self.hostigado |= self.huyendo() && self.atencion.alarmado() > ACOSO;
+        if self.ve && !self.tipo.huye() || self.tipo.caza() || alerta == 0.0 {
             return;
         }
         let nuevo = !self.atencion.en_alerta()
@@ -263,6 +303,39 @@ impl Enemigo {
         }
         self.atencion.alertar(alerta);
         (self.peligro, self.visto) = (Some(origen), None);
+    }
+
+    /// Si está huyendo del jugador o escondido de él.
+    fn huyendo(&self) -> bool {
+        self.tipo.huye() && self.atencion.en_alerta()
+    }
+
+    /// Si quiere disparar al jugador: el que huye, solo cuando lo hostigan.
+    fn ataca(&self) -> bool {
+        self.ve && (!self.huyendo() || self.hostigado)
+    }
+
+    /// Lo rápido que va ahora.
+    fn rapidez(&self) -> f32 {
+        if self.tipo.embiste() && self.ve || self.huyendo() {
+            self.carrera
+        } else {
+            self.rapidez
+        }
+    }
+
+    /// Si golpea al jugador en este instante. Después se queda parado un momento.
+    pub fn arrolla(&mut self, jugador: Jugador, pies: f32) -> bool {
+        let da = self.tipo.embiste()
+            && self.ve
+            && self.espera == 0.0
+            && separacion(self.cuerpo.sitio, jugador.sitio) <= CONTACTO
+            && (self.cuerpo.pies - pies).abs() < CONTACTO_ALTURA;
+        if da {
+            self.espera = REPOSO;
+            self.ruta.clear();
+        }
+        da
     }
 
     #[cfg(test)]
@@ -281,7 +354,7 @@ impl Enemigo {
     pub fn olvidar(&mut self) {
         self.soltar();
         self.atencion = Atencion::NINGUNA;
-        (self.peligro, self.agredido) = (None, 0.0);
+        (self.peligro, self.agredido, self.hostigado) = (None, 0.0, false);
     }
 
     fn soltar(&mut self) {
@@ -301,7 +374,10 @@ impl Enemigo {
         self.espera = (self.espera - segundos).max(0.0);
         self.agredido = (self.agredido - segundos).max(0.0);
         self.mirar(segundos, tablero, jugador);
-        self.sorprendido = self.atencion.avanzar(segundos, self.ve);
+        // El que huye no ataca, aunque lo vea: sigue en alerta.
+        let ataca = self.ve && !self.huyendo();
+        self.sorprendido = self.atencion.avanzar(segundos, ataca);
+        self.hostigado &= self.huyendo();
         if self.sorprendido {
             self.cuerpo.brincar(BRINCO);
         }
@@ -318,7 +394,7 @@ impl Enemigo {
             self.cuerpo.asentar(segundos);
         }
         // Si algo no lo deja avanzar un rato, busca otro camino.
-        self.se_mueve = separacion(antes, self.cuerpo.sitio) > 0.3 * self.rapidez * segundos;
+        self.se_mueve = separacion(antes, self.cuerpo.sitio) > 0.3 * self.rapidez() * segundos;
         self.atascado = if destino.is_none() || self.se_mueve {
             0.0
         } else {
@@ -328,15 +404,18 @@ impl Enemigo {
             self.atascado = 0.0;
             self.ruta.clear();
         }
-        let dispara = jugador.is_some() && self.turno && self.ve && self.espera == 0.0;
+        let dispara = jugador.is_some() && self.turno && self.ataca() && self.espera == 0.0;
         if dispara {
             self.espera = self.cadencia;
+            self.hostigado = false;
         }
         dispara
     }
 
     fn mirar(&mut self, segundos: f32, tablero: &Tablero, jugador: Option<Jugador>) {
         let veia = self.ve;
+        // El que embiste y ya lo perseguía no se para a pensarlo otra vez.
+        let sigue = self.tipo.embiste() && self.visto.is_some();
         let centro = self.cuerpo.centro();
         let alerta = self.atencion.en_alerta();
         let vision = self.vision * if alerta { ATENTO } else { 1.0 };
@@ -348,7 +427,9 @@ impl Enemigo {
             self.olvido = DUDA;
             self.peligro = jugador.map(|j| j.centro);
             if !veia {
-                self.espera = self.espera.max(REACCION);
+                if !sigue {
+                    self.espera = self.espera.max(REACCION);
+                }
                 self.ruta.clear();
             }
         } else if alerta {
@@ -376,7 +457,11 @@ impl Enemigo {
     ) -> Option<[f32; 2]> {
         let sitio = self.cuerpo.sitio;
         self.recalcular -= segundos;
-        if let (false, true, Some(peligro)) = (self.ve, self.atencion.en_alerta(), self.peligro) {
+        if self.tipo.embiste() && self.espera > 0.0 {
+            return None;
+        }
+        let se_cubre = self.huyendo() || self.atencion.en_alerta() && !self.ve;
+        if let (true, Some(peligro)) = (se_cubre, self.peligro) {
             return self.cubrirse(tablero, peligro);
         }
         if let Some((casa, radio)) = self.zona {
@@ -397,7 +482,7 @@ impl Enemigo {
                 self.visto
             };
             if let Some(blanco) = blanco {
-                if self.ve && separacion(blanco, sitio) <= CERCA {
+                if self.ve && !self.tipo.embiste() && separacion(blanco, sitio) <= CERCA {
                     return None;
                 }
                 if tablero.recto(sitio, blanco) {
@@ -429,23 +514,31 @@ impl Enemigo {
     fn cubrirse(&mut self, tablero: &Tablero, peligro: V3) -> Option<[f32; 2]> {
         let alto = self.cuerpo.altura();
         // El cuerpo entero: el centro y los dos lados.
-        let oculto = |[x, z]: [f32; 2], pies: f32| {
+        let oculto = |[x, z]: [f32; 2], pies: f32, medio: f32| {
             let (dx, dz) = (x - peligro[0], z - peligro[2]);
             let lejos = dx.hypot(dz).max(1e-3);
-            [0.0, CUERPO, -CUERPO].into_iter().all(|lado| {
+            [0.0, medio, -medio].into_iter().all(|lado| {
                 let punto = [x - dz / lejos * lado, pies + alto, z + dx / lejos * lado];
-                !se_ven(tablero, peligro, punto)
+                !se_ven(tablero, punto, peligro)
             })
         };
         let sitio = self.cuerpo.sitio;
-        if oculto(sitio, self.cuerpo.pies) {
+        if oculto(sitio, self.cuerpo.pies, CUERPO) {
             self.ruta.clear();
             return None;
         }
-        if self.ruta.is_empty() && self.recalcular <= 0.0 {
+        // Si lo ve, el peligro se mueve, y puede que ya no valga el sitio al que iba.
+        if (self.ruta.is_empty() || self.ve) && self.recalcular <= 0.0 {
             self.recalcular = RECALCULAR;
             let de = [peligro[0], peligro[2]];
-            self.ruta = tablero.refugio(sitio, de, REFUGIO, |p| oculto(p, tablero.tope(p, CUERPO)));
+            // Con margen a los lados y por arriba: los que flotan suben y bajan.
+            let vale = |p| {
+                let pies = tablero.tope(p, CUERPO);
+                oculto(p, pies, CUERPO)
+                    && oculto(p, pies, CUERPO + MARGEN)
+                    && oculto(p, pies + MARGEN, CUERPO)
+            };
+            self.ruta = tablero.refugio(sitio, de, REFUGIO, vale);
         }
         self.siguiente(tablero)
     }
@@ -471,15 +564,30 @@ impl Enemigo {
         Vec::new()
     }
 
+    /// Si al huir en línea recta a un sitio pasaría pegado a aquello de lo que huye.
+    fn choca_con_el_peligro(&self, hasta: [f32; 2]) -> bool {
+        let (true, Some([px, _, pz])) = (self.huyendo(), self.peligro) else {
+            return false;
+        };
+        let [x, z] = self.cuerpo.sitio;
+        let (dx, dz) = (hasta[0] - x, hasta[1] - z);
+        let parte = ((px - x) * dx + (pz - z) * dz) / (dx * dx + dz * dz).max(1e-6);
+        // Si ya se aleja de él, da igual lo cerca que esté.
+        let parte = parte.min(1.0);
+        parte > 0.0 && separacion([x + dx * parte, z + dz * parte], [px, pz]) < PEGADO * 0.8
+    }
+
     /// El punto más avanzado de la ruta al que se puede ir en línea recta.
     fn siguiente(&mut self, tablero: &Tablero) -> Option<[f32; 2]> {
         let sitio = self.cuerpo.sitio;
         let vista = self.ruta.len().min(12);
-        let directo = (0..vista)
-            .rev()
-            .find(|i| tablero.recto(sitio, self.ruta[*i]));
+        let directo = (0..vista).rev().find(|i| {
+            !self.choca_con_el_peligro(self.ruta[*i]) && tablero.recto(sitio, self.ruta[*i])
+        });
         self.ruta.drain(..directo.unwrap_or(0));
-        if separacion(*self.ruta.first()?, sitio) < 0.1 {
+        // Al último hay que llegar de verdad: un escondite puede no tapar desde un poco antes.
+        let llega = if self.ruta.len() == 1 { 0.02 } else { 0.1 };
+        if separacion(*self.ruta.first()?, sitio) < llega {
             self.ruta.remove(0);
         }
         self.ruta.first().copied()
@@ -487,7 +595,7 @@ impl Enemigo {
 
     fn ir(&mut self, destino: [f32; 2], segundos: f32, tablero: &Tablero, otros: &Obstaculos) {
         let falta = separacion(destino, self.cuerpo.sitio).max(1e-4);
-        let distancia = (self.rapidez * segundos).min(falta);
+        let distancia = (self.rapidez() * segundos).min(falta);
         let rumbo = [0, 1].map(|i| (destino[i] - self.cuerpo.sitio[i]) / falta);
         // Salta lo que se puede saltar. Las cuestas suben menos que un escalón.
         let delante = [0, 1].map(|i| self.cuerpo.sitio[i] + rumbo[i] * 0.05);
@@ -496,6 +604,16 @@ impl Enemigo {
             self.cuerpo.saltar();
         }
         let tope = |sitio| tablero.tope_enemigo(sitio);
-        (self.cuerpo).mover(rumbo.map(|c| c * distancia), segundos, tope, otros);
+        // Lo poco que se desvía de un eje lo corrige de una vez: en un pasillo justo, rozaría la
+        // esquina sin llegar a pasar.
+        let paso = [0, 1].map(|i| {
+            let desvio = destino[i] - self.cuerpo.sitio[i];
+            if desvio.abs() < 0.01 {
+                desvio
+            } else {
+                rumbo[i] * distancia
+            }
+        });
+        self.cuerpo.mover(paso, segundos, tope, otros);
     }
 }

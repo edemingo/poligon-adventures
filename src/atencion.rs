@@ -54,6 +54,11 @@ impl Atencion {
         self.alerta > 0.0
     }
 
+    /// Segundos que lleva en alerta.
+    pub fn alarmado(&self) -> f32 {
+        if self.en_alerta() { self.alarmado } else { 0.0 }
+    }
+
     /// Devuelve si lo acaba de descubrir. Encontrarlo mientras lo busca no es una sorpresa.
     pub fn avanzar(&mut self, segundos: f32, ve: bool) -> bool {
         self.sorpresa += segundos;

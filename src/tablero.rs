@@ -77,6 +77,8 @@ pub struct Tablero {
 
 /// Lo que ocupa el icosaedro alrededor de su centro, en huecos.
 pub const CUERPO: f32 = 0.3;
+/// Lo más que se acerca al peligro quien busca refugio: más cerca, chocaría con él.
+pub const PEGADO: f32 = 1.0;
 /// Lo más empinada que puede ser una rampa: lo que sube por cada hueco.
 const PENDIENTE: f32 = 0.75;
 
@@ -532,6 +534,7 @@ impl Tablero {
                     && anterior[indice(vecino)] == usize::MAX
                     && self.cabe_enemigo(c, f)
                     && self.sube((x, z), vecino)
+                    && (lejos(vecino) > PEGADO || lejos(vecino) > lejos((x, z)))
                 {
                     anterior[indice(vecino)] = indice((x, z));
                     pendientes.push_back((vecino, pasos + 1));
@@ -544,6 +547,8 @@ impl Tablero {
             camino.push(self.centro_de(i % ancho, i / ancho));
             i = anterior[i];
         }
+        // Primero al centro de donde está: pegado a una esquina quizá no pueda ir recto al siguiente.
+        camino.push(self.centro_de(desde.0, desde.1));
         camino.reverse();
         camino
     }

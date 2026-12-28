@@ -37,6 +37,8 @@ const RECOGER: f32 = 0.75;
 /// Lo cerca y lo lejos del jugador que sale una ayuda, si hay sitio.
 const AYUDA_CERCA: f32 = 6.0;
 const AYUDA_LEJOS: f32 = 28.0;
+/// Segundos que tarda en apartarse el icosaedro cuando lo arrollan.
+const EMPUJON: f32 = 0.15;
 /// Radianes que se abre cada punta del tridente.
 const ABANICO: f32 = 0.16;
 /// Segundos entre un pasito y otro como poco: rodando cambia de cara hasta 18 veces por segundo, y
@@ -244,6 +246,8 @@ pub struct Mundo {
     /// Segundos que le quedan de ir más despacio, y desde que empezó.
     freno: f32,
     frenado: f32,
+    /// Hacia dónde lo está apartando un golpe, en huecos por segundo, y los segundos que le quedan.
+    empujado: ([f32; 2], f32),
     /// Disparos que quedan, con decimales.
     energia: f32,
     capacidad: f32,
@@ -322,6 +326,7 @@ impl Mundo {
             velocidad: config.velocidad,
             freno: 0.0,
             frenado: 0.0,
+            empujado: ([0.0; 2], 0.0),
             energia: capacidad,
             capacidad,
             cadencia: config.cadencia,
@@ -483,6 +488,7 @@ impl Mundo {
     fn volver(&mut self) {
         self.cuerpo = icosaedro(self.tablero.inicio());
         self.eliminado = None;
+        self.empujado.1 = 0.0;
         self.quieto = 0.0;
         self.energia = self.capacidad;
         (self.espera, self.quiere_saltar, self.quiere_disparar) = (0.0, 0.0, 0.0);
@@ -522,6 +528,11 @@ impl Mundo {
                 (fz * frente + lz * lado) * distancia,
             ];
         }
+        // Un golpe lo aparta, quiera o no.
+        let (rumbo, falta) = self.empujado;
+        let dura = falta.min(segundos);
+        self.empujado.1 -= dura;
+        paso = [0, 1].map(|i| paso[i] + rumbo[i] * dura);
         let otros: Vec<_> = (self.enemigos.iter())
             .map(|e| (e.cuerpo.sitio, e.cuerpo.pies))
             .collect();
@@ -743,6 +754,7 @@ impl Mundo {
         let atacantes = [self.config.atacantes, self.config.atacantes_tetraedros];
         repartir_turnos(&mut self.enemigos, atacantes, jugador);
         let mut enemigos = std::mem::take(&mut self.enemigos);
+        let mut golpes = Vec::new();
         for i in 0..enemigos.len() {
             let mut otros: Vec<_> = (enemigos.iter().enumerate())
                 .filter(|(j, _)| *j != i)
@@ -756,6 +768,10 @@ impl Mundo {
             if e.sorprendido {
                 self.suena(Sonido::Alarma, e.cuerpo.centro(), e.tipo.tono());
             }
+            let pies = self.cuerpo.pies;
+            if jugador.is_some_and(|j| e.arrolla(j, pies)) {
+                golpes.push((e.cuerpo.centro(), e.dano));
+            }
             if let (true, Some(jugador)) = (dispara, jugador) {
                 let centro = e.cuerpo.centro();
                 let mut disparo = Disparo::enemigo(centro, jugador.centro, e.color, e.dano);
@@ -765,6 +781,9 @@ impl Mundo {
             }
         }
         self.enemigos = enemigos;
+        for (desde, dano) in golpes {
+            self.arrollar(desde, dano);
+        }
         self.pisar_enemigos();
         self.zumbar(segundos);
     }
@@ -999,6 +1018,20 @@ impl Mundo {
         self.freno = (self.freno + uno).min(tope);
         self.suena(Sonido::Frena, self.centro(), 1.0);
         self.destello(self.centro(), color, 1.0);
+    }
+
+    /// Un enemigo que embiste golpea al jugador desde un sitio: le quita caras y lo aparta.
+    fn arrollar(&mut self, desde: V3, dano: usize) {
+        // Otro ha podido eliminarlo en este mismo instante.
+        if self.ganada() || !self.vivo() {
+            return;
+        }
+        let hacia = resta(desde, self.centro());
+        let lejos = hacia[0].hypot(hacia[2]).max(1e-3);
+        let rapidez = self.config.empuje * 2.0 * RADIO / EMPUJON;
+        self.empujado = ([0, 2].map(|i| -hacia[i] / lejos * rapidez), EMPUJON);
+        self.suena(Sonido::Choque, desde, 0.5);
+        self.herir(dano, unitario(hacia));
     }
 
     /// El jugador recibe un impacto que viene de una dirección.
@@ -1510,7 +1543,6 @@ mod tests {
         for (tipo, dano) in [
             (Tipo::Hexaedro, 1),
             (Tipo::Octaedro, 1),
-            (Tipo::Dodecaedro, 2),
             (Tipo::Estrellado, 3),
         ] {
             let mut m = con_enemigo("", tipo, [5.5, 2.0]);
@@ -1522,7 +1554,7 @@ mod tests {
             assert_eq!(m.cuerpo.solido.quedan(), 20 - 2 * dano, "{tipo:?}");
         }
         // Detrás de un muro no ven ni disparan.
-        let mut m = con_enemigo("1-11,4", Tipo::Dodecaedro, [5.5, 2.0]);
+        let mut m = con_enemigo("1-11,4", Tipo::Octaedro, [5.5, 2.0]);
         pasar(&mut m, 5.0, Ordenes::default());
         assert_eq!(m.cuerpo.solido.quedan(), 20);
     }
@@ -1615,8 +1647,82 @@ mod tests {
             m.sucesos.clear();
             pasar(&mut m, 1.2, Ordenes::default());
             assert_eq!(senal(&m), Some(Senal::Ataca));
-            assert!(m.sucesos.iter().any(|s| s.sonido == Sonido::TiroEnemigo));
+            let dispara = m.sucesos.iter().any(|s| s.sonido == Sonido::TiroEnemigo);
+            // El dodecaedro no dispara: se le echa encima.
+            assert_eq!(dispara, tipo != Tipo::Dodecaedro);
+            let lejos = separacion(m.enemigos[0].cuerpo.sitio, m.cuerpo.sitio);
+            assert!(dispara || lejos < 2.5, "{lejos}");
         }
+    }
+
+    #[test]
+    fn el_dodecaedro_embiste_sin_disparar_y_en_cada_golpe_quita_dos_caras_y_aparta() {
+        let mut m = con_enemigo("", Tipo::Dodecaedro, [5.5, 0.5]);
+        let antes = m.cuerpo.sitio;
+        pasar(&mut m, 0.5, Ordenes::default());
+        assert_eq!(m.enemigos[0].cuerpo.sitio, [5.5, 0.5]);
+        // Va un 10 % más lento que el jugador.
+        pasar(&mut m, 0.2, Ordenes::default());
+        let sitio = m.enemigos[0].cuerpo.sitio;
+        pasar(&mut m, 0.3, Ordenes::default());
+        let rapidez = separacion(sitio, m.enemigos[0].cuerpo.sitio) / 0.3;
+        assert!((rapidez - 3.6).abs() < 0.05, "{rapidez}");
+        while m.cuerpo.solido.quedan() == 20 {
+            m.avanzar(DT, &Ordenes::default());
+            assert!(m.reloj < 3.0 && m.disparos.is_empty());
+        }
+        assert_eq!(m.cuerpo.solido.quedan(), 18);
+        // Lo aparta la mitad de lo que mide, hacia donde iba, y espera un momento.
+        pasar(&mut m, 1.0, Ordenes::default());
+        cerca(m.cuerpo.sitio, [antes[0], antes[1] + RADIO]);
+        assert_eq!(m.cuerpo.solido.quedan(), 18);
+        // Después vuelve a la carga.
+        pasar(&mut m, 0.6, Ordenes::default());
+        assert_eq!(m.cuerpo.solido.quedan(), 16);
+        assert!(m.disparos.is_empty());
+    }
+
+    #[test]
+    fn el_golpe_del_dodecaedro_no_mete_en_un_muro_ni_llega_a_quien_esta_a_salvo() {
+        // El muro está justo detrás del jugador.
+        let mut m = con_enemigo("1-11,7", Tipo::Dodecaedro, [5.5, 2.5]);
+        pasar(&mut m, 6.0, Ordenes::default());
+        assert!(m.cuerpo.solido.quedan() <= 16 && m.cuerpo.sitio[1] < 6.0);
+        assert!(m.tablero.cabe_en(m.cuerpo.sitio));
+        // Con el truco no quita caras, pero aparta.
+        let mut m = con_enemigo("", Tipo::Dodecaedro, [5.5, 2.5]);
+        m.config.sin_dano = true;
+        let antes = m.cuerpo.sitio;
+        pasar(&mut m, 2.2, Ordenes::default());
+        assert_eq!(m.cuerpo.solido.quedan(), 20);
+        assert!(separacion(antes, m.cuerpo.sitio) > 0.3);
+        // En la zona segura, nada.
+        let config = Config {
+            columnas: 11,
+            filas: 11,
+            ..Config::default()
+        }
+        .sin_enemigos();
+        let mut m = Mundo::new(&config, Tablero::new(&config, Some("")).unwrap());
+        m.enemigos = vec![Enemigo::new(Tipo::Dodecaedro, [5.5, 2.5], &config)];
+        let antes = m.cuerpo.sitio;
+        pasar(&mut m, 8.0, Ordenes::default());
+        assert_eq!((m.cuerpo.solido.quedan(), m.cuerpo.sitio), (20, antes));
+    }
+
+    #[test]
+    fn los_dodecaedros_embisten_todos_a_la_vez_sin_gastar_turnos() {
+        let mut m = mundo("");
+        for sitio in [[5.5, 1.5], [1.5, 5.5], [9.5, 5.5]] {
+            (m.enemigos).push(Enemigo::new(Tipo::Dodecaedro, sitio, &Config::default()));
+        }
+        m.enemigos
+            .push(Enemigo::new(Tipo::Octaedro, [5.5, 9.5], &Config::default()));
+        pasar(&mut m, 1.1, Ordenes::default());
+        for e in &m.enemigos[..3] {
+            assert!(separacion(e.cuerpo.sitio, m.cuerpo.sitio) < 3.0);
+        }
+        assert!(m.sucesos.iter().any(|s| s.sonido == Sonido::TiroEnemigo));
     }
 
     #[test]
@@ -1748,6 +1854,18 @@ mod tests {
     fn cada_uno_va_a_su_velocidad() {
         for (tipo, parte) in TIPOS.into_iter().zip([0.45, 0.48, 0.48, 0.48, 0.51, 0.51]) {
             let mut m = con_enemigo("", tipo, [5.5, 0.5]);
+            if tipo.embiste() {
+                // Si lo ve, se lanza más deprisa: que vaya adonde lo vio.
+                m.enemigos[0] = Enemigo::new(
+                    tipo,
+                    [5.5, 0.5],
+                    &Config {
+                        vision_enemigos: 1.0,
+                        ..Config::default()
+                    },
+                );
+                m.enemigos[0].ha_visto([5.5, 5.5]);
+            }
             pasar(&mut m, 0.1, Ordenes::default());
             let antes = m.enemigos[0].cuerpo.sitio;
             pasar(&mut m, 0.3, Ordenes::default());
@@ -2351,6 +2469,58 @@ mod tests {
     }
 
     #[test]
+    fn el_tetraedro_huye_si_le_disparan_y_se_esconde_hasta_que_se_le_pasa() {
+        // Ve al jugador, y tiene un muro cerca para esconderse.
+        let mut m = con_enemigo("2-4,3", Tipo::Tetraedro, [5.5, 1.5]);
+        m.config.sin_dano = true;
+        pasar(&mut m, 0.2, Ordenes::default());
+        assert!(m.enemigos[0].ve);
+        acertar(&mut m);
+        let senal = |m: &Mundo| m.enemigos[0].atencion.senal().map(|s| s.0);
+        // Huye sin responder, más deprisa que cuando persigue.
+        let antes = m.enemigos[0].cuerpo.sitio;
+        pasar(&mut m, 0.3, Ordenes::default());
+        let rapidez = separacion(antes, m.enemigos[0].cuerpo.sitio) / 0.3;
+        assert!(rapidez > 2.5 && rapidez < 3.1, "{rapidez}");
+        assert_eq!(senal(&m), Some(Senal::Alerta));
+        pasar(&mut m, 5.0, Ordenes::default());
+        let sitio = m.enemigos[0].cuerpo.sitio;
+        assert!(!m.enemigos[0].ve && !m.sucesos.iter().any(|s| s.sonido == Sonido::TiroEnemigo));
+        // De ahí no sale hasta que se le pasa.
+        pasar(&mut m, 14.0, Ordenes::default());
+        assert_eq!(m.enemigos[0].cuerpo.sitio, sitio);
+        pasar(&mut m, 5.0, Ordenes::default());
+        assert_ne!(m.enemigos[0].cuerpo.sitio, sitio);
+    }
+
+    #[test]
+    fn el_tetraedro_hostigado_dispara_una_vez_y_sigue_huyendo() {
+        // Sin escondite: solo puede alejarse.
+        let mut m = con_enemigo("", Tipo::Tetraedro, [5.5, 2.5]);
+        m.config.sin_dano = true;
+        let tiros = |m: &Mundo| {
+            let suyos = m.sucesos.iter().filter(|s| s.sonido == Sonido::TiroEnemigo);
+            suyos.count()
+        };
+        pasar(&mut m, 0.2, Ordenes::default());
+        acertar(&mut m);
+        pasar(&mut m, 4.0, Ordenes::default());
+        assert!(m.enemigos[0].ve);
+        assert_eq!(tiros(&m), 0);
+        let lejos = separacion(m.enemigos[0].cuerpo.sitio, m.cuerpo.sitio);
+        assert!(lejos > 4.0, "{lejos}");
+        // Le vuelve a dar mientras huye.
+        let origen = m.centro();
+        m.enemigos[0].recibir(origen, 20.0);
+        pasar(&mut m, 1.5, Ordenes::default());
+        assert_eq!(tiros(&m), 1);
+        assert!(m.frenado().is_some());
+        pasar(&mut m, 5.0, Ordenes::default());
+        assert_eq!(tiros(&m), 1);
+        assert!(separacion(m.enemigos[0].cuerpo.sitio, m.cuerpo.sitio) > 4.0);
+    }
+
+    #[test]
     fn el_jefe_zumba_sin_parar_hasta_que_lo_eliminan() {
         let mut m = mundo("");
         let config = Config {
@@ -2434,9 +2604,10 @@ mod tests {
             };
             assert!((2..=8).contains(&suenan.len()), "{tipo:?} {}", suenan.len());
             assert!(suenan.iter().all(|s| s.sonido == sonido), "{tipo:?}");
-            // Al llegar se para, y ya no suena.
+            // Al llegar se para, y ya no suena, salvo el que embiste una y otra vez.
             pasar(&mut m, 4.0, Ordenes::default());
-            assert!(pasos(&mut m, 2.0).is_empty(), "{tipo:?}");
+            let callado = pasos(&mut m, 2.0).is_empty();
+            assert_eq!(callado, !tipo.embiste(), "{tipo:?}");
         }
         // De lejos no se oyen, y de muchos, solo tres.
         let mut m = mundo("");
@@ -2533,7 +2704,12 @@ mod tests {
             // Fuera lo ven. Si vuelve a entrar, lo que ya venía se deshace en el borde.
             m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &config)];
             m.cuerpo.sitio = [5.5, 4.6];
-            while m.disparos.is_empty() && m.reloj < 30.0 {
+            // El que embiste no dispara: basta con que vaya hacia él.
+            let ataca = |m: &Mundo| {
+                let e = &m.enemigos[0];
+                !m.disparos.is_empty() || e.tipo.embiste() && e.cuerpo.sitio[1] > 2.0
+            };
+            while !ataca(&m) && m.reloj < 30.0 {
                 m.avanzar(DT, &Ordenes::default());
                 m.cuerpo.sitio = [5.5, 4.6];
             }

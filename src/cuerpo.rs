@@ -12,7 +12,7 @@ const PASO: f32 = 0.05;
 /// Lo que sube o baja como mucho en cada paso sin saltar ni caer: así se sigue una cuesta.
 pub const ESCALON: f32 = 0.04;
 /// Lo más cerca que están los centros de dos cuerpos.
-const HOLGURA: f32 = 0.64;
+pub const HOLGURA: f32 = 0.64;
 /// Los que flotan: lo que se separa su punta del suelo, lo que sube y baja, y los radianes por
 /// segundo de ese vaivén y de sus vueltas.
 const FLOTA: f32 = 0.12;

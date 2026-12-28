@@ -161,10 +161,10 @@ vale rodar hasta la diana sin romperla. En el radar son rombos.
 
 | Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
 |---|---|---|---|---|---|
-| Tetraedro | Azul | 4 | −55 % | 0 | Flota sobre una punta. Patrulla y persigue, y sus disparos no quitan caras: te frenan |
+| Tetraedro | Azul | 4 | −55 %; al huir, −25 % | 0 | Flota sobre una punta. Patrulla y persigue, y sus disparos no quitan caras: te frenan. Si le disparas, huye y se esconde |
 | Hexaedro | Naranja | 6 | −52 % | 1 | Vigila una zona y no sale de ella; si te ve, dispara |
 | Octaedro | Amarillo | 8 | −52 % | 1 | Patrulla todo el mapa y persigue hasta perderte de vista |
-| Dodecaedro | Rojo | 12 | −52 % | 2 | Como el octaedro |
+| Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
 
@@ -173,8 +173,12 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 
 - Los dodecaedros estrellados salen en los niveles 8 a 10 y en toda la serie theHunt. El gran dodecaedro estrellado está
   desactivado: `grandes-estrellados` vale 0 en todos.
-- Ven a 8 huecos si no hay un muro en medio, y disparan una vez cada 3 segundos. Cuanto más
+- Ven a 8 huecos si no hay un muro en medio, y los que disparan lo hacen una vez cada 3 segundos. Cuanto más
   brillan, menos les falta para el siguiente disparo.
+- El dodecaedro da el saltito de la alarma y se lanza contra ti casi tan rápido como tú
+  (`lentitud-embestida`). Cada golpe quita 2 caras (`dano-dodecaedros`) y te desplaza la mitad de lo que
+  mide el icosaedro (`empuje-dodecaedros`), sin meterte en los muros. Después se queda parado y apagado
+  1,2 segundos, y vuelve a la carga. No espera turno: embisten todos los que te ven.
 - Llevan encima una señal que dice lo que saben de ti:
 
 | Señal | Qué significa |
@@ -201,6 +205,10 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 - El disparo de un tetraedro te hace ir un 10 % más despacio durante 3 segundos (`freno-tetraedros` y
   `tiempo-freno`). El tiempo de otro disparo se suma, hasta 6 segundos como mucho; el 10 % no aumenta.
   Mientras dura llevas encima una almohadilla azul, `#`. Se te pasa si te eliminan.
+- Si disparas a un tetraedro, o le pasa cerca el disparo, huye aunque te esté viendo (`lentitud-huida`) y se
+  esconde detrás de lo que haya, con la señal amarilla. No sale hasta que se le pasa la alerta, 20
+  segundos después del último disparo; si lo encuentras antes, busca otro escondite. Mientras huye no
+  ataca, salvo que le sigas disparando: entonces te lanza un disparo de los que frenan y sigue huyendo.
 - El tetraedro zumba flojito al moverse cerca, a menos de 9 huecos: menos que tus pasitos.
 
 ## El jefe final
@@ -314,7 +322,7 @@ a la izquierda.
 
 | Truco | Qué hace |
 |---|---|
-| `godMode` | Nada te quita caras ni vidas, tampoco el jefe |
+| `godMode` | Nada te quita caras ni vidas, tampoco el jefe. Los tetraedros sí te frenan y los dodecaedros te apartan |
 | `AllWeapons` | Empiezas la partida con las cuatro armas y su munición, que se gasta como siempre |
 | `noReload` | No se gastan ni la munición ni la barra de energía. No da armas: hay que tenerlas |
 

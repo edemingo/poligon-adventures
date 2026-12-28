@@ -141,6 +141,12 @@ pub struct Config {
     pub atacantes_tetraedros: usize,
     pub freno: f32,
     pub tiempo_freno: f32,
+    /// Lo más lento que huye un tetraedro que el icosaedro, en tanto por ciento.
+    pub lentitud_huida: f32,
+    /// Los dodecaedros, que embisten: lo más lentos que van entonces que el icosaedro, en tanto por
+    /// ciento, y lo que lo desplazan al golpearlo, en veces lo que mide.
+    pub lentitud_embestida: f32,
+    pub empuje: f32,
     /// Segundos entre dos disparos de un enemigo.
     pub espera_enemigos: f32,
     /// Radio de la zona que vigila un hexaedro.
@@ -232,6 +238,9 @@ impl Default for Config {
             atacantes_tetraedros: 2,
             freno: 10.0,
             tiempo_freno: 3.0,
+            lentitud_huida: 25.0,
+            lentitud_embestida: 10.0,
+            empuje: 0.5,
             espera_enemigos: 3.0,
             zona_hexaedros: 3.0,
         }
@@ -313,6 +322,9 @@ impl Config {
             }
             "freno-tetraedros" => self.freno = numero(nombre, valor, 0.0..=90.0)?,
             "tiempo-freno" => self.tiempo_freno = numero(nombre, valor, 0.1..=60.0)?,
+            "lentitud-huida" => self.lentitud_huida = numero(nombre, valor, 0.0..=90.0)?,
+            "lentitud-embestida" => self.lentitud_embestida = numero(nombre, valor, 0.0..=90.0)?,
+            "empuje-dodecaedros" => self.empuje = numero(nombre, valor, 0.0..=5.0)?,
             // Los trucos, con mayúsculas o sin ellas.
             n if n.eq_ignore_ascii_case("godMode") => {
                 self.sin_dano = numero(nombre, valor, 0..=1)? == 1;
