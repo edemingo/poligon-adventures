@@ -3,7 +3,7 @@
 ![ICO Adventures](logo.png)
 
 Juego en 3D para Linux, hecho en Rust con IA: un icosaedro de cristal que rueda sobre sus
-caras y dispara hacia el punto de mira.
+caras, trepa por las paredes y dispara hacia el punto de mira.
 
 ![Un combate: un octaedro y un hexaedro atacan al icosaedro](capturas/combate.jpg)
 

@@ -28,6 +28,9 @@ Escenas exactas de las capturas del manual (mejor de una en una: a la vez repite
 - embestida (mismo recorte): `YO=0,-2.5 ESCENA="dode -0.8 -6"`, foto a los 2.3 s.
 - bloques: `YO=0,8 ESCENA="octa 2 -3;hexa -9 -21"`, `$I;0.8 raton 0 60;1.5 raton 250 0;2.0 foto b;2.2 fin --plantilla levels/default/mapa6.txt`. Jefe: `YO=7,23 ESCENA="jefe -1 -12"`, `raton 0 -200` a los 0.8 y foto a los 2.0, `mapa11.txt`.
 - enemigos y ayudas (`--ancho 1920 --alto 1080`, recorte `800x400+560+330`, `QUIETOS=1`, `raton 0 -60`): `tetra -2.2 -2.6;hexa -1.1 -2.6;octa 0 -2.6;dode 1.1 -2.6;estre 2.2 -2.6;orto 0 -4.6 0 25` (orto lleva ángulo y doblez en grados; recorte `800x400+556+270`), y `salud -1.8 -2.6 x;rapida -0.6 -2.6 x;tridente 0.6 -2.6 x;canon 1.8 -2.6`.
+- trepar (v1.8.3, 1280x720; `I` a 2.4, 2.6 y 2.8; `VISTO=dx,dz` avisa a los enemigos de que está ahí): `YO=0,-7 ESCENA="octa 0 -24"`, `3 raton 0 40;3.2 tecla W 1`, fotos a 3.75, 4.2 y 4.9, `mapa1.txt`, recorte `420x470+430+150` y en fila.
+- trepan: mapa de 25x25 con `1-25,7`, `VISTO=0,-12 YO=0,-1.6 ESCENA="octa -2 -3;dode 0.2 -2.8;octa 2.2 -3.2"`, `--vision-enemigos 1`, foto a 4.4, recorte `760x428+260+110`.
+- rampa: `YO=3,19 ESCENA="octa 0 -9.5"`, `3 raton 0 60;3.2 tecla W 1;3.8 foto`, `mapa6.txt`. azotea: mapa de 25x25 con `b8-18,14-20 5,5-8 20,4-7 3-6,12`, `VISTO=0,0 YO=0,3 ESCENA="orto 0 -5 0 0"`, foto a 9, recorte `800x450+240+130`.
 - miras: `QUIETOS=1 YO=0,-3.6 ESCENA="dode 0 -5.2"`, `--AllWeapons 1`, tecla 2 a 4; recorte `160x120+560+226`, al 200 %, montadas en fila.
 
 Para enseñar un efecto del icosaedro frenado sin combate: en la copia, que `Mundo::frenado` devuelva siempre `Some((1.5, 2.0))`.

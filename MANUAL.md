@@ -21,12 +21,35 @@ En la versión para repartir, se abre `ICO-Adventures.AppImage`.
 | ↓ o S | Rueda hacia atrás |
 | ← → o A D | Rueda a los lados |
 | Dos direcciones a la vez | Rueda en diagonal, a la misma velocidad |
+| Avanzar de frente contra una pared | Trepa por ella; al dejar de avanzar, cae |
 | Espacio | Salta |
 | Tabulador | Pasa a la siguiente arma que se tenga |
 | 1 a 4 | Elige un arma, si se tiene |
 | Esc | Pausa y suelta el ratón; con sus botones se sigue, se empieza de nuevo, se guarda, se carga, se vuelve a la portada (MENU) o se cierra |
 
 ![El menú de pausa](capturas/pausa.jpg)
+
+## Trepar
+
+![El icosaedro sube por un muro: abajo, a media pared y ya encima](capturas/trepar.jpg)
+
+El icosaedro sube rodando por los muros y por los bloques.
+
+- Apunta a la pared y avanza contra ella, sin soltar la tecla. Sube a la mitad de lo que anda.
+- En cuanto dejas de avanzar, cae. Caer no hace daño.
+- De refilón no se sube: resbala a lo largo de la pared. Así no trepas sin querer al correr pegado a
+  un muro.
+- Trepando se puede disparar, pero no saltar.
+- Por encima de los muros también se anda. Del borde del tablero no se sale.
+- Si caes encima de un enemigo, te quedas apoyado en él hasta que uno de los dos se aparte.
+
+Algunos ejemplos:
+
+- **Atajar:** si el pasillo da mucho rodeo, sube el muro y déjate caer al otro lado.
+- **Mirar desde arriba:** encima de un muro se ve el laberinto entero, pero también te ven a ti.
+- **Escapar de un tetraedro o de un hexaedro:** no trepan. Al otro lado de un muro, tienen que rodearlo.
+- **Escapar de un dodecaedro:** un muro ya no basta, porque sube detrás de ti. Dispárale mientras trepa,
+  que va más despacio.
 
 ## La luz del suelo
 
@@ -204,6 +227,19 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
   último nivel. El gran dodecaedro estrellado está desactivado: `grandes-estrellados` vale 0 en todos.
 - Los ortoedros salen en los niveles 3 a 10 y en toda la serie theHunt, menos en su último nivel.
 
+### Cuáles trepan
+
+![Dos octaedros y un dodecaedro suben por un muro](capturas/trepan.jpg)
+
+| Enemigo | Cómo se mueve | Muros y bloques |
+|---|---|---|
+| Octaedro, dodecaedro y estrellados | Ruedan | Trepan, a la mitad de su velocidad, y caen si no avanzan |
+| Tetraedro y hexaedro | Flotan | No trepan: rodean los muros, y a los bloques suben por la rampa |
+| Ortoedro | Flota | No trepa: se eleva junto al muro o al bloque en el que estés |
+
+Los que trepan no siempre van por encima: comparan lo que tardarían en subir con el rodeo, y eligen lo
+más rápido. Un muro largo lo cruzan; una esquina la doblan.
+
 ### Cómo ataca cada uno
 
 **Tetraedro**
@@ -228,7 +264,8 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 
 **Octaedro**
 
-- Te sigue por todo el mapa y te dispara. Si te pierde, va a buscarte adonde te vio.
+- Te sigue por todo el mapa y te dispara, trepando si hace falta. Si te pierde, va a buscarte adonde te
+  vio.
 
 **Dodecaedro**
 
@@ -238,13 +275,14 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
   (`empuje-dodecaedros`). No te mete en los muros, pero puede tirarte de un bloque.
 - Después se queda parado y casi apagado 1,2 segundos, y vuelve a la carga: es el momento de alejarse
   o de dispararle.
-- Si te pierde de vista, va a su paso normal adonde te vio.
+- Si te pierde de vista, va a su paso normal adonde te vio. Un muro no lo para: trepa por él.
 
 ![El dodecaedro se lanza contra el icosaedro](capturas/embestida.jpg)
 
 **Dodecaedros estrellados**
 
-- Saben siempre dónde estás, aunque no te vean, y van a por ti. No se cubren.
+- Saben siempre dónde estás, aunque no te vean, y van a por ti por el camino más corto, también por encima de
+  los muros. No se cubren.
 
 **Ortoedro**
 
@@ -257,7 +295,8 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 - Te busca por el suelo. Mide casi 4 huecos de largo, pero cabe por los pasillos de uno: se curva y el
   resto del cuerpo pasa por donde ha pasado la parte de delante.
 - Solo se eleva cuando llega junto a un bloque, para mirar encima, y no necesita rampas. Si estás ahí,
-  te ataca a tu altura; si no, baja enseguida y sigue buscando por el suelo.
+  te ataca a tu altura; si no, baja enseguida y sigue buscando por el suelo. También sube a por ti si
+  estás encima de un muro.
 - Si te pierde, rastrea la zona durante medio minuto. Si no consigue ponerse de costado, se aparta y
   lo intenta de otra manera.
 - No se cubre: si le disparas sin que te vea, va hacia donde salió el disparo.
@@ -266,6 +305,16 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
   Pierde las caras que tiene más cerca de donde le das.
 
 ![El ortoedro lanza una andanada](capturas/andanada.jpg)
+
+Aquí se ha elevado junto a un bloque para atacar al icosaedro, que está encima:
+
+![El ortoedro, a la altura de un bloque, dispara al icosaedro que está encima](capturas/azotea.jpg)
+
+Para hacerlo más fácil o más difícil, en `icosaedro.conf`:
+
+    # Un ortoedro más lento, y que pierde una cara con cada disparo
+    lentitud-ortoedros = 65
+    dureza-ortoedros = 1
 
 ### Qué ven y cómo reaccionan
 
@@ -328,23 +377,20 @@ los muros ni la altura. El ortoedro se ve con su forma.
 
 ## Muros, obstáculos y bloques
 
-Los muros rosados paran los disparos, pero se puede trepar por ellos y por los bloques: avanza de
-frente contra la pared y el icosaedro sube rodando, a la mitad de lo que anda. En cuanto dejas de
-avanzar, cae. De refilón no sube: resbala a lo largo de la pared. Trepando no se puede saltar. Por
-encima de los muros también se anda, y del borde del tablero no se sale.
-
-Los enemigos que ruedan (octaedros, dodecaedros y estrellados) hacen lo mismo, y van por encima si
-así llegan antes. Los que flotan (tetraedros, hexaedros y ortoedros) no trepan.
+Los muros rosados paran los disparos, pero se puede trepar por ellos y por los bloques, como explica
+«Trepar». Los enemigos que ruedan también lo hacen.
 
 Los obstáculos bajos se saltan, o se sube uno a ellos rodando. Están desactivados: siguen en los
 mapas, pero solo aparecen con `con-obstaculos = 1`.
 
 Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el icosaedro
-(`altura-bloques`). Se sube a ellos por su rampa, que es lo más rápido, o trepando, y se puede uno dejar caer desde
-arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
+(`altura-bloques`). Se sube a ellos por su rampa, que es lo más rápido, o
+trepando, y se puede uno dejar caer desde arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
 una zona que no llegue. Los ortoedros no usan las rampas: se elevan junto al bloque.
 
 En los mapas del juego, cada bloque tiene una rampa de 3 huecos de ancho.
+
+![La rampa de un bloque](capturas/rampa.jpg)
 
 ![La ciudad del nivel 6, vista desde lo alto de un bloque](capturas/bloques.jpg)
 
@@ -372,8 +418,15 @@ espacios o en líneas distintas:
 | `b8-13,8-13` | Con una `b`, un bloque alto |
 | `>2-7,10-11` | Una rampa que sube hacia la derecha. También `<`, `^` (hacia arriba en el mapa) y `v` |
 
+Por ejemplo, un bloque de 6 x 6 huecos con una rampa de 3 de ancho por la izquierda, y un muro detrás:
+
+```text
+b8-13,8-13 >3-7,9-11
+15,6-15
+```
+
 Una rampa tiene que acabar pegada a su bloque y, con la altura normal, medir al menos 5 huecos.
-Si a algún sitio no se puede llegar, el juego avisa al empezar.
+Si a algún sitio no se puede llegar sin trepar, el juego avisa al empezar.
 
 El icosaedro sale del hueco central, que tiene que quedar libre: en uno de 60 x 60, el
 31,31. Ocupa tres cuadros, así que no cabe por pasos más estrechos. Los mapas de `cuadrado`
