@@ -517,33 +517,195 @@ fn de_cara(sitio: V3, ojo: V3) -> [V3; 3] {
     [vectorial([0.0, 1.0, 0.0], frente), [0.0, 1.0, 0.0], frente]
 }
 
-/// La almohadilla azul que lleva encima el icosaedro cuando va más despacio.
-fn poner_almohadilla(malla: &mut Malla, base: V3, ojo: V3, (hace, queda): (f32, f32)) {
-    const GRUESO: f32 = 0.034;
-    let escala = aparicion(hace, queda);
-    if escala <= 0.0 {
-        return;
+/// Uno de los rayos de la descarga: una línea quebrada que se afina hacia la punta.
+struct Rayo {
+    puntos: Vec<V3>,
+    /// Lo claro que es cada punto, de 1 a 0, que es el color del icosaedro.
+    claro: Vec<f32>,
+}
+
+/// Un número de -1 a 1 que solo depende de la semilla y de cuál se pide.
+fn suerte(semilla: u32, cual: u32) -> f32 {
+    let semilla = semilla.wrapping_add(cual);
+    let mut n = semilla.wrapping_mul(0x9E37_79B9) ^ 0x5BD1_E995;
+    n = (n ^ (n >> 15)).wrapping_mul(0x85EB_CA6B);
+    n = (n ^ (n >> 13)).wrapping_mul(0xC2B2_AE35);
+    n ^= n >> 16;
+    (n >> 8) as f32 / (1 << 23) as f32 - 1.0
+}
+
+/// Los rayos que echa el icosaedro cuando va más despacio: unos salen del centro hacia fuera y
+/// otros le recorren el cuerpo. En cada chispazo son distintos, y ninguno baja del suelo.
+fn descarga(centro: V3, reloj: f32) -> Vec<Rayo> {
+    const CHISPAZOS: f32 = 16.0;
+    const RECTOS: u32 = 8;
+    const ARCOS: u32 = 5;
+    const TRAMOS: u32 = 8;
+    let sobre_el_suelo = |[x, y, z]: V3| [x, y.max(0.01), z];
+    let paso = (reloj * CHISPAZOS) as u32;
+    let mut rayos = Vec::new();
+    for i in 0..RECTOS {
+        let semilla = paso.wrapping_mul(977).wrapping_add(i * 131);
+        // Repartidos por toda la esfera, con algo de azar.
+        let y = 1.0 - 2.0 * (i as f32 + 0.5) / RECTOS as f32 + 0.12 * suerte(semilla, 0);
+        let y = y.clamp(-1.0, 1.0);
+        let (s, c) = (i as f32 * 2.4 + paso as f32 * 1.7 + 0.4 * suerte(semilla, 1)).sin_cos();
+        let plano = (1.0 - y * y).sqrt();
+        let rumbo = [plano * c, y, plano * s];
+        let largo = RADIO * 1.5 * (0.88 + 0.2 * suerte(semilla, 2));
+        let [u, v] = alrededor(rumbo);
+        let puntos = (0..=TRAMOS).map(|k| {
+            let parte = k as f32 / TRAMOS as f32;
+            let tuerce = RADIO * 0.22 * (parte * 4.0).min(1.0);
+            let lado = suma(
+                por(u, tuerce * suerte(semilla, 10 + 2 * k)),
+                por(v, tuerce * suerte(semilla, 11 + 2 * k)),
+            );
+            sobre_el_suelo(suma(centro, suma(por(rumbo, largo * parte), lado)))
+        });
+        rayos.push(Rayo {
+            puntos: puntos.collect(),
+            // Claro al salir del cuerpo, y en la punta no.
+            claro: (0..=TRAMOS)
+                .map(|k| ((0.95 - k as f32 / TRAMOS as f32) / 0.4).clamp(0.0, 1.0))
+                .collect(),
+        });
     }
-    let base = suma(base, [0.0, 0.05 * (hace * 3.0).sin(), 0.0]);
-    let ejes = de_cara(base, ojo).map(|e| por(e, escala));
-    let centro = suma(base, por(ejes[1], 0.31));
-    let color = color_senal(Senal::Busca);
-    // Las de pie, algo inclinadas, y las tumbadas, que sobresalen por delante y por detrás.
-    let de_pie = unitario(suma(por(ejes[0], 0.16), ejes[1]));
-    let a_lo_ancho = unitario(vectorial(de_pie, ejes[2]));
-    for lado in [-0.09, 0.09] {
-        let lados = [
-            por(a_lo_ancho, GRUESO * escala),
-            por(de_pie, 0.26 * escala),
-            por(ejes[2], GRUESO),
-        ];
-        poner_caja(malla, suma(centro, por(ejes[0], lado)), lados, color);
-        let lados = [
-            por(ejes[0], 0.24),
-            por(ejes[1], GRUESO),
-            por(ejes[2], GRUESO * 1.2),
-        ];
-        poner_caja(malla, suma(centro, por(ejes[1], lado)), lados, color);
+    for i in 0..ARCOS {
+        let semilla = paso.wrapping_mul(613).wrapping_add(i * 97 + 7000);
+        let eje = [0, 1, 2].map(|k| suerte(semilla, k));
+        let eje = unitario(suma(eje, [0.0, 0.0, 0.01]));
+        let [u, v] = alrededor(eje);
+        let desde = suerte(semilla, 3) * std::f32::consts::PI;
+        let puntos = (0..=TRAMOS + 1).map(|k| {
+            let (s, c) = (desde + k as f32 * 0.2).sin_cos();
+            let lado = por(eje, 0.15 * suerte(semilla, 70 + k));
+            let rumbo = unitario(suma(suma(por(u, c), por(v, s)), lado));
+            let radio = RADIO * (1.12 + 0.13 * suerte(semilla, 50 + k));
+            sobre_el_suelo(suma(centro, por(rumbo, radio)))
+        });
+        rayos.push(Rayo {
+            puntos: puntos.collect(),
+            // Claro en medio, y en las dos puntas no.
+            claro: (0..=TRAMOS + 1)
+                .map(|k| (2.0 * k as f32 / (TRAMOS + 1) as f32 - 1.0).abs())
+                .map(|lejos| (1.2 - lejos * 1.3).clamp(0.0, 1.0))
+                .collect(),
+        });
+    }
+    rayos
+}
+
+/// Cuánto se ve la descarga: sale de golpe y se apaga al irse.
+fn fuerza_descarga((hace, queda): (f32, f32)) -> f32 {
+    (hace / 0.05).min(1.0) * (queda / 0.25).min(1.0)
+}
+
+/// Un trozo recto de un rayo, ya recortado: cada punta con lo clara que es.
+struct Tramo {
+    puntas: [(V3, f32); 2],
+    /// Lo que le queda de grueso y de luz, de 1 a casi un tercio.
+    resto: f32,
+}
+
+/// Lo que se ve de la descarga: solo lo que asoma alrededor del cuerpo, que queda limpio.
+fn tramos(centro: V3, ojo: V3, reloj: f32) -> Vec<Tramo> {
+    let mirada = unitario(resta(centro, ojo));
+    let tapado = |punto: V3| {
+        let d = resta(punto, centro);
+        largo(resta(d, por(mirada, escalar(d, mirada)))) < RADIO * 0.93
+    };
+    let entre = |a: (V3, f32), b: (V3, f32), parte: f32| {
+        let sitio = suma(a.0, por(resta(b.0, a.0), parte));
+        (sitio, a.1 + (b.1 - a.1) * parte)
+    };
+    let mut tramos = Vec::new();
+    for rayo in descarga(centro, reloj) {
+        let cuantos = rayo.puntos.len() as f32;
+        let puntos: Vec<_> = rayo.puntos.into_iter().zip(rayo.claro).collect();
+        for (k, par) in puntos.windows(2).enumerate() {
+            let puntas = match [tapado(par[0].0), tapado(par[1].0)] {
+                [true, true] => continue,
+                [false, false] => [par[0], par[1]],
+                [dentro, _] => {
+                    // Cruza el borde del cuerpo: empieza justo ahí.
+                    let (mut a, b) = if dentro {
+                        (par[0], par[1])
+                    } else {
+                        (par[1], par[0])
+                    };
+                    let mut fuera = b;
+                    for _ in 0..8 {
+                        let medio = entre(a, fuera, 0.5);
+                        if tapado(medio.0) {
+                            a = medio;
+                        } else {
+                            fuera = medio;
+                        }
+                    }
+                    [fuera, b]
+                }
+            };
+            let resto = 1.0 - 0.65 * k as f32 / cuantos;
+            tramos.push(Tramo { puntas, resto });
+        }
+    }
+    tramos
+}
+
+/// Lo que hay del centro de un tramo a su borde, de cara a la cámara.
+fn costado(tramo: &Tramo, camara: &Camara, medio: f32) -> V3 {
+    let [(a, _), (b, _)] = tramo.puntas;
+    let lado = vectorial(resta(b, a), camara.ejes()[2]);
+    por(lado, medio * tramo.resto / largo(lado).max(1e-6))
+}
+
+/// Los rayos en sí, de color sólido: solo con luz no se distinguirían sobre un suelo claro.
+fn malla_descarga(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
+    let blanco = [1.0; 3];
+    let mut malla = Malla::default();
+    let Some(tiempos) = mundo.frenado() else {
+        return malla;
+    };
+    let medio = 0.012 * fuerza_descarga(tiempos);
+    for tramo in tramos(mundo.centro(), camara.ojo, mundo.reloj) {
+        let lado = costado(&tramo, camara, medio);
+        let [a, b] = tramo.puntas;
+        for ((sitio, claro), signo) in [
+            (a, -1.0),
+            (a, 1.0),
+            (b, 1.0),
+            (a, -1.0),
+            (b, 1.0),
+            (b, -1.0),
+        ] {
+            let color = suma(por(color, 1.0 - 0.45 * claro), por(blanco, 0.45 * claro));
+            let sitio = suma(sitio, por(lado, signo));
+            malla.vertice(sitio, [0.0, 1.0, 0.0], color, 1.0, PROPIA);
+        }
+    }
+    malla
+}
+
+/// El resplandor de la descarga.
+fn alumbrar_descarga(malla: &mut Malla, camara: &Camara, mundo: &Mundo, color: V3, fuerza: f32) {
+    malla.halo(camara, mundo.centro(), RADIO * 2.4, color, 0.45 * fuerza);
+    let adelante = camara.ejes()[2];
+    for tramo in tramos(mundo.centro(), camara.ojo, mundo.reloj) {
+        let lado = costado(&tramo, camara, 0.05);
+        let [(a, _), (b, _)] = tramo.puntas;
+        for (sitio, signo) in [
+            (a, -1.0),
+            (a, 1.0),
+            (b, 1.0),
+            (a, -1.0),
+            (b, 1.0),
+            (b, -1.0),
+        ] {
+            let sitio = suma(sitio, por(lado, signo));
+            let brillo = 0.35 * fuerza * tramo.resto;
+            malla.vertice(sitio, adelante, color, brillo, [signo, 0.0, 0.02]);
+        }
     }
 }
 
@@ -634,9 +796,6 @@ fn poner_interrogacion(malla: &mut Malla, centro: V3, ejes: [V3; 3], color: V3) 
     poner_caja(malla, en([0.0, -0.25]), lados, color);
 }
 
-/// Lo que está la señal del icosaedro por encima de su centro.
-const SOBRE_MI: f32 = 0.5;
-
 /// Las dianas de práctica y las ayudas, cerradas o abiertas, y las señales.
 fn malla_dianas(mundo: &Mundo, ojo: V3, color: V3) -> Malla {
     let mut malla = Malla::default();
@@ -655,10 +814,6 @@ fn malla_dianas(mundo: &Mundo, ojo: V3, color: V3) -> Malla {
     for e in &mundo.enemigos {
         let [x, y, z] = e.cuerpo.centro();
         poner_senal(&mut malla, &e.atencion, [x, y + 0.55, z], ojo, 1.0);
-    }
-    if let Some(tiempos) = mundo.frenado() {
-        let sitio = suma(mundo.centro(), [0.0, SOBRE_MI, 0.0]);
-        poner_almohadilla(&mut malla, sitio, ojo, tiempos);
     }
     if let Some(jefe) = &mundo.jefe {
         let [x, y, z] = jefe.centro;
@@ -798,11 +953,8 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
             fuerza * queda.min(1.0),
         );
     }
-    if let Some((hace, queda)) = mundo.frenado() {
-        let sitio = suma(mundo.centro(), [0.0, SOBRE_MI + 0.31, 0.0]);
-        let fuerza = 0.18 + 0.35 * (1.0 - hace).max(0.0);
-        let color = color_senal(Senal::Busca);
-        malla.halo(camara, sitio, 0.55, color, fuerza * queda.min(1.0));
+    if let Some(tiempos) = mundo.frenado() {
+        alumbrar_descarga(&mut malla, camara, mundo, color, fuerza_descarga(tiempos));
     }
     if let Some(jefe) = &mundo.jefe {
         let color = rgb(jefe.color);
@@ -1109,6 +1261,7 @@ struct Imagen {
     matriz: [f32; 16],
     ojo: V3,
     dianas: Malla,
+    descarga: Malla,
     cristal: Malla,
     luz: Malla,
     luces: [f32; LUCES * 4],
@@ -1290,7 +1443,12 @@ impl Pintor {
             self.luz.cargar(gl, &imagen.luz);
             self.luz.dibujar(gl);
             cristal(glow::BACK);
+            // Al final, para que ninguna luz le quite el color.
+            modo(0);
             gl.disable(glow::CULL_FACE);
+            gl.disable(glow::BLEND);
+            self.movil.cargar(gl, &imagen.descarga);
+            self.movil.dibujar(gl);
             gl.depth_mask(true);
             gl.disable(glow::DEPTH_TEST);
             gl.bind_vertex_array(None);
@@ -1392,6 +1550,7 @@ impl Escena {
             matriz: camara.matriz(zona.aspect_ratio()),
             ojo: camara.ojo,
             dianas: malla_dianas(mundo, camara.ojo, self.color_dianas),
+            descarga: malla_descarga(mundo, camara, self.color),
             cristal: malla_cristal(mundo, camara, self.color),
             luz: malla_luz(mundo, camara, self.color),
             luces,
@@ -1458,16 +1617,40 @@ mod tests {
     }
 
     #[test]
-    fn la_almohadilla_es_solida_y_se_encoge_al_irse() {
-        let ancho = |tiempos| {
-            let mut malla = Malla::default();
-            poner_almohadilla(&mut malla, [0.0; 3], [0.0, 2.0, 5.0], tiempos);
-            assert!(malla.0.iter().all(|n| n.is_finite()));
-            let x = malla.0.chunks_exact(POR_VERTICE).map(|v| v[0]);
-            x.fold(0.0, f32::max)
-        };
-        assert!((ancho((1.0, 2.0)) - 0.24).abs() < 0.03);
-        assert!(ancho((3.0, 0.05)) < 0.1 && ancho((3.0, 0.0)) == 0.0);
+    fn la_descarga_sale_del_centro_chisporrotea_y_se_apaga() {
+        let centro = [3.0, RADIO, 5.0];
+        for k in 0..200 {
+            let rayos = descarga(centro, k as f32 / 16.0 + 0.01);
+            let nacen = rayos.iter().filter(|r| r.puntos[0] == centro).count();
+            assert_eq!(nacen, 8);
+            // Todos llevan los dos tonos.
+            for rayo in &rayos {
+                assert_eq!(rayo.puntos.len(), rayo.claro.len());
+                assert!(rayo.claro.contains(&0.0) && rayo.claro.iter().any(|c| *c > 0.9));
+            }
+            // Y ninguno pasa por delante del cuerpo.
+            let ojo = [3.0, 2.0, 9.0];
+            let mirada = unitario(resta(centro, ojo));
+            let vistos = tramos(centro, ojo, k as f32 / 16.0 + 0.01);
+            assert!(vistos.len() > 10);
+            for (sitio, _) in vistos.iter().flat_map(|t| t.puntas) {
+                let d = resta(sitio, centro);
+                let lejos = largo(resta(d, por(mirada, escalar(d, mirada))));
+                assert!(lejos > RADIO * 0.92, "{lejos}");
+            }
+            for p in rayos.iter().flat_map(|r| &r.puntos) {
+                let lejos = largo(resta(*p, centro));
+                assert!(p[1] > 0.0 && lejos < RADIO * 2.5, "{p:?}");
+            }
+        }
+        // Cambia en cada chispazo, y no entre uno y otro.
+        let punta = |reloj| descarga(centro, reloj)[0].puntos[8];
+        assert_eq!(punta(1.01), punta(1.05));
+        assert_ne!(punta(1.01), punta(1.07));
+        // Con el juego abierto mucho tiempo tampoco se desborda nada.
+        descarga(centro, 1e9);
+        assert_eq!(fuerza_descarga((1.0, 2.0)), 1.0);
+        assert!(fuerza_descarga((3.0, 0.05)) < 0.3 && fuerza_descarga((3.0, 0.0)) == 0.0);
     }
 
     fn mundo(mapa: &str) -> Mundo {

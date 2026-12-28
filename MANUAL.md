@@ -206,14 +206,14 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 
 - Su disparo te hace ir un 10 % más despacio durante 3 segundos (`freno-tetraedros` y `tiempo-freno`).
   El tiempo de otro disparo se suma, hasta 6 segundos como mucho; el 10 % no aumenta. Mientras dura
-  llevas encima una almohadilla azul, `#`. Se te pasa si te eliminan.
+  te rodea una descarga eléctrica, con rayos de tu mismo color. Se te pasa si te eliminan.
 - Si le disparas, o el disparo le pasa cerca, huye aunque te esté viendo (`lentitud-huida`) y se
   esconde detrás de lo que haya. No sale hasta que se le pasa la alerta, 20 segundos después del
   último disparo; si lo encuentras antes, busca otro escondite.
 - Mientras huye no ataca, salvo que le sigas disparando: entonces te lanza un disparo de los que
   frenan y sigue huyendo.
 
-![El tetraedro huye, con la señal amarilla, y el icosaedro lleva la almohadilla azul de ir frenado](capturas/huida.jpg)
+![El tetraedro huye, con la señal amarilla, y el icosaedro echa rayos porque va frenado](capturas/huida.jpg)
 
 **Hexaedro**
 
