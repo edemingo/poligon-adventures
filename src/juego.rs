@@ -656,15 +656,12 @@ impl Juego {
                 e.cuerpo.sitio,
             );
             let punto = centro + sitio * (RADIO - 6.0);
-            // El que es largo, con su forma.
-            if let (true, Some(barra)) = (cerca, &e.cuerpo.barra) {
-                let en = |sitio| {
-                    let (yo, frente) = (self.mundo.cuerpo.sitio, self.camara.frente);
-                    centro + en_radar(yo, frente, self.config.radar, sitio).0 * (RADIO - 6.0)
-                };
-                let linea: Vec<_> = barra.linea().step_by(4).map(en).collect();
-                for (grueso, color) in [(7.0, Color32::BLACK), (5.0, opaco(e.color))] {
-                    pintor.line(linea.clone(), Stroke::new(grueso, color));
+            // Las torres, cuadradas.
+            if e.tipo.vigila() {
+                let lado = if cerca { 10.0 } else { 7.0 };
+                for (borde, color) in [(2.0, Color32::BLACK), (0.0, opaco(e.color))] {
+                    let cuadro = Rect::from_center_size(punto, vec2(lado + borde, lado + borde));
+                    pintor.rect_filled(cuadro, 0.0, color);
                 }
                 continue;
             }

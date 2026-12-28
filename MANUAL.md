@@ -208,10 +208,10 @@ De izquierda a derecha: salud, Rapid fire, triGun y una diana sin romper, la del
 
 ## Enemigos
 
-![Los seis enemigos que salen en los niveles](capturas/enemigos.jpg)
+![Los enemigos que andan por el laberinto](capturas/enemigos.jpg)
 
-De izquierda a derecha: tetraedro, hexaedro, octaedro, dodecaedro y dodecaedro estrellado. Detrás, el
-ortoedro.
+De izquierda a derecha: tetraedro, hexaedro, octaedro, dodecaedro y dodecaedro estrellado. El sexto, el
+ortoedro, no cabe: es una torre que está fuera del laberinto, y se ve más abajo.
 
 | Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
 |---|---|---|---|---|---|
@@ -221,7 +221,7 @@ ortoedro.
 | Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
-| Ortoedro | Gris azulado | 14 | −30 % | 1 por disparo, y lanza tres | Largo, y el más rápido cuando nadie huye ni embiste. Flota, se curva en las esquinas, se asoma a lo alto de los bloques y dispara de costado, sin apuntar |
+| Ortoedro | Gris azulado | 14 | −30 % | 2 | Una torre que vigila desde fuera del laberinto, una por lado. Dispara desde lo alto a quien ve |
 
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
 cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
@@ -229,7 +229,8 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 - La velocidad es respecto a la tuya, y el daño, las caras que quita cada disparo o cada golpe.
 - Los dodecaedros estrellados salen en los niveles 8 a 10 y en toda la serie theHunt, menos en su
   último nivel. El gran dodecaedro estrellado está desactivado: `grandes-estrellados` vale 0 en todos.
-- Los ortoedros salen en los niveles 3 a 10 y en toda la serie theHunt, menos en su último nivel.
+- Los ortoedros salen en los niveles 3 a 10 y en toda la serie theHunt, menos en su último nivel. Siempre
+  son cuatro, uno por lado; en un mapa propio puede haber menos.
 
 ### Cuáles trepan
 
@@ -239,7 +240,7 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 |---|---|---|
 | Octaedro, dodecaedro y estrellados | Ruedan | Trepan, a la mitad de su velocidad, y caen si no avanzan |
 | Tetraedro y hexaedro | Flotan | No trepan: rodean los muros, y a los bloques suben por la rampa |
-| Ortoedro | Flota | No trepa: se eleva junto al muro o al bloque en el que estés |
+| Ortoedro | Flota | No entra en el laberinto: dispara por encima de ellos |
 
 Los que trepan no siempre van por encima: comparan lo que tardarían en subir con el rodeo, y eligen lo
 más rápido. Un muro largo lo cruzan; una esquina la doblan.
@@ -296,34 +297,26 @@ más rápido. Un muro largo lo cruzan; una esquina la doblan.
 
 **Ortoedro**
 
-- Dispara como la batería de un barco de guerra: tres proyectiles a la vez, cada 1,2 segundos
-  (`espera-ortoedros`). Cada uno quita una cara (`dano-ortoedros`).
-- Sus cañones están fijos y no apuntan: los tres disparos salen en horizontal, a la par y derechos
-  hacia fuera por uno de sus lados largos. Si está doblado, cada uno sale hacia donde mira su parte.
-- Para darte tiene que ponerse a tu altura y de costado, contigo enfrente, y gira para
-  seguirte. Apártate de la línea de sus cañones, quédate en el hueco entre dos o atácalo por una punta.
-- Te busca por el suelo. Mide casi 4 huecos de largo, pero cabe por los pasillos de uno: se curva y el
-  resto del cuerpo pasa por donde ha pasado la parte de delante.
-- Solo se eleva cuando llega junto a un bloque, para mirar encima, y no necesita rampas. Si estás ahí,
-  te ataca a tu altura; si no, baja enseguida y sigue buscando por el suelo. También sube a por ti si
-  estás encima de un muro.
-- Si te pierde, rastrea la zona durante medio minuto. Si no consigue ponerse de costado, se aparta y
-  lo intenta de otra manera.
-- No se cubre: si le disparas sin que te vea, va hacia donde salió el disparo.
+- Es una torre de más de 11 huecos de alto que flota de pie, por fuera del laberinto y por encima de los
+  muros. Hay una en cada lado, y nunca entra: va y viene por el suyo, vigilando.
+- Dispara con el cañón rojo que lleva encima, que gira para apuntarte: se ve a quién mira. Lanza un
+  proyectil cada 1,2 segundos (`espera-ortoedros`), y cada uno quita 2 caras (`dano-ortoedros`).
+- Ve a 25 huecos (`vision-ortoedros`), así que en el centro del mapa no te alcanza. Cerca de una esquina te
+  pueden disparar dos a la vez.
+- Un muro para sus disparos. Como vienen de muy arriba, hay que pegarse a él: de lejos, pasan por
+  encima. También se esquivan sin dejar de moverse.
+- Si le das sin que te vea, se pone en alerta y ve mucho más lejos: te buscará aunque estés en el centro.
 - Es el más duro: hacen falta 3 disparos normales para quitarle cada cara (`dureza-ortoedros`), y no
   le afecta `dano`. Con sus 14 caras aguanta 42, y cae con uno más. Un disparo del cañón vale por 10.
-  Pierde las caras que tiene más cerca de donde le das.
+  Se le puede dar en cualquier parte, también en su cañón, y pierde la cara más cercana.
+- Para superar el nivel hay que destruirlos todos.
 
-![El ortoedro lanza una andanada](capturas/andanada.jpg)
-
-Aquí se ha elevado junto a un bloque para atacar al icosaedro, que está encima:
-
-![El ortoedro, a la altura de un bloque, dispara al icosaedro que está encima](capturas/azotea.jpg)
+![Un ortoedro dispara al icosaedro desde fuera del laberinto](capturas/andanada.jpg)
 
 Para hacerlo más fácil o más difícil, en `icosaedro.conf`:
 
-    # Un ortoedro más lento, y que pierde una cara con cada disparo
-    lentitud-ortoedros = 65
+    # Los ortoedros ven menos, y pierden una cara con cada disparo
+    vision-ortoedros = 15
     dureza-ortoedros = 1
 
 ### Qué ven y cómo reaccionan
@@ -383,7 +376,7 @@ línea de comandos el juego avisa y no arranca, porque saldría en todos los niv
 Arriba a la derecha se ven los enemigos alrededor del icosaedro, cada uno de su color. Lo que
 queda arriba en el radar es lo que hay delante, hacia la mira. Alcanza 20 huecos (`radar`): los
 que están más lejos salen más pequeños en el borde, en la dirección en la que están. No enseña
-los muros ni la altura. El ortoedro se ve con su forma.
+los muros ni la altura. Los ortoedros son cuadrados, por fuera del laberinto.
 
 ## Muros, obstáculos y bloques
 
@@ -396,7 +389,7 @@ mapas, pero solo aparecen con `con-obstaculos = 1`.
 Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el icosaedro
 (`altura-bloques`). Se sube a ellos por su rampa, que es lo más rápido, o
 trepando, y se puede uno dejar caer desde arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
-una zona que no llegue. Los ortoedros no usan las rampas: se elevan junto al bloque.
+una zona que no llegue.
 
 En los mapas del juego, cada bloque tiene una rampa de 3 huecos de ancho.
 

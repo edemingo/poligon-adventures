@@ -10,6 +10,7 @@ use crate::jefe::Jefe;
 use crate::mates::*;
 use crate::mundo::{self, ALTURA_DIANA, Mira, Mundo, RADIO, RADIO_DIANA};
 use crate::tablero::{Cuadro, Tablero};
+use crate::torre::{CABEZA, CANON};
 use eframe::egui::{self, Pos2, Rect, vec2};
 use eframe::egui_glow::{CallbackFn, ShaderVersion};
 use eframe::glow::{self, HasContext};
@@ -224,6 +225,8 @@ const ESQUINAS: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 const BORDE: [V3; 3] = [[1.0; 3], [0.0, 1.0, 1.0], [0.0, 1.0, 1.0]];
 /// Y lo mismo, si no lo es ninguno.
 const SIN_BORDE: [V3; 3] = [[1.0; 3]; 3];
+/// El cañón de las torres, siempre rojo para que se vea a quién apunta.
+const COLOR_CANON: V3 = [0.95, 0.35, 0.25];
 /// Se suma al brillo de una cara que se ha perdido: se pinta oscura.
 const PERDIDA: f32 = 2.0;
 
@@ -784,8 +787,14 @@ fn malla_dianas(mundo: &Mundo, ojo: V3, color: V3) -> Malla {
         );
     }
     for e in &mundo.enemigos {
-        let [x, y, z] = e.cuerpo.centro();
-        poner_senal(&mut malla, &e.atencion, [x, y + 0.55, z], ojo, 1.0);
+        let [x, y, z] = e.cuerpo.cabeza();
+        // La de las torres, grande y por encima, que está lejos.
+        let (sube, tamano) = if e.tipo.vigila() {
+            (1.0, 3.0)
+        } else {
+            (0.55, 1.0)
+        };
+        poner_senal(&mut malla, &e.atencion, [x, y + sube, z], ojo, tamano);
     }
     if let Some(jefe) = &mundo.jefe {
         let [x, y, z] = jefe.centro;
@@ -853,13 +862,60 @@ fn poner_haz(malla: &mut Malla, jefe: &Jefe) {
 /// Un cristal es transparente: sus caras se dibujan aparte, las de detrás primero.
 fn poner_cuerpo(malla: &mut Malla, cuerpo: &Cuerpo, color: V3, brillo: f32) {
     for t in cuerpo.triangulos() {
-        let bordes = match (t.liso, t.abanico) {
-            (true, _) => SIN_BORDE,
-            (_, true) => BORDE,
-            _ => ESQUINAS,
-        };
+        let bordes = if t.abanico { BORDE } else { ESQUINAS };
         let brillo = if t.viva { brillo } else { brillo + PERDIDA };
         malla.triangulo(t.esquinas, color, brillo, bordes);
+    }
+    if let Some(torre) = &cuerpo.torre {
+        poner_canon(malla, cuerpo.cabeza(), torre.canon, color, brillo);
+    }
+}
+
+/// La cabeza de una torre y su cañón, que apunta hacia donde sea.
+fn poner_canon(malla: &mut Malla, centro: V3, hacia: V3, color: V3, brillo: f32) {
+    const LADOS: usize = 12;
+    const GRUESO: f32 = 0.42;
+    let esquina = |signos: V3| suma(centro, [0, 1, 2].map(|i| CABEZA[i] * signos[i]));
+    let color = suma(por(color, 0.7), [0.3; 3]);
+    for eje in 0..3 {
+        for signo in [-1.0, 1.0] {
+            let punto = |a: f32, b: f32| {
+                let mut p = [signo; 3];
+                (p[(eje + 1) % 3], p[(eje + 2) % 3]) = (a * signo, b);
+                esquina(p)
+            };
+            let borde = [
+                punto(-1.0, -1.0),
+                punto(1.0, -1.0),
+                punto(1.0, 1.0),
+                punto(-1.0, 1.0),
+            ];
+            let mut medio = [0.0; 3];
+            medio[eje] = signo;
+            for i in 0..4 {
+                let cara = [esquina(medio), borde[i], borde[(i + 1) % 4]];
+                malla.triangulo(cara, color, brillo, BORDE);
+            }
+        }
+    }
+    let lado = unitario(vectorial([0.0, 1.0, 0.0], hacia));
+    let alto = vectorial(hacia, lado);
+    let aro = |lejos: f32, i: usize| {
+        let (s, c) = (i as f32 * std::f32::consts::TAU / LADOS as f32).sin_cos();
+        let fuera = suma(por(lado, c * GRUESO), por(alto, s * GRUESO));
+        suma(centro, suma(por(hacia, lejos), fuera))
+    };
+    let punta = suma(centro, por(hacia, CANON));
+    for i in 0..LADOS {
+        let [a, b, c, d] = [
+            aro(0.0, i),
+            aro(0.0, i + 1),
+            aro(CANON, i + 1),
+            aro(CANON, i),
+        ];
+        for cara in [[a, b, c], [a, c, d], [punta, d, c]] {
+            malla.triangulo(cara, COLOR_CANON, brillo, SIN_BORDE);
+        }
     }
 }
 
@@ -908,12 +964,17 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
     if mundo.vivo() {
         cuerpo(mundo.centro(), color, mundo.brillo(), 3.2);
     }
-    let mut senales = Vec::new();
+    let (mut senales, mut bocas) = (Vec::new(), Vec::new());
     for e in &mundo.enemigos {
         // El resplandor se vería a través de los muros, y los delataría.
         let centros = e.cuerpo.centros();
-        let (brillo, halo) = if e.tipo.es_largo() {
-            (0.5, 3.4)
+        let (brillo, halo) = if e.tipo.vigila() {
+            // Se enciende según se acerca su disparo.
+            let boca = e.cuerpo.boca();
+            if se_ven(&mundo.tablero, camara.ojo, boca) {
+                bocas.push((boca, e.brillo()));
+            }
+            (0.35, 5.0)
         } else {
             (0.7, 2.6)
         };
@@ -922,9 +983,12 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
                 cuerpo(*centro, rgb(e.color), brillo * e.brillo(), halo);
             }
         }
-        if se_ven(&mundo.tablero, camara.ojo, e.cuerpo.centro()) {
-            senales.extend(e.atencion.senal().map(|s| (e.cuerpo.centro(), s)));
+        if se_ven(&mundo.tablero, camara.ojo, e.cuerpo.cabeza()) {
+            senales.extend(e.atencion.senal().map(|s| (e.cuerpo.cabeza(), s)));
         }
+    }
+    for (boca, brillo) in bocas {
+        malla.halo(camara, boca, 2.4, COLOR_CANON, 0.9 * brillo);
     }
     for ([x, y, z], (senal, hace, queda)) in senales {
         // Un fogonazo al salir, y después un resplandor.

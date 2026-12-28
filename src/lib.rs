@@ -2,7 +2,6 @@
 
 mod armas;
 mod atencion;
-mod barra;
 mod config;
 mod cuerpo;
 mod enemigos;
@@ -17,6 +16,7 @@ mod series;
 mod solido;
 mod sonido;
 mod tablero;
+mod torre;
 
 use config::Config;
 use eframe::egui;

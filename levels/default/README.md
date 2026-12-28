@@ -40,14 +40,14 @@ El tamaño va en huecos. Cada bloque alto tiene una rampa para subir a él, de 3
 |---|---|---|---|---|---|---|---|
 | 1 | 7 | 7 | 5 | 3 | 0 | 0 | 22 |
 | 2 | 7 | 7 | 6 | 3 | 0 | 0 | 23 |
-| 3 | 7 | 8 | 6 | 4 | 0 | 1 | 26 |
-| 4 | 8 | 8 | 6 | 4 | 0 | 1 | 27 |
-| 5 | 8 | 9 | 7 | 4 | 0 | 1 | 29 |
-| 6 | 9 | 8 | 7 | 6 | 0 | 2 | 32 |
-| 7 | 9 | 7 | 8 | 7 | 0 | 2 | 33 |
-| 8 | 9 | 7 | 9 | 8 | 1 | 2 | 36 |
-| 9 | 10 | 6 | 9 | 10 | 2 | 3 | 40 |
-| 10 | 10 | 6 | 10 | 12 | 3 | 3 | 44 |
+| 3 | 7 | 8 | 6 | 4 | 0 | 4 | 29 |
+| 4 | 8 | 8 | 6 | 4 | 0 | 4 | 30 |
+| 5 | 8 | 9 | 7 | 4 | 0 | 4 | 32 |
+| 6 | 9 | 8 | 7 | 6 | 0 | 4 | 34 |
+| 7 | 9 | 7 | 8 | 7 | 0 | 4 | 35 |
+| 8 | 9 | 7 | 9 | 8 | 1 | 4 | 38 |
+| 9 | 10 | 6 | 9 | 10 | 2 | 4 | 41 |
+| 10 | 10 | 6 | 10 | 12 | 3 | 4 | 45 |
 | 11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 En el 11 solo está el jefe: aguanta 100 disparos normales, o 10 del cañón, y cada uno de los suyos
@@ -60,7 +60,7 @@ quita 5 caras.
 | Octaedro | Amarillo | 5 | 1 | Patrulla todo el mapa y persigue |
 | Dodecaedro | Rojo | 7 | 2 | Patrulla todo el mapa. No dispara: si te ve se lanza contra ti, y cada golpe te aparta |
 | Dodecaedro estrellado | Morado | 7 | 3 | Sabe siempre dónde estás y va a por ti |
-| Ortoedro | Gris azulado | 43 | 1 cada uno, y lanza tres | Largo y rápido. Flota, se curva en las esquinas, se asoma a lo alto de los bloques y dispara de costado tres proyectiles a la vez, sin apuntar, cada 1,2 segundos |
+| Ortoedro | Gris azulado | 43 | 2 | Una torre enorme que vigila desde fuera del laberinto, una por lado. Va y viene, y cada 1,2 segundos dispara a quien ve con el cañón que lleva encima |
 
 Cómo reaccionan, y todo lo demás: [MANUAL.md](../../MANUAL.md).
 

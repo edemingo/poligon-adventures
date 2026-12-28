@@ -149,8 +149,9 @@ pub struct Config {
     pub empuje: f32,
     /// Segundos entre dos disparos de un enemigo.
     pub espera_enemigos: f32,
-    /// Y entre dos andanadas de un ortoedro.
+    /// Y entre dos disparos de un ortoedro, y los huecos a los que ve.
     pub espera_ortoedros: f32,
+    pub vision_ortoedros: f32,
     /// Disparos normales que aguanta cada una de sus caras.
     pub dureza_ortoedros: usize,
     /// Radio de la zona que vigila un hexaedro.
@@ -216,7 +217,7 @@ impl Default for Config {
                     Tipo::Octaedro => (4, 52.0, 1, 0xFFD92E),
                     Tipo::Dodecaedro => (2, 52.0, 2, 0xFF3B30),
                     Tipo::Estrellado | Tipo::GranEstrellado => (0, 49.0, 3, 0xB04DFF),
-                    Tipo::Ortoedro => (0, 30.0, 1, 0xA0A0BE),
+                    Tipo::Ortoedro => (0, 30.0, 2, 0xA0A0BE),
                 };
                 Clase {
                     cuantos,
@@ -247,6 +248,7 @@ impl Default for Config {
             empuje: 0.5,
             espera_enemigos: 3.0,
             espera_ortoedros: 1.2,
+            vision_ortoedros: 25.0,
             dureza_ortoedros: 3,
             zona_hexaedros: 6.0,
         }
@@ -355,6 +357,7 @@ impl Config {
             "vision-enemigos" => self.vision_enemigos = numero(nombre, valor, 1.0..=50.0)?,
             "espera-enemigos" => self.espera_enemigos = numero(nombre, valor, 0.2..=60.0)?,
             "espera-ortoedros" => self.espera_ortoedros = numero(nombre, valor, 0.2..=60.0)?,
+            "vision-ortoedros" => self.vision_ortoedros = numero(nombre, valor, 1.0..=100.0)?,
             "dureza-ortoedros" => self.dureza_ortoedros = numero(nombre, valor, 1..=50)?,
             "zona-hexaedros" => self.zona_hexaedros = numero(nombre, valor, 1.0..=20.0)?,
             _ => return self.aplicar_clase(nombre, valor),

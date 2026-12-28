@@ -35,11 +35,11 @@ El tamaño va en huecos. Cada bloque alto tiene una rampa para subir a él, de 3
 
 | Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Ortoedros | Total |
 |---|---|---|---|---|---|---|---|
-| 1 | 8 | 6 | 7 | 6 | 1 | 1 | 29 |
-| 2 | 8 | 6 | 7 | 7 | 2 | 1 | 31 |
-| 3 | 8 | 5 | 8 | 8 | 3 | 2 | 34 |
-| 4 | 9 | 5 | 8 | 9 | 4 | 2 | 37 |
-| 5 | 9 | 4 | 9 | 11 | 5 | 2 | 40 |
+| 1 | 8 | 6 | 7 | 6 | 1 | 4 | 32 |
+| 2 | 8 | 6 | 7 | 7 | 2 | 4 | 34 |
+| 3 | 8 | 5 | 8 | 8 | 3 | 4 | 36 |
+| 4 | 9 | 5 | 8 | 9 | 4 | 4 | 39 |
+| 5 | 9 | 4 | 9 | 11 | 5 | 4 | 42 |
 | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 Qué hace cada uno está en la [ficha de los niveles por defecto](../default/README.md#enemigos). Una

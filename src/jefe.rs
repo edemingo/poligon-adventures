@@ -61,7 +61,7 @@ fn separacion(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 /// Gira una dirección hacia otra, como mucho un ángulo.
-fn girar_hacia(de: V3, a: V3, maximo: f32) -> V3 {
+pub fn girar_hacia(de: V3, a: V3, maximo: f32) -> V3 {
     let eje = vectorial(de, a);
     let angulo = largo(eje).atan2(escalar(de, a));
     // Justo al revés no hay un eje: vale cualquiera de pie.

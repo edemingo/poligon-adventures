@@ -2,7 +2,6 @@
 
 use crate::armas::{Arma, Arsenal, Ayuda, PREMIOS, Premio};
 use crate::atencion::Atencion;
-use crate::barra::LARGO;
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
 use crate::enemigos::{Enemigo, Jugador, TIPOS, Tipo, repartir_turnos, se_ven};
@@ -12,6 +11,7 @@ use crate::mates::*;
 use crate::solido::{Forma, Solido};
 use crate::sonido::{Sonido, Suceso};
 use crate::tablero::{CUERPO, Tablero};
+use crate::torre::LADOS;
 
 /// Distancia del centro del icosaedro a sus vértices, en huecos.
 pub const RADIO: f32 = 0.4;
@@ -64,6 +64,8 @@ const PISAN: usize = 3;
 const ENTRE_ZUMBIDOS: f32 = 0.6;
 const ZUMBIDO: f32 = 9.0;
 const ZUMBAN: usize = 2;
+/// Lo cerca que suenan los disparos de las torres, en partes de lo lejos que están.
+const CERCANIA: f32 = 0.35;
 /// Color de la combustión en el centro de una explosión.
 const FUEGO: u32 = 0xFF9A3C;
 
@@ -313,11 +315,17 @@ impl Mundo {
     pub fn new(config: &Config, tablero: Tablero) -> Self {
         let mut sitios = huecos(&tablero, 1.5);
         let dianas = coger(&mut sitios, config.dianas, 0.0, &tablero, "dianas");
-        // Los largos, primero: necesitan más sitio.
-        let largos = config.clases[Tipo::Ortoedro as usize].cuantos;
-        let mut enemigos = coger_largos(&mut sitios, largos, config, &tablero);
+        let mut azar = Azar::new();
+        let mut enemigos = Vec::new();
         for (clase, tipo) in config.clases.iter().zip(TIPOS) {
-            if tipo.es_largo() {
+            if tipo.vigila() {
+                if clase.cuantos > LADOS {
+                    eprintln!("aviso: solo caben {LADOS} {}, uno por lado", tipo.nombre());
+                }
+                enemigos.extend(
+                    (0..clase.cuantos.min(LADOS))
+                        .map(|lado| Enemigo::torre(lado, azar.parte(), config, &tablero)),
+                );
                 continue;
             }
             let lejos = LEJOS_DE_LA_SALIDA;
@@ -325,7 +333,6 @@ impl Mundo {
             enemigos.extend((sitios.into_iter()).map(|sitio| Enemigo::new(tipo, sitio, config)));
         }
         let capacidad = config.disparos as f32;
-        let mut azar = Azar::new();
         Self {
             cuerpo: icosaedro(tablero.inicio()),
             color: config.color,
@@ -518,13 +525,11 @@ impl Mundo {
         let [x, z] = self.cuerpo.sitio;
         let cerca = |c: &Cuerpo| (c.sitio[0] - x).hypot(c.sitio[1] - z) < HUELLAS_LEJOS;
         let suyos = (self.enemigos.iter())
-            .filter(|e| cerca(&e.cuerpo))
-            .flat_map(|e| {
-                (e.cuerpo.sitios().into_iter()).map(|sitio| Foco {
-                    sitio,
-                    pies: e.cuerpo.pies,
-                    color: e.color,
-                })
+            .filter(|e| !e.tipo.vigila() && cerca(&e.cuerpo))
+            .map(|e| Foco {
+                sitio: e.cuerpo.sitio,
+                pies: e.cuerpo.pies,
+                color: e.color,
             });
         (self.huella_enemigos).avanzar(segundos, &self.tablero, suyos);
     }
@@ -829,16 +834,17 @@ impl Mundo {
                 golpes.push((e.cuerpo.centro(), e.dano));
             }
             if let (true, Some(jugador)) = (dispara, jugador) {
-                let centro = e.cuerpo.centro();
-                for (boca, blanco) in e.tiros(jugador.centro) {
-                    let mut disparo = Disparo::enemigo(boca, blanco, e.color, e.dano);
-                    disparo.frena = e.tipo.frena();
-                    self.disparos.push(disparo);
-                    if e.tipo.es_largo() {
-                        self.destello(boca, e.color, 0.45);
-                    }
+                let mut boca = e.cuerpo.boca();
+                let mut disparo = Disparo::enemigo(boca, jugador.centro, e.color, e.dano);
+                disparo.frena = e.tipo.frena();
+                if e.tipo.vigila() {
+                    disparo.tamano = 2.0;
+                    self.destello(boca, e.color, 1.6);
+                    // Es un cañón grande: se oye como si estuviera más cerca.
+                    boca = suma(jugador.centro, por(resta(boca, jugador.centro), CERCANIA));
                 }
-                self.suena(Sonido::TiroEnemigo, centro, e.tipo.tono());
+                self.disparos.push(disparo);
+                self.suena(Sonido::TiroEnemigo, boca, e.tipo.tono());
             }
         }
         self.enemigos = enemigos;
@@ -859,7 +865,8 @@ impl Mundo {
         for sonido in TIPOS.into_iter().filter_map(Tipo::zumbido) {
             let mut pasan: Vec<_> = (self.enemigos.iter())
                 .filter(|e| e.tipo.zumbido() == Some(sonido) && e.se_mueve)
-                .map(|e| (largo(resta(e.cuerpo.centro(), yo)), e.cuerpo.centro()))
+                .map(|e| e.cuerpo.mas_cerca(yo))
+                .map(|sitio| (largo(resta(sitio, yo)), sitio))
                 .filter(|(lejos, _)| *lejos < ZUMBIDO)
                 .collect();
             pasan.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -980,7 +987,8 @@ impl Mundo {
         }
         for e in &mut self.enemigos {
             let centro = e.cuerpo.mas_cerca(d.sitio);
-            if largo(resta(centro, d.sitio)) < ROZA && se_ven(&self.tablero, d.sitio, centro) {
+            let roza = if e.tipo.vigila() { 2.0 * ROZA } else { ROZA };
+            if largo(resta(centro, d.sitio)) < roza && se_ven(&self.tablero, d.sitio, centro) {
                 e.recibir(suma(d.origen, d.desvio), self.config.alerta_enemigos);
             }
         }
@@ -1284,40 +1292,6 @@ fn coger(
     cogidos
 }
 
-/// Los ortoedros, donde quepan enteros. Quita de la lista los sitios que ocupan.
-fn coger_largos(
-    sitios: &mut Vec<[f32; 2]>,
-    cuantos: usize,
-    config: &Config,
-    tablero: &Tablero,
-) -> Vec<Enemigo> {
-    let mut cogidos: Vec<Enemigo> = Vec::new();
-    if cuantos == 0 {
-        return cogidos;
-    }
-    let anchurosos = tablero.anchurosos();
-    let comunicado = |[x, z]: [f32; 2]| {
-        let [c, f] = [x, z].map(|n| (n * tablero.divisiones as f32) as usize);
-        anchurosos[f * tablero.ancho() + c]
-    };
-    for lejos in [LEJOS_DE_LA_SALIDA + LARGO / 2.0, 0.0] {
-        while cogidos.len() < cuantos {
-            let nuevo = (sitios.iter())
-                .filter(|s| de_la_salida(tablero, **s) >= lejos && comunicado(**s))
-                .find_map(|s| Enemigo::largo(*s, config, tablero));
-            let Some(nuevo) = nuevo else { break };
-            let [x, z] = nuevo.cuerpo.sitio;
-            sitios.retain(|s| (s[0] - x).hypot(s[1] - z) > LARGO);
-            cogidos.push(nuevo);
-        }
-    }
-    if cogidos.len() < cuantos {
-        let nombre = Tipo::Ortoedro.nombre();
-        eprintln!("aviso: solo caben {} {nombre} de {cuantos}", cogidos.len());
-    }
-    cogidos
-}
-
 /// Hasta dónde se puede alejar la cámara de un punto sin que un muro la tape.
 pub fn despejado(tablero: &Tablero, desde: V3, rumbo: V3, distancia: f32) -> f32 {
     let mut d = RADIO;
@@ -1336,7 +1310,7 @@ mod tests {
     use super::*;
     use crate::armas::ARMAS;
     use crate::atencion::Senal;
-    use crate::barra::{MEDIO_ANCHO, PARTES};
+    use crate::torre::{ALTO, ALTURA, FUERA};
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
     const DT: f32 = 1.0 / 60.0;
@@ -1361,6 +1335,11 @@ mod tests {
         m.enemigos = vec![Enemigo::new(tipo, sitio, &Config::default())];
         m.total_enemigos = 1;
         m
+    }
+
+    /// Todos menos las torres, que no pisan el tablero.
+    fn de_suelo() -> impl Iterator<Item = Tipo> {
+        TIPOS.into_iter().filter(|t| !t.vigila())
     }
 
     fn separacion(a: [f32; 2], b: [f32; 2]) -> f32 {
@@ -2401,7 +2380,7 @@ mod tests {
             let suenan = m.sucesos.drain(..).filter(|s| s.sonido == Sonido::Alarma);
             suenan.count()
         };
-        for tipo in TIPOS {
+        for tipo in de_suelo() {
             let mut m = con_enemigo("", tipo, [5.5, 1.5]);
             m.config.sin_dano = true;
             let mut alto = 0f32;
@@ -2579,7 +2558,7 @@ mod tests {
 
     #[test]
     fn los_que_ruedan_trepan_y_los_que_flotan_no() {
-        for tipo in TIPOS {
+        for tipo in de_suelo() {
             // Un muro de lado a lado, y el jugador detrás.
             let mut m = con_enemigo("1-11,5", tipo, [5.5, 2.5]);
             m.config.sin_dano = true;
@@ -2626,8 +2605,7 @@ mod tests {
     fn todos_pasan_por_encima_de_los_obstaculos_a_su_velocidad() {
         // Una fila de obstáculos de lado a lado: para llegar hay que subirse a ella.
         let mapa = (1..=11).map(|c| format!("o{c},5 ")).collect::<String>();
-        // El ortoedro no salta.
-        for tipo in TIPOS.into_iter().filter(|t| !t.es_largo()) {
+        for tipo in de_suelo() {
             let mut m = mundo(&mapa);
             m.cuerpo.sitio = [5.5, 8.5];
             // El hexaedro solo cruza si su zona llega al otro lado.
@@ -2881,7 +2859,7 @@ mod tests {
             };
             m.sucesos.iter().filter(paso).copied().collect::<Vec<_>>()
         };
-        for tipo in TIPOS {
+        for tipo in de_suelo() {
             let mut m = con_enemigo("", tipo, [5.5, 0.8]);
             m.config.sin_dano = true;
             m.enemigos[0] = Enemigo::new(
@@ -3023,7 +3001,7 @@ mod tests {
         }
         .sin_enemigos();
         let tablero = Tablero::new(&config, Some("")).unwrap();
-        for tipo in TIPOS {
+        for tipo in de_suelo() {
             let mut m = Mundo::new(&config, tablero.clone());
             m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &config)];
             for _ in 0..600 {
@@ -3083,7 +3061,7 @@ mod tests {
         pasar(&mut m, 0.6, Ordenes::default());
         assert_eq!(m.zona()[3], 0.0);
         // Al reaparecer está entera, y quien estuviera en medio se ha apartado.
-        for tipo in TIPOS {
+        for tipo in de_suelo() {
             for sitio in [[7.5, 7.5], [8.1, 7.3]] {
                 m.enemigos = vec![
                     Enemigo::new(tipo, sitio, &config),
@@ -3093,8 +3071,7 @@ mod tests {
                 m.volver();
                 assert!(m.a_salvo() && m.zona()[3] == 1.0);
                 for e in &m.enemigos {
-                    let sitios = e.cuerpo.sitios();
-                    assert!((sitios.iter()).all(|s| !m.tablero.a_salvo(*s, CUERPO - 0.01)));
+                    assert!(!m.tablero.a_salvo(e.cuerpo.sitio, CUERPO - 0.01));
                     assert!(separacion(e.cuerpo.sitio, sitio) < 4.0);
                 }
                 let [a, b] = [0, 1].map(|i| m.enemigos[i].cuerpo.centro());
@@ -3172,12 +3149,10 @@ mod tests {
         for clase in &mut config.clases {
             clase.cuantos = 3;
         }
-        config.clases[Tipo::Ortoedro as usize].cuantos = 1;
+        config.clases[Tipo::Ortoedro as usize].cuantos = 0;
         let tablero = Tablero::new(&config, None).unwrap();
         let mut m = Mundo::new(&config, tablero);
-        // Con los muros al azar, el largo puede no caber.
-        let largos = (m.enemigos.iter()).filter(|e| e.tipo.es_largo()).count();
-        assert_eq!(m.enemigos.len(), 18 + largos);
+        assert_eq!(m.enemigos.len(), 18);
         for i in 0..1800 {
             let frente = (i / 90) as f32;
             let ordenes = Ordenes {
@@ -3198,13 +3173,10 @@ mod tests {
                     c.sitio
                 );
                 for otro in &m.enemigos[..n] {
-                    // El largo es siempre el primero.
-                    let suyo = otro.cuerpo.mas_cerca(c.centro());
-                    let d = separacion(c.sitio, [suyo[0], suyo[2]]);
+                    let d = separacion(c.sitio, otro.cuerpo.sitio);
                     let alturas = (c.pies - otro.cuerpo.pies).abs();
-                    let tope = if otro.tipo.es_largo() { 0.44 } else { 0.6 };
                     assert!(
-                        d > tope || alturas > 0.3,
+                        d > 0.6 || alturas > 0.3,
                         "{d} {:?} {:?} {} {}",
                         otro.tipo,
                         e.tipo,
@@ -3216,270 +3188,145 @@ mod tests {
         }
     }
 
-    /// Que no se mete en nada un ortoedro, ni sube más de la cuenta, y si está muy doblado.
-    fn vigilar_barra(m: &Mundo, e: &Enemigo) -> bool {
-        let barra = e.cuerpo.barra.as_ref().unwrap();
-        // En lo alto, las puntas pueden asomar fuera del tablero.
-        for p in barra.linea() {
-            let tope = m.tablero.tope(p, MEDIO_ANCHO - 0.03);
-            let fuera = tope.is_infinite() && e.cuerpo.pies > 0.0;
-            assert!(
-                fuera || tope < e.cuerpo.pies + 0.1,
-                "{p:?} {tope} {}",
-                e.cuerpo.pies
-            );
+    /// Un mundo con las torres de los cuatro lados, o de menos, y el jugador en un sitio.
+    fn con_torres(mapa: &str, lado: usize, cuantas: usize, sitio: [f32; 2]) -> Mundo {
+        let mut config = Config {
+            columnas: lado,
+            filas: lado,
+            zona_segura: 0.0,
+            ..Config::default()
         }
-        assert!(e.cuerpo.pies <= m.tablero.techo() + 0.89 || e.cuerpo.en_el_aire());
-        // Ni se pliega sobre sí mismo.
-        assert!(barra.apretura(PARTES) > 0.45, "{:?}", barra.linea().next());
-        let [a, b] = [barra.punto(0.0).1, barra.punto(1.0).1];
-        a[0] * b[0] + a[1] * b[1] < 0.3
+        .sin_enemigos();
+        config.clases[Tipo::Ortoedro as usize].cuantos = cuantas;
+        let mut m = Mundo::new(&config, Tablero::new(&config, Some(mapa)).unwrap());
+        m.cuerpo.sitio = sitio;
+        m
     }
 
     #[test]
-    fn el_ortoedro_se_pone_de_costado_y_lanza_tres_disparos_a_su_ritmo() {
-        let mut m = con_enemigo("", Tipo::Ortoedro, [5.5, 5.5]);
-        m.config.sin_dano = true;
-        // De frente no puede disparar: primero se tiene que girar.
-        m.cuerpo.sitio = [10.0, 5.5];
-        let mut salvas = Vec::new();
-        let mut antes = 0;
-        while m.reloj < 12.0 {
-            m.avanzar(DT, &Ordenes::default());
-            m.cuerpo.sitio = [10.0, 5.5];
-            if m.disparos.len() > antes {
-                assert_eq!(m.disparos.len(), antes + 3);
-                salvas.push(m.reloj);
-            }
-            antes = m.disparos.len();
-        }
-        assert!((0.7..2.5).contains(&salvas[0]), "{salvas:?}");
-        for par in salvas.windows(2) {
-            assert!(
-                (par[1] - par[0] - m.config.espera_ortoedros).abs() < 0.05,
-                "{salvas:?}"
-            );
-        }
-        assert!(salvas.len() >= 5);
-        m.disparos.clear();
-        // Ha quedado de lado, sin moverse del sitio.
-        let [dx, _] = m.enemigos[0].cuerpo.barra.as_ref().unwrap().punto(0.5).1;
-        assert!(dx.abs() < 0.05);
-        cerca(m.enemigos[0].cuerpo.sitio, [5.5, 5.5]);
-        // Van los tres a la par y en horizontal, sin apuntar: solo da el de en medio.
-        m.config.sin_dano = false;
-        while m.disparos.is_empty() {
-            m.avanzar(DT, &Ordenes::default());
-        }
-        for d in &m.disparos {
-            assert!(
-                d.rumbo[1].abs() < 1e-3 && d.rumbo[0] > 0.999,
-                "{:?}",
-                d.rumbo
-            );
-        }
-        let quedan = m.cuerpo.solido.quedan();
-        pasar(&mut m, 0.6, Ordenes::default());
-        assert_eq!(m.cuerpo.solido.quedan(), quedan - 1);
-    }
-
-    #[test]
-    fn doblado_cada_canon_del_ortoedro_dispara_derecho_hacia_fuera() {
-        let mut m = con_enemigo("", Tipo::Ortoedro, [3.5, 5.5]);
-        let e = &mut m.enemigos[0];
-        let barra = e.cuerpo.barra.as_mut().unwrap();
-        for i in 0..64 {
-            let vuelta = (i as f32 * 0.05 - 1.2).max(0.0);
-            barra.seguir([5.36 + (i as f32 * 0.05).min(1.2), 5.5 + vuelta], |_| true);
-        }
-        let cortes = [1.0 / 6.0, 0.5, 5.0 / 6.0].map(|t| barra.punto(t));
-        let tiros = e.tiros([3.0, 0.3, 9.0]);
-        for ((_, [dx, dz]), (boca, blanco)) in cortes.into_iter().zip(&tiros) {
-            let [x, y, z] = resta(*blanco, *boca);
-            assert!((x * dx + z * dz).abs() < 0.01 && y == 0.0);
-        }
-        // Y no van paralelos, porque está doblado.
-        let [a, _, c] = [0, 1, 2].map(|i| unitario(resta(tiros[i].1, tiros[i].0)));
-        assert!(escalar(a, c) < 0.5);
-    }
-
-    #[test]
-    fn el_ortoedro_busca_por_el_suelo_y_solo_sube_junto_al_bloque_del_jugador() {
-        // A la vuelta de un muro, y encima de un bloque al que no llega ninguna rampa.
-        for (mapa, yo, pies) in [("3-11,5", [6.5, 9.0], 0.0), ("b4-8,7-11", [6.0, 9.0], 3.2)] {
-            let mut m = con_enemigo(mapa, Tipo::Ortoedro, [5.5, 1.5]);
+    fn hay_como_mucho_una_torre_por_lado_y_nunca_entra_en_el_tablero() {
+        for cuantas in [1, 4, 9] {
+            let mut m = con_torres("", 31, cuantas, [15.5, 15.5]);
             m.config.sin_dano = true;
-            m.enemigos[0].ha_visto(yo);
-            m.enemigos[0].peligro = Some([yo[0], pies + 0.4, yo[1]]);
-            let (mut alto, mut tiros) = (0f32, 0);
-            while m.reloj < 40.0 {
-                (m.cuerpo.sitio, m.cuerpo.pies) = (yo, pies);
-                let antes = m.disparos.len();
+            assert_eq!(
+                (m.enemigos.len(), m.total_enemigos),
+                (cuantas.min(4), cuantas.min(4))
+            );
+            for _ in 0..1800 {
                 m.avanzar(DT, &Ordenes::default());
-                let e = &m.enemigos[0];
-                vigilar_barra(&m, e);
-                alto = alto.max(e.cuerpo.pies);
-                if e.cuerpo.pies > 0.6 {
-                    // Sube y baja al lado del bloque. Al girar en lo alto se separa un poco.
-                    let cerca = if e.cuerpo.pies < 3.0 { 3.0 } else { 2.5 };
-                    let barra = e.cuerpo.barra.as_ref().unwrap();
-                    assert!(barra.linea().any(|p| p[1] > cerca), "{:?}", e.cuerpo.sitio);
+                let sitios: Vec<_> = m.enemigos.iter().map(|e| e.cuerpo.sitio).collect();
+                for (i, s) in sitios.iter().enumerate() {
+                    let fuera = s.iter().any(|c| *c == -FUERA || *c == 31.0 + FUERA);
+                    assert!(fuera, "{s:?}");
+                    assert!(sitios[..i].iter().all(|o| separacion(*o, *s) > 2.5));
                 }
-                if m.disparos.len() >= antes + 3 {
-                    tiros += 1;
-                    // A la altura del jugador.
-                    assert!((e.cuerpo.pies - pies).abs() < 0.35);
+                // Su base va siempre a la misma altura, salvo lo que se mece.
+                for e in &m.enemigos {
+                    let base = e.cuerpo.centro()[1] - ALTO / 2.0;
+                    assert!((base - ALTURA).abs() < 0.06, "{base}");
                 }
             }
-            assert!(tiros >= 3, "{mapa} {tiros}");
-            assert_eq!(alto > 1.0, pies > 0.0, "{mapa} {alto}");
-        }
-    }
-
-    #[test]
-    fn si_no_tiene_donde_ponerse_el_ortoedro_no_sube_ni_dispara() {
-        // Un pozo de un hueco.
-        let mut m = con_enemigo("5-7,5 5-7,7 5,6 7,6", Tipo::Ortoedro, [5.5, 2.5]);
-        m.enemigos[0].ha_visto([5.5, 5.5]);
-        for _ in 0..(12.0 / DT) as usize {
-            m.cuerpo.sitio = [5.5, 5.5];
-            m.avanzar(DT, &Ordenes::default());
-            assert!(m.disparos.is_empty() && m.enemigos[0].cuerpo.pies < 1.0);
-        }
-    }
-
-    #[test]
-    fn cada_cara_del_ortoedro_aguanta_tres_impactos() {
-        let mut m = con_enemigo("", Tipo::Ortoedro, [5.5, 2.5]);
-        m.enemigos[0].cuerpo.solido.asentar(9.0);
-        for impactos in 1..=42 {
-            m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
-            assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 14 - impactos / 3);
-        }
-        assert!(m.fin().is_none());
-        m.herir_enemigo(0, [0.0, 0.0, 1.0], [0.0; 3]);
-        pasar(&mut m, 1.0, Ordenes::default());
-        assert_eq!(m.fin(), Some(Final::Victoria));
-    }
-
-    #[test]
-    fn el_ortoedro_pierde_la_cara_en_la_que_le_dan_y_se_le_da_en_todo_su_largo() {
-        for x in [3.9, 5.5, 7.1] {
-            let mut m = con_vista("", Tipo::Ortoedro, [5.5, 2.5], 0.5);
-            m.cuerpo.sitio = [5.5, 6.5];
-            // A falta de un impacto para perder una cara.
-            assert!((0..2).all(|_| m.enemigos[0].encajar(1).is_none()));
-            let blanco = [x, m.enemigos[0].cuerpo.centro()[1], 2.5];
-            assert!(m.hay_algo(blanco) && !m.hay_algo([x, blanco[1], 3.0]));
-            assert!(!m.hay_algo([x, blanco[1] + 0.5, 2.5]));
-            let mira = apunta(&m, blanco);
-            m.avanzar(
-                DT,
-                &Ordenes {
-                    disparar: true,
-                    mira,
-                    ..Default::default()
-                },
-            );
-            pasar(&mut m, 0.4, Ordenes::default());
-            assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 13, "{x}");
         }
         assert_eq!(Tipo::Ortoedro.nombre(), "ortoedros");
     }
 
     #[test]
-    fn hecho_un_ovillo_en_un_rincon_el_ortoedro_sale() {
-        let args = ["--plantilla", "levels/theHunt/mapa4.txt"].map(String::from);
-        let leer = |m: &str| std::fs::read_to_string(m).map_err(|e| e.to_string());
-        let (config, texto) = Config::leer("", &args, leer).unwrap().remove(0);
-        let config = config.sin_enemigos();
-        let tablero = Tablero::new(&config, texto.as_deref()).unwrap();
-        let mut m = Mundo::new(&config, tablero);
-        let mut e = Enemigo::new(Tipo::Ortoedro, [8.8, 10.5], &config);
-        let barra = e.cuerpo.barra.as_mut().unwrap();
-        // Entra derecho y se vuelve sobre sí mismo.
-        let mut punta = barra.puntas()[0];
-        for hasta in [[10.9, 10.52], [11.15, 10.72], [10.98, 11.13], [10.51, 11.5]] {
-            let desde = punta;
-            for i in 1..=10 {
-                punta = [0, 1].map(|k| desde[k] + (hasta[k] - desde[k]) * i as f32 / 10.0);
-                barra.seguir(punta, |p| m.tablero.pasa_ancho(p));
+    fn la_torre_dispara_a_quien_ve_un_proyectil_que_quita_dos_caras() {
+        // La de arriba, y el jugador a su alcance.
+        let mut m = con_torres("", 31, 1, [15.5, 9.5]);
+        let mut salen = Vec::new();
+        for _ in 0..(9.0 / DT) as usize {
+            let habia = m.disparos.len();
+            m.avanzar(DT, &Ordenes::default());
+            if m.disparos.len() > habia {
+                assert_eq!(m.disparos.len(), habia + 1);
+                salen.push(m.reloj);
+                // Sale de lo alto, por encima de la torre.
+                assert!(m.disparos[habia].sitio[1] > ALTURA + ALTO - 2.7);
             }
         }
-        e.cuerpo.sitio = barra.centro();
-        let salida = e.cuerpo.sitio;
-        m.enemigos = vec![e];
-        let mut lejos = 0f32;
-        for _ in 0..(40.0 / DT) as usize {
-            m.mover_enemigos(DT);
-            vigilar_barra(&m, &m.enemigos[0]);
-            lejos = lejos.max(separacion(m.enemigos[0].cuerpo.sitio, salida));
+        assert!(salen.len() >= 5, "{salen:?}");
+        for par in salen.windows(2) {
+            let pasa = par[1] - par[0];
+            assert!((pasa - m.config.espera_ortoedros).abs() < 0.05, "{salen:?}");
         }
-        assert!(lejos > 4.0, "{lejos}");
+        let quedan = m.cuerpo.solido.quedan();
+        assert!(quedan <= 12 && quedan.is_multiple_of(2), "{quedan}");
     }
 
     #[test]
-    fn los_ortoedros_recorren_todos_los_niveles_sin_tocar_un_muro_ni_atascarse() {
-        let niveles = [("default", 3..=10), ("theHunt", 1..=5)];
-        let niveles = niveles
-            .into_iter()
-            .flat_map(|(serie, n)| n.map(move |n| format!("levels/{serie}/mapa{n}.txt")));
-        let total = &std::sync::atomic::AtomicUsize::new(0);
-        let vuelos = &std::sync::atomic::AtomicUsize::new(0);
-        // A la vez, que son muchos.
-        std::thread::scope(|s| {
-            for mapa in niveles {
-                s.spawn(move || {
-                    let args = ["--plantilla".to_owned(), mapa.clone()];
-                    let leer = |m: &str| std::fs::read_to_string(m).map_err(|e| e.to_string());
-                    let (mut config, texto) = Config::leer("", &args, leer).unwrap().remove(0);
-                    config = config.sin_enemigos();
-                    config.clases[Tipo::Ortoedro as usize].cuantos = 4;
-                    config.vision_enemigos = 1.0;
-                    let tablero = Tablero::new(&config, texto.as_deref()).unwrap();
-                    let mut m = Mundo::new(&config, tablero);
-                    assert_eq!(m.enemigos.len(), 4, "{mapa}");
-                    let mut andado = [0.0; 4];
-                    let (mut doblados, mut volando, mut seguido) = (0, 0, [0; 4]);
-                    for _ in 0..(45.0 / DT) as usize {
-                        let antes: Vec<_> = m.enemigos.iter().map(|e| e.cuerpo.sitio).collect();
-                        m.mover_enemigos(DT);
-                        for (i, e) in m.enemigos.iter().enumerate() {
-                            doblados += vigilar_barra(&m, e) as usize;
-                            volando += (e.cuerpo.pies > 1.0) as usize;
-                            // Se asoma y baja: no se queda arriba.
-                            seguido[i] = if e.cuerpo.pies > 1.0 {
-                                seguido[i] + 1
-                            } else {
-                                0
-                            };
-                            assert!(
-                                (seguido[i] as f32 * DT) < 10.0,
-                                "{mapa} {:?}",
-                                e.cuerpo.sitio
-                            );
-                            andado[i] += separacion(antes[i], e.cuerpo.sitio);
-                        }
-                    }
-                    total.fetch_add(doblados, std::sync::atomic::Ordering::Relaxed);
-                    vuelos.fetch_add(volando, std::sync::atomic::Ordering::Relaxed);
-                    assert!(
-                        andado.iter().all(|a| *a > 10.0),
-                        "{mapa} {andado:?} {doblados} {:.1?}",
-                        (m.enemigos.iter())
-                            .map(|e| e.cuerpo.sitios())
-                            .collect::<Vec<_>>()
-                    );
-                });
+    fn la_torre_no_dispara_de_lejos_ni_a_traves_de_un_muro() {
+        // A más de 25 huecos.
+        let mut m = con_torres("", 61, 4, [30.5, 30.5]);
+        pasar(&mut m, 6.0, Ordenes::default());
+        assert!(m.enemigos.iter().all(|e| !e.ve) && m.cuerpo.solido.quedan() == 20);
+        // Con un muro delante, pegado a él, tampoco.
+        let mut m = con_torres("1-31,20", 31, 1, [15.5, 20.35]);
+        pasar(&mut m, 10.0, Ordenes::default());
+        assert!(!m.enemigos[0].ve && m.cuerpo.solido.quedan() == 20);
+        // Pero si le dan, busca desde más lejos quién ha sido.
+        let mut m = con_torres("", 61, 1, [30.5, 30.5]);
+        let desde = m.centro();
+        m.enemigos[0].recibir(desde, m.config.alerta_enemigos);
+        pasar(&mut m, 6.0, Ordenes::default());
+        assert!(m.enemigos[0].ve && m.cuerpo.solido.quedan() < 20);
+    }
+
+    #[test]
+    fn las_torres_no_gastan_el_turno_de_los_demas() {
+        let mut m = con_torres("", 31, 1, [15.5, 9.5]);
+        m.config.sin_dano = true;
+        m.config.atacantes = 1;
+        (m.enemigos).push(Enemigo::new(
+            Tipo::Octaedro,
+            [15.5, 14.0],
+            &Config::default(),
+        ));
+        let mut colores = std::collections::HashSet::new();
+        for _ in 0..600 {
+            m.avanzar(DT, &Ordenes::default());
+            colores.extend(m.disparos.iter().map(|d| d.color));
+        }
+        assert_eq!(colores.len(), 2);
+    }
+
+    #[test]
+    fn la_torre_aguanta_43_disparos_y_se_le_da_en_todo_su_alto() {
+        for lado in 0..4 {
+            let mut m = con_torres("", 31, 4, [15.5, 15.5]);
+            m.config.sin_dano = true;
+            m.enemigos.swap(0, lado);
+            m.enemigos.truncate(1);
+            m.total_enemigos = 1;
+            for tiro in 0..43 {
+                assert_eq!(m.enemigos.len(), 1, "{tiro}");
+                let quedan = m.enemigos[0].cuerpo.solido.quedan();
+                assert_eq!(quedan, 14 - tiro / 3);
+                // De abajo arriba, y también al cañón.
+                let c = &m.enemigos[0].cuerpo;
+                let alto = ALTURA + 0.4 + (tiro % 8) as f32 * 1.6;
+                let blanco = [c.sitio[0], alto, c.sitio[1]];
+                m.vaciar_y_disparar(blanco);
             }
-        });
-        // Entre todos se han doblado muchas veces, y se han asomado a los bloques solo a ratos.
-        let vuelos = vuelos.load(std::sync::atomic::Ordering::Relaxed);
-        let pasos = 13 * 4 * (45.0 / DT) as usize;
-        assert!(
-            (pasos / 200..pasos / 4).contains(&vuelos),
-            "{vuelos} de {pasos}"
-        );
-        assert!(total.load(std::sync::atomic::Ordering::Relaxed) > 500);
+            assert!(m.enemigos.is_empty());
+        }
+    }
+
+    impl Mundo {
+        /// Un disparo derecho a un punto, y espera a que llegue.
+        fn vaciar_y_disparar(&mut self, blanco: V3) {
+            self.disparos.clear();
+            let mira = apunta(self, blanco);
+            let mut tiro = Disparo::new(self.centro(), &mira, &self.tablero, 0);
+            (tiro.impactos, tiro.dano) = (1, None);
+            self.disparos.push(tiro);
+            for _ in 0..(3.0 / DT) as usize {
+                self.mover_disparos(DT);
+                if self.disparos.is_empty() {
+                    return;
+                }
+            }
+            panic!("no le da a {blanco:?}");
+        }
     }
 }

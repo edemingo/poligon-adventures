@@ -1,8 +1,8 @@
 //! Lo que tienen en común el jugador y los enemigos: rodar o flotar, saltar, caer y estorbarse.
 
-use crate::barra::{Barra, MEDIO_ALTO, MEDIO_ANCHO};
 use crate::mates::*;
 use crate::solido::{Solido, Triangulo};
+use crate::torre::{ALTO, ALTURA, CABEZA, CANON, MEDIO_ANCHO, MEDIO_FONDO, Torre};
 
 /// Altura del salto, en huecos, y segundos que dura.
 const ALTURA_SALTO: f32 = 0.6;
@@ -27,9 +27,6 @@ const VAIVEN: f32 = 0.05;
 const MECERSE: f32 = 2.4;
 const VUELTAS: f32 = 1.1;
 
-/// A qué partes de su largo están los centros de los tres tercios de una barra.
-pub const TERCIOS: [f32; 3] = [1.0 / 6.0, 0.5, 5.0 / 6.0];
-
 /// Sitio y altura de los pies de los otros cuerpos.
 pub type Obstaculos = [([f32; 2], f32)];
 
@@ -42,8 +39,8 @@ pub struct Cuerpo {
     en_el_aire: bool,
     /// Si flota sobre una punta en vez de rodar: por dónde va su vaivén.
     flota: Option<f32>,
-    /// Si es una barra larga que se curva; `sitio` es entonces su centro.
-    pub barra: Option<Barra>,
+    /// Si es una torre, de las que vigilan desde fuera del tablero.
+    pub torre: Option<Torre>,
     /// La cara en la que se apoya, y si estaba en el aire.
     apoyo: usize,
     volaba: bool,
@@ -61,7 +58,7 @@ impl Cuerpo {
             subida: 0.0,
             en_el_aire: false,
             flota: None,
-            barra: None,
+            torre: None,
             apoyo: 0,
             volaba: true,
             trepando: false,
@@ -79,87 +76,88 @@ impl Cuerpo {
         }
     }
 
-    /// Una barra que flota tumbada.
-    pub fn largo(solido: Solido, barra: Barra) -> Self {
-        let sitio = barra.centro();
+    /// Una torre que flota de pie.
+    pub fn vigilante(mut solido: Solido, torre: Torre, sitio: [f32; 2]) -> Self {
+        if torre.eje() == 1 {
+            solido.girar([0.0, 1.0, 0.0], std::f32::consts::FRAC_PI_2);
+        }
         Self {
+            pies: ALTURA - FLOTA,
             flota: Some(sitio[0] * 1.7 + sitio[1] * 2.3),
-            barra: Some(barra),
+            torre: Some(torre),
             ..Self::new(solido, sitio)
         }
     }
 
-    /// Los puntos en los que estorba a los demás.
-    pub fn estorbos(&self) -> Vec<([f32; 2], f32)> {
-        match &self.barra {
-            Some(barra) => barra.estorbos().map(|sitio| (sitio, self.pies)).collect(),
-            None => vec![(self.sitio, self.pies)],
-        }
+    /// Lo que estorba a los demás: las torres, fuera del tablero, nada.
+    pub fn estorbos(&self) -> Option<([f32; 2], f32)> {
+        self.torre.is_none().then_some((self.sitio, self.pies))
     }
 
-    /// Los puntos del suelo sobre los que está, para alumbrarlo.
-    pub fn sitios(&self) -> Vec<[f32; 2]> {
-        match &self.barra {
-            Some(barra) => barra.linea().step_by(4).collect(),
-            None => vec![self.sitio],
-        }
-    }
-
-    /// Los centros de sus partes: uno, o tres si es largo.
+    /// Los centros de sus partes: uno, o varios a lo alto si es una torre.
     pub fn centros(&self) -> Vec<V3> {
-        let [_, y, _] = self.centro();
-        match &self.barra {
-            Some(barra) => (TERCIOS.iter())
-                .map(|t| barra.punto(*t).0)
-                .map(|[x, z]| [x, y, z])
-                .collect(),
-            None => vec![self.centro()],
-        }
-    }
-
-    /// Lo más cercano a un punto de su línea central, o su centro si no es largo.
-    pub fn mas_cerca(&self, punto: V3) -> V3 {
         let centro = self.centro();
-        match &self.barra {
-            Some(barra) => {
-                let ([x, z], _) = barra.mas_cerca([punto[0], punto[2]]);
-                [x, centro[1], z]
-            }
-            None => centro,
+        if self.torre.is_none() {
+            return vec![centro];
         }
+        [-0.4, -0.2, 0.0, 0.2, 0.4]
+            .map(|parte| suma(centro, [0.0, ALTO * parte, 0.0]))
+            .to_vec()
     }
 
-    /// Si algo que está en un punto lo toca. `radio` es el de los que no son largos.
-    pub fn toca(&self, punto: V3, radio: f32, margen: f32) -> bool {
-        let [dx, dy, dz] = resta(punto, self.mas_cerca(punto));
-        if self.barra.is_some() {
-            dx.hypot(dz) < MEDIO_ANCHO + margen && dy.abs() < MEDIO_ALTO + margen
-        } else {
-            largo([dx, dy, dz]) < radio + margen
+    /// Lo más alto que tiene: el centro, o el de la cabeza si es una torre.
+    pub fn cabeza(&self) -> V3 {
+        let alto = ALTO / 2.0 + CABEZA[1];
+        let sube = self.torre.as_ref().map_or(0.0, |_| alto);
+        suma(self.centro(), [0.0, sube, 0.0])
+    }
+
+    /// De dónde salen sus disparos.
+    pub fn boca(&self) -> V3 {
+        let canon = self.torre.as_ref().map_or([0.0; 3], |t| t.canon);
+        suma(self.cabeza(), por(canon, CANON))
+    }
+
+    /// Lo más cercano a un punto de su línea central, o su centro si no es una torre.
+    pub fn mas_cerca(&self, punto: V3) -> V3 {
+        let [x, y, z] = self.centro();
+        if self.torre.is_none() {
+            return [x, y, z];
         }
+        [x, punto[1].clamp(y - ALTO / 2.0, y + ALTO / 2.0), z]
+    }
+
+    /// Si algo que está en un punto lo toca. `radio` es el de los que no son torres.
+    pub fn toca(&self, punto: V3, radio: f32, margen: f32) -> bool {
+        let Some(torre) = &self.torre else {
+            return largo(resta(punto, self.centro())) < radio + margen;
+        };
+        let dentro = |centro: V3, medios: V3| {
+            let d = resta(punto, centro);
+            (0..3).all(|i| d[i].abs() < medios[i] + margen)
+        };
+        let mut medios = [MEDIO_ANCHO, ALTO / 2.0, MEDIO_FONDO];
+        if torre.eje() == 1 {
+            medios.reverse();
+        }
+        dentro(self.centro(), medios) || dentro(self.cabeza(), CABEZA)
     }
 
     /// Pierde la cara que recibe un impacto: viene de una dirección y le ha dado en un punto.
     /// Devuelve dónde está, respecto al centro, y hacia dónde miraba.
     pub fn perder(&mut self, desde: V3, punto: V3) -> Option<(V3, V3)> {
-        let centro = self.centro();
-        let Some(barra) = &self.barra else {
-            return self.solido.perder(desde);
-        };
-        let recto = barra.estirar([punto[0], punto[1] - centro[1], punto[2]]);
-        let (sitio, normal) = self.solido.perder_cerca(recto)?;
-        let ([x, y, z], normal) = barra.doblar(sitio, normal);
-        Some(([x - centro[0], y, z - centro[2]], normal))
+        if self.torre.is_some() {
+            self.solido.perder_cerca(resta(punto, self.centro()))
+        } else {
+            self.solido.perder(desde)
+        }
     }
 
     /// Los triángulos de sus caras, cada uno en su sitio.
     pub fn triangulos(&self) -> impl Iterator<Item = Triangulo> {
         let centro = self.centro();
         self.solido.triangulos().map(move |mut t| {
-            t.esquinas = t.esquinas.map(|v| match &self.barra {
-                Some(barra) => suma(barra.doblar(v, v).0, [0.0, centro[1], 0.0]),
-                None => suma(v, centro),
-            });
+            t.esquinas = t.esquinas.map(|v| suma(v, centro));
             t
         })
     }
@@ -168,7 +166,7 @@ impl Cuerpo {
     pub fn flotar(&mut self, segundos: f32) {
         if let Some(fase) = &mut self.flota {
             *fase = (*fase + MECERSE * segundos) % std::f32::consts::TAU;
-            if self.barra.is_none() {
+            if self.torre.is_none() {
                 self.solido.girar([0.0, 1.0, 0.0], VUELTAS * segundos);
             }
         }
@@ -229,10 +227,9 @@ impl Cuerpo {
 
     /// Si tiene a otro justo encima, contra el que chocaría al dar un saltito.
     pub fn tapado(&self, otros: &Obstaculos) -> bool {
-        let sitios = self.sitios();
+        let [a, b] = self.sitio;
         otros.iter().any(|([x, z], pies)| {
-            (0.05..1.3).contains(&(pies - self.pies))
-                && (sitios.iter()).any(|s| (s[0] - x).hypot(s[1] - z) < HOLGURA)
+            (0.05..1.3).contains(&(pies - self.pies)) && (a - x).hypot(b - z) < HOLGURA
         })
     }
 
@@ -240,15 +237,6 @@ impl Cuerpo {
     pub fn brincar(&mut self, altura: f32) {
         if self.saltar() {
             self.subida = (2.0 * GRAVEDAD * altura).sqrt();
-        }
-    }
-
-    /// Lo deja a una altura, salvo que esté dando un saltito.
-    pub fn posar(&mut self, segundos: f32, altura: f32) {
-        if self.en_el_aire {
-            self.caer(segundos, altura);
-        } else {
-            self.pies = altura;
         }
     }
 

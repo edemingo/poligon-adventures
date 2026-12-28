@@ -2,7 +2,6 @@
 //!
 //! Un hueco mide 1 x 1. La columna crece hacia +x y la fila hacia +z.
 
-use crate::barra::{MEDIO_ANCHO, SEPARADO};
 use crate::config::Config;
 use crate::cuerpo::TREPAR;
 use crate::mates::Azar;
@@ -77,11 +76,8 @@ pub struct Tablero {
     cuadros: Vec<Cuadro>,
     /// Altura a la que se está en cada cuadro; infinita si un muro lo impide.
     apoyos: Vec<f32>,
-    /// Si en cada cuadro, a ras de suelo, cabe a lo ancho un ortoedro.
-    anchos: Vec<bool>,
+    /// La altura del edificio más alto que hay.
     techo: f32,
-    /// Los bloques: sus dos esquinas opuestas.
-    azoteas: Vec<[[f32; 2]; 2]>,
 }
 
 /// Lo que ocupa el icosaedro alrededor de su centro, en huecos.
@@ -107,9 +103,7 @@ impl Tablero {
             radio_seguro: RADIO * config.zona_segura,
             apoyos: Vec::new(),
             cimas: Vec::new(),
-            anchos: Vec::new(),
             techo: 0.0,
-            azoteas: Vec::new(),
         };
         match mapa {
             Some(texto) => tablero
@@ -144,10 +138,6 @@ impl Tablero {
             .filter(|c| matches!(c, Cuadro::Muro | Cuadro::Bloque))
             .map(|c| tablero.altura_de(*c, [0.0; 2]))
             .fold(0.0, f32::max);
-        tablero.azoteas = tablero.buscar_azoteas();
-        tablero.anchos = (0..tablero.cuadros.len())
-            .map(|i| tablero.tope(tablero.centro_de(i % ancho, i / ancho), SEPARADO) == 0.0)
-            .collect();
         Ok(tablero)
     }
 
@@ -423,137 +413,6 @@ impl Tablero {
     fn cabe_enemigo(&self, x: usize, z: usize, trepa: bool) -> bool {
         self.apoyos_de(trepa)[z * self.ancho() + x].is_finite()
             && !self.a_salvo(self.centro_de(x, z), CUERPO)
-    }
-
-    /// Si un punto de un ortoedro puede estar en un sitio. No sube a los bloques ni salta.
-    pub fn cabe_ancho(&self, sitio: [f32; 2]) -> bool {
-        self.tope(sitio, SEPARADO) == 0.0 && !self.a_salvo(sitio, SEPARADO)
-    }
-
-    /// Los cuadros por los que anda un ortoedro: la zona más grande de todas las que están
-    /// comunicadas para uno tan ancho.
-    pub fn anchurosos(&self) -> Vec<bool> {
-        let (ancho, total) = (self.ancho(), self.cuadros.len());
-        let vale = |i: usize| {
-            self.anchos[i] && !self.a_salvo(self.centro_de(i % ancho, i / ancho), SEPARADO)
-        };
-        let mut visto = vec![false; total];
-        let mut mejor = Vec::new();
-        for desde in 0..total {
-            if visto[desde] || !vale(desde) {
-                continue;
-            }
-            visto[desde] = true;
-            let mut zona = vec![desde];
-            let mut n = 0;
-            while let Some(&i) = zona.get(n) {
-                n += 1;
-                // Los del borde del tablero nunca valen, así que siempre hay vecinos.
-                for otro in [i - 1, i + 1, i - ancho, i + ancho] {
-                    if !visto[otro] && vale(otro) {
-                        visto[otro] = true;
-                        zona.push(otro);
-                    }
-                }
-            }
-            if zona.len() > mejor.len() {
-                mejor = zona;
-            }
-        }
-        let mut dentro = vec![false; total];
-        mejor.into_iter().for_each(|i| dentro[i] = true);
-        dentro
-    }
-
-    /// La altura del edificio más alto que hay: muros y bloques.
-    pub fn techo(&self) -> f32 {
-        self.techo
-    }
-
-    pub fn azoteas(&self) -> &[[[f32; 2]; 2]] {
-        &self.azoteas
-    }
-
-    pub fn altura_bloque(&self) -> f32 {
-        self.altura_bloque
-    }
-
-    /// Los bloques que hay, juntando los cuadros que se tocan.
-    fn buscar_azoteas(&self) -> Vec<[[f32; 2]; 2]> {
-        let (ancho, largo) = (self.ancho(), self.largo());
-        let mut visto = vec![false; self.cuadros.len()];
-        let mut azoteas = Vec::new();
-        for desde in 0..visto.len() {
-            let mut pendientes = vec![desde];
-            let (mut min, mut max) = ([usize::MAX; 2], [0; 2]);
-            while let Some(i) = pendientes.pop() {
-                if visto[i] || self.cuadros[i] != Cuadro::Bloque {
-                    continue;
-                }
-                visto[i] = true;
-                let (c, f) = (i % ancho, i / ancho);
-                for (e, n) in [c, f].into_iter().enumerate() {
-                    min[e] = min[e].min(n);
-                    max[e] = max[e].max(n + 1);
-                }
-                pendientes.extend((c > 0).then(|| i - 1));
-                pendientes.extend((c + 1 < ancho).then_some(i + 1));
-                pendientes.extend((f > 0).then(|| i - ancho));
-                pendientes.extend((f + 1 < largo).then_some(i + ancho));
-            }
-            if max[0] > 0 {
-                azoteas.push([min, max].map(|p| p.map(|n| n as f32 / self.divisiones as f32)));
-            }
-        }
-        azoteas
-    }
-
-    /// Si un punto de un ortoedro cabe a una altura, con algo de holgura.
-    pub fn cabe_a(&self, sitio: [f32; 2], altura: f32, holgura: f32) -> bool {
-        self.tope(sitio, MEDIO_ANCHO + holgura) <= altura + 0.05 && !self.a_salvo(sitio, SEPARADO)
-    }
-
-    /// Si un punto de un ortoedro no toca nada con los lados.
-    pub fn pasa_ancho(&self, sitio: [f32; 2]) -> bool {
-        self.tope(sitio, MEDIO_ANCHO) == 0.0
-    }
-
-    /// Si un ortoedro puede llevar su parte delantera de un sitio a otro en línea recta.
-    pub fn recto_ancho(&self, a: [f32; 2], b: [f32; 2]) -> bool {
-        let pasos = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.1).ceil().max(1.0);
-        (1..=pasos as usize)
-            .all(|i| self.cabe_ancho([0, 1].map(|e| a[e] + (b[e] - a[e]) * i as f32 / pasos)))
-    }
-
-    /// El camino de la parte delantera de un ortoedro. Si el final está donde no cabe, lo más cerca
-    /// que pueda. Vacío si no lo hay. `libre` dice por dónde no le estorba su propio cuerpo.
-    pub fn camino_ancho(
-        &self,
-        desde: [f32; 2],
-        hasta: [f32; 2],
-        libre: impl Fn([f32; 2]) -> bool,
-    ) -> Vec<[f32; 2]> {
-        let d = self.divisiones as f32;
-        let cabe = |sitio: [f32; 2]| {
-            let [x, z] = sitio.map(|c| (c * d) as usize);
-            self.anchos[z * self.ancho() + x] && !self.a_salvo(sitio, SEPARADO) && libre(sitio)
-        };
-        let cerca = |sitio: [f32; 2], alcance: isize| {
-            let [x, z] = sitio.map(|c| (c * d) as isize);
-            let filas = (z - alcance).max(0)..=(z + alcance).min(self.largo() as isize - 1);
-            let columnas = (x - alcance).max(0)..=(x + alcance).min(self.ancho() as isize - 1);
-            filas
-                .flat_map(|f| columnas.clone().map(move |c| (c, f)))
-                .map(|(c, f)| self.centro_de(c as usize, f as usize))
-                .filter(|p| cabe(*p))
-                .map(|p| ((p[0] - sitio[0]).hypot(p[1] - sitio[1]), p))
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map(|(_, p)| p)
-        };
-        match (cerca(desde, 3), cerca(hasta, 8)) {
-            (Some(desde), Some(hasta)) => self.camino(desde, hasta, cabe),
-            _ => Vec::new(),
-        }
     }
 
     /// Si un enemigo puede ir de un sitio a otro en línea recta, sin trepar por el camino. Los que
