@@ -3082,7 +3082,7 @@ mod tests {
     }
 
     #[test]
-    fn el_ortoedro_se_pone_de_costado_y_lanza_tres_disparos_cada_dos_segundos() {
+    fn el_ortoedro_se_pone_de_costado_y_lanza_tres_disparos_a_su_ritmo() {
         let mut m = con_enemigo("", Tipo::Ortoedro, [5.5, 5.5]);
         m.config.sin_dano = true;
         // De frente no puede disparar: primero se tiene que girar.
@@ -3100,7 +3100,10 @@ mod tests {
         }
         assert!((0.7..2.5).contains(&salvas[0]), "{salvas:?}");
         for par in salvas.windows(2) {
-            assert!((par[1] - par[0] - 2.0).abs() < 0.05, "{salvas:?}");
+            assert!(
+                (par[1] - par[0] - m.config.espera_ortoedros).abs() < 0.05,
+                "{salvas:?}"
+            );
         }
         assert!(salvas.len() >= 5);
         m.disparos.clear();
@@ -3162,9 +3165,10 @@ mod tests {
                 vigilar_barra(&m, e);
                 alto = alto.max(e.cuerpo.pies);
                 if e.cuerpo.pies > 0.6 {
-                    // Al lado del bloque, o encima.
+                    // Sube y baja al lado del bloque. Al girar en lo alto se separa un poco.
+                    let cerca = if e.cuerpo.pies < 3.0 { 3.0 } else { 2.5 };
                     let barra = e.cuerpo.barra.as_ref().unwrap();
-                    assert!(barra.linea().any(|p| p[1] > 3.0), "{:?}", e.cuerpo.sitio);
+                    assert!(barra.linea().any(|p| p[1] > cerca), "{:?}", e.cuerpo.sitio);
                 }
                 if m.disparos.len() >= antes + 3 {
                     tiros += 1;
@@ -3226,6 +3230,37 @@ mod tests {
             assert_eq!(m.enemigos[0].cuerpo.solido.quedan(), 13, "{x}");
         }
         assert_eq!(Tipo::Ortoedro.nombre(), "ortoedros");
+    }
+
+    #[test]
+    fn hecho_un_ovillo_en_un_rincon_el_ortoedro_sale() {
+        let args = ["--plantilla", "levels/theHunt/mapa4.txt"].map(String::from);
+        let leer = |m: &str| std::fs::read_to_string(m).map_err(|e| e.to_string());
+        let (config, texto) = Config::leer("", &args, leer).unwrap().remove(0);
+        let config = config.sin_enemigos();
+        let tablero = Tablero::new(&config, texto.as_deref()).unwrap();
+        let mut m = Mundo::new(&config, tablero);
+        let mut e = Enemigo::new(Tipo::Ortoedro, [8.8, 10.5], &config);
+        let barra = e.cuerpo.barra.as_mut().unwrap();
+        // Entra derecho y se vuelve sobre sí mismo.
+        let mut punta = barra.puntas()[0];
+        for hasta in [[10.9, 10.52], [11.15, 10.72], [10.98, 11.13], [10.51, 11.5]] {
+            let desde = punta;
+            for i in 1..=10 {
+                punta = [0, 1].map(|k| desde[k] + (hasta[k] - desde[k]) * i as f32 / 10.0);
+                barra.seguir(punta, |p| m.tablero.pasa_ancho(p));
+            }
+        }
+        e.cuerpo.sitio = barra.centro();
+        let salida = e.cuerpo.sitio;
+        m.enemigos = vec![e];
+        let mut lejos = 0f32;
+        for _ in 0..(40.0 / DT) as usize {
+            m.mover_enemigos(DT);
+            vigilar_barra(&m, &m.enemigos[0]);
+            lejos = lejos.max(separacion(m.enemigos[0].cuerpo.sitio, salida));
+        }
+        assert!(lejos > 4.0, "{lejos}");
     }
 
     #[test]

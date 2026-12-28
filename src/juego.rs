@@ -9,9 +9,9 @@ use crate::series::Series;
 use crate::sonido::{Altavoz, Sonido, Suceso};
 use crate::{Guion, Niveles};
 use eframe::egui::{
-    self, Align2, CentralPanel, Color32, CursorGrab, CursorIcon, Event, FontId, Frame, Key,
-    MouseWheelUnit, PointerButton, Rect, Role, Sense, Stroke, TextureHandle, ViewportBuilder,
-    ViewportCommand, WidgetInfo, vec2,
+    self, Align2, CentralPanel, Color32, CursorGrab, CursorIcon, Event, FontData, FontDefinitions,
+    FontFamily, FontId, Frame, Key, MouseWheelUnit, PointerButton, Rect, Role, Sense, Stroke,
+    TextureHandle, ViewportBuilder, ViewportCommand, WidgetInfo, vec2,
 };
 
 struct Juego {
@@ -86,6 +86,13 @@ const NOMBRE: &str = "ICO Adventures";
 /// La que dice `Cargo.toml`.
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const LOGO: &[u8] = include_bytes!("../logo.png");
+/// La letra de los títulos y los botones: la de «Adventures» en el logo, con el resto del alfabeto
+/// dibujado igual. Solo tiene mayúsculas, que valen también por las minúsculas, cifras, «!» y «?».
+const LETRA: &[u8] = include_bytes!("letra.ttf");
+/// Lo que se inclina esa letra, y con ella los botones.
+const INCLINA: f32 = 0.2;
+/// Lo que se le corta a la esquina de un botón.
+const ESQUINA: f32 = 11.0;
 
 const OBJETIVO: &str = "Objective: destroy all the enemies in the maze";
 
@@ -762,17 +769,8 @@ impl Juego {
             } else {
                 (Color32::from_black_alpha(200), Color32::WHITE)
             };
-            pintor.rect_filled(sitio, 6.0, fondo);
-            let borde = Stroke::new(2.0, verde);
-            pintor.rect_stroke(sitio, 6.0, borde, egui::StrokeKind::Inside);
-            let letra = FontId::proportional(22.0);
-            pintor.text(
-                sitio.center(),
-                Align2::CENTER_CENTER,
-                *nombre,
-                letra,
-                letras,
-            );
+            placa(pintor, sitio, fondo, Stroke::new(2.0, verde));
+            rotulo(pintor, sitio, nombre, letras);
             if boton.on_hover_cursor(CursorIcon::PointingHand).clicked() {
                 elegida = Some(*opcion);
             }
@@ -794,7 +792,7 @@ impl Juego {
         };
         let centro = zona.center();
         let sitio = centro - vec2(0.0, 240.0);
-        texto(pintor, sitio, Align2::CENTER_CENTER, 38.0, titulo);
+        titulo_en(pintor, sitio, 38.0, titulo);
         let sitio = centro - vec2(0.0, 196.0);
         let mensaje = if ranuras.mensaje.is_empty() {
             "Each game keeps its level, from the start, and your weapons"
@@ -844,7 +842,7 @@ impl Juego {
         pintor.rect_filled(zona, 0.0, Color32::from_black_alpha(190));
         let centro = zona.center();
         let sitio = centro - vec2(0.0, 240.0);
-        texto(pintor, sitio, Align2::CENTER_CENTER, 38.0, "Choose levels");
+        titulo_en(pintor, sitio, 38.0, "Choose levels");
         let mensaje = if eligiendo.mensaje.is_empty() {
             "Each one is a folder inside levels"
         } else {
@@ -927,27 +925,36 @@ impl Juego {
         } else {
             (Color32::from_black_alpha(200), Color32::from_gray(150))
         };
-        pintor.rect_filled(sitio, 6.0, fondo);
         let borde = if vale {
             Stroke::new(2.0, verde)
         } else {
             Stroke::new(1.0, Color32::from_gray(90))
         };
-        pintor.rect_stroke(sitio, 6.0, borde, egui::StrokeKind::Inside);
-        let pon = |sitio, ancla, tamano, linea: &str| {
-            pintor.text(sitio, ancla, linea, FontId::proportional(tamano), letras);
+        placa(pintor, sitio, fondo, borde);
+        let pon = |sitio, ancla, tamano: FontId, linea: &str| {
+            pintor.text(sitio, ancla, linea, tamano, letras);
         };
         if let Some(n) = numero {
             let izquierda = sitio.left_center();
             let centro = izquierda + vec2(26.0, 0.0);
-            pon(centro, Align2::CENTER_CENTER, 24.0, &n.to_string());
+            pon(centro, Align2::CENTER_CENTER, titular(24.0), &n.to_string());
             let alto = if lineas[1].is_empty() { 0.0 } else { -11.0 };
             let arriba = izquierda + vec2(54.0, alto);
-            pon(arriba, Align2::LEFT_CENTER, 18.0, &lineas[0]);
+            pon(
+                arriba,
+                Align2::LEFT_CENTER,
+                FontId::proportional(18.0),
+                &lineas[0],
+            );
             let abajo = izquierda + vec2(54.0, 13.0);
-            pon(abajo, Align2::LEFT_CENTER, 13.0, &lineas[1]);
+            pon(
+                abajo,
+                Align2::LEFT_CENTER,
+                FontId::proportional(13.0),
+                &lineas[1],
+            );
         } else {
-            pon(sitio.center(), Align2::CENTER_CENTER, 22.0, &lineas[0]);
+            rotulo(pintor, sitio, &lineas[0], letras);
         }
         boton.on_hover_cursor(CursorIcon::PointingHand).clicked()
     }
@@ -963,14 +970,11 @@ impl Juego {
         } else {
             format!("Level {} starts in", self.nivel + 2)
         };
-        for (alto, tamano, linea) in [
-            (200.0, 40.0, format!("Level {} complete!", self.nivel + 1)),
-            (150.0, 20.0, siguiente),
-            (85.0, 72.0, format!("{segundos}")),
-        ] {
-            let sitio = centro - vec2(0.0, alto);
-            texto(pintor, sitio, Align2::CENTER_CENTER, tamano, &linea);
-        }
+        let en = |alto| centro - vec2(0.0, alto);
+        let completo = format!("Level {} complete!", self.nivel + 1);
+        titulo_en(pintor, en(200.0), 40.0, &completo);
+        texto(pintor, en(150.0), Align2::CENTER_CENTER, 20.0, &siguiente);
+        titulo_en(pintor, en(85.0), 72.0, &format!("{segundos}"));
     }
 
     /// La pausa y los finales. Devuelve lo que se elige.
@@ -1003,13 +1007,7 @@ impl Juego {
             let sitio = centro - vec2(0.0, 20.0);
             texto(pintor, sitio, Align2::CENTER_CENTER, 18.0, &linea);
         }
-        texto(
-            pintor,
-            centro - vec2(0.0, 120.0),
-            Align2::CENTER_CENTER,
-            44.0,
-            titulo,
-        );
+        titulo_en(pintor, centro - vec2(0.0, 120.0), 44.0, titulo);
         texto(
             pintor,
             centro + vec2(0.0, 110.0),
@@ -1096,7 +1094,7 @@ fn hueco_partida(zona: Rect, i: usize) -> Rect {
         return Rect::from_center_size(centro + vec2(0.0, 235.0), vec2(150.0, 42.0));
     }
     let (columna, fila) = ((i / 5) as f32 - 0.5, (i % 5) as f32 - 2.0);
-    let sitio = centro + vec2(columna * 384.0, fila * 70.0 + 10.0);
+    let sitio = centro + vec2(columna * 392.0, fila * 70.0 + 10.0);
     Rect::from_center_size(sitio, vec2(370.0, 60.0))
 }
 
@@ -1227,16 +1225,78 @@ fn en_radar(yo: [f32; 2], frente: f32, alcance: f32, sitio: [f32; 2]) -> (egui::
 fn texto(pintor: &egui::Painter, sitio: egui::Pos2, ancla: Align2, tamano: f32, texto: &str) {
     for (i, linea) in texto.lines().enumerate() {
         let sitio = sitio + vec2(0.0, i as f32 * tamano * 1.6);
-        let letra = FontId::proportional(tamano);
-        pintor.text(
-            sitio + vec2(1.5, 1.5),
-            ancla,
-            linea,
-            letra.clone(),
-            Color32::BLACK,
-        );
-        pintor.text(sitio, ancla, linea, letra, Color32::WHITE);
+        con_sombra(pintor, sitio, ancla, FontId::proportional(tamano), linea);
     }
+}
+
+/// El título de una pantalla, centrado y con la letra del logo.
+fn titulo_en(pintor: &egui::Painter, sitio: egui::Pos2, tamano: f32, titulo: &str) {
+    con_sombra(
+        pintor,
+        sitio,
+        Align2::CENTER_CENTER,
+        titular(tamano),
+        titulo,
+    );
+}
+
+fn con_sombra(
+    pintor: &egui::Painter,
+    sitio: egui::Pos2,
+    ancla: Align2,
+    letra: FontId,
+    linea: &str,
+) {
+    let sombra = sitio + vec2(1.5, 1.5);
+    pintor.text(sombra, ancla, linea, letra.clone(), Color32::BLACK);
+    pintor.text(sitio, ancla, linea, letra, Color32::WHITE);
+}
+
+/// La letra del logo.
+fn titular(tamano: f32) -> FontId {
+    FontId::new(tamano, FontFamily::Name("titulos".into()))
+}
+
+/// Añade la letra del logo a las que trae egui. Hay que hacerlo antes del primer fotograma.
+fn poner_letras(ctx: &egui::Context) {
+    let mut letras = FontDefinitions::default();
+    let nuestra = FontData::from_static(LETRA);
+    letras.font_data.insert("logo".into(), nuestra.into());
+    // Lo que no tenga, con la de siempre.
+    let mut familia = vec!["logo".to_owned()];
+    familia.extend(letras.families[&FontFamily::Proportional].iter().cloned());
+    (letras.families).insert(FontFamily::Name("titulos".into()), familia);
+    ctx.set_fonts(letras);
+}
+
+/// El fondo de un botón: inclinado como la letra, y con una esquina cortada.
+fn placa(pintor: &egui::Painter, sitio: Rect, fondo: Color32, borde: Stroke) {
+    let sale = sitio.height() * INCLINA / 2.0;
+    let puntos = vec![
+        sitio.left_top() + vec2(sale, 0.0),
+        sitio.right_top() + vec2(sale, 0.0),
+        sitio.right_bottom() + vec2(ESQUINA * INCLINA - sale, -ESQUINA),
+        sitio.right_bottom() - vec2(ESQUINA + sale, 0.0),
+        sitio.left_bottom() - vec2(sale, 0.0),
+    ];
+    pintor.add(egui::Shape::convex_polygon(puntos, fondo, borde));
+}
+
+/// Lo que pone en un botón, más pequeño si no cabe.
+fn rotulo(pintor: &egui::Painter, sitio: Rect, nombre: &str, color: Color32) {
+    let largo = |tamano| {
+        let linea = pintor.layout_no_wrap(nombre.to_owned(), titular(tamano), color);
+        linea.size().x
+    };
+    let tamano = 22.0 * ((sitio.width() - 18.0) / largo(22.0)).min(1.0);
+    let centro = sitio.center();
+    pintor.text(
+        centro,
+        Align2::CENTER_CENTER,
+        nombre,
+        titular(tamano),
+        color,
+    );
 }
 
 impl eframe::App for Juego {
@@ -1272,6 +1332,7 @@ pub fn abrir(
         opciones,
         Box::new(move |cc| {
             let gl = cc.gl.as_ref().ok_or("no hay OpenGL")?;
+            poner_letras(&cc.egui_ctx);
             juego.altavoz = Altavoz::new(juego.config.volumen / 100.0);
             juego.escena = Some(Escena::new(gl, &juego.config, &juego.mundo.tablero)?);
             let logo = image::load_from_memory(LOGO)?.into_rgba8();
@@ -1295,6 +1356,7 @@ mod tests {
     fn pasar(ctx: &egui::Context, juego: &mut Juego, veces: usize, events: Vec<Event>) -> bool {
         let mut events = Some(events);
         let mut cierra = false;
+        poner_letras(ctx);
         for _ in 0..veces {
             let entrada = RawInput {
                 screen_rect: Some(Rect::from_min_size(Default::default(), vec2(800.0, 600.0))),

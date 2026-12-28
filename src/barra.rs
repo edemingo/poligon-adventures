@@ -115,7 +115,13 @@ impl Barra {
             medios[i] = medios[i].min(medios[i + 1] + paso);
         }
         let puntos: Vec<Sitio> = (medios.iter().enumerate())
-            .map(|(i, medio)| suave(sitio(i), *medio))
+            .map(|(i, medio)| {
+                // Al cambiarlo puede haber dejado de caber. El rastro siempre cabe.
+                (0..4)
+                    .map(|k| suave(sitio(i), medio * (1.0 - k as f32 / 4.0)))
+                    .find(|p| libre(*p))
+                    .unwrap_or(en(sitio(i)))
+            })
             .collect();
         self.curva = (0..=PARTES)
             .map(|i| {
@@ -148,6 +154,11 @@ impl Barra {
     /// Puntos de su línea central, para saber si choca o si algo la toca.
     pub fn linea(&self) -> impl Iterator<Item = Sitio> {
         self.curva.iter().map(|(p, _)| *p)
+    }
+
+    /// Los puntos por los que ha pasado, sin redondear.
+    pub fn rastro(&self) -> impl Iterator<Item = Sitio> {
+        self.rastro.iter().copied()
     }
 
     /// Lo que se acercan a las demás, sin contar las que tienen seguidas, unas cuantas de sus partes de
@@ -252,7 +263,12 @@ impl Barra {
         for i in (0..medio).rev() {
             nueva.rastro[i] = [0, 1].map(|e| nueva.rastro[i + 1][e] - tramos[i][e]);
         }
-        nueva.curvar(libre);
+        nueva.curvar(&libre);
+        // Ni el rastro se puede meter en un muro: al andar, el cuerpo tiraría hacia ahí.
+        let se_mete = |(antes, ahora): (&Sitio, &Sitio)| libre(*antes) && !libre(*ahora);
+        if viejo.iter().zip(&nueva.rastro).any(se_mete) {
+            return Vuelta::Choca;
+        }
         if !(self.linea().zip(nueva.linea())).all(|(antes, ahora)| cabe(antes, ahora)) {
             return Vuelta::Choca;
         }

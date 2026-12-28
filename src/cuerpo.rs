@@ -227,6 +227,15 @@ impl Cuerpo {
         puede
     }
 
+    /// Si tiene a otro justo encima, contra el que chocaría al dar un saltito.
+    pub fn tapado(&self, otros: &Obstaculos) -> bool {
+        let sitios = self.sitios();
+        otros.iter().any(|([x, z], pies)| {
+            (0.05..1.3).contains(&(pies - self.pies))
+                && (sitios.iter()).any(|s| (s[0] - x).hypot(s[1] - z) < HOLGURA)
+        })
+    }
+
     /// Un saltito de una altura, si está en el suelo.
     pub fn brincar(&mut self, altura: f32) {
         if self.saltar() {

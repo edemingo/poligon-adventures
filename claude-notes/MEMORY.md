@@ -3,3 +3,4 @@
 - [Forma de trabajo en el juego](juego-forma-de-trabajo.md) — español, commits solo si se piden, ficheros intocables
 - [Herramientas del juego](juego-herramientas.md) — guiones de captura y comprobación, sus trampas y las escenas de las capturas del manual
 - [Icosaedro](icosaedro.md) — segundo juego: qué pidió, decisiones sin confirmar y cómo capturarlo
+- [Publicar ICO Adventures](icosaedro-publicar.md) — pasos para comprobar, subir y publicar una versión

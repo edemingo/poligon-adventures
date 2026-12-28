@@ -215,7 +215,7 @@ impl Default for Config {
                     Tipo::Octaedro => (4, 52.0, 1, 0xFFD92E),
                     Tipo::Dodecaedro => (2, 52.0, 2, 0xFF3B30),
                     Tipo::Estrellado | Tipo::GranEstrellado => (0, 49.0, 3, 0xB04DFF),
-                    Tipo::Ortoedro => (0, 55.0, 1, 0xA0A0BE),
+                    Tipo::Ortoedro => (0, 30.0, 1, 0xA0A0BE),
                 };
                 Clase {
                     cuantos,
@@ -245,7 +245,7 @@ impl Default for Config {
             lentitud_embestida: 10.0,
             empuje: 0.5,
             espera_enemigos: 3.0,
-            espera_ortoedros: 2.0,
+            espera_ortoedros: 1.2,
             dureza_ortoedros: 3,
             zona_hexaedros: 6.0,
         }

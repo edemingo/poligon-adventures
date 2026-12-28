@@ -217,7 +217,7 @@ ortoedro.
 | Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
-| Ortoedro | Gris azulado | 14 | −55 % | 1 por disparo, y lanza tres | Largo, y de los más lentos. Flota, se curva en las esquinas, se asoma a lo alto de los bloques y dispara de costado, sin apuntar |
+| Ortoedro | Gris azulado | 14 | −30 % | 1 por disparo, y lanza tres | Largo, y el más rápido cuando nadie huye ni embiste. Flota, se curva en las esquinas, se asoma a lo alto de los bloques y dispara de costado, sin apuntar |
 
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
 cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
@@ -286,11 +286,11 @@ más rápido. Un muro largo lo cruzan; una esquina la doblan.
 
 **Ortoedro**
 
-- Dispara como la batería de un barco de guerra: tres proyectiles a la vez, cada 2 segundos
+- Dispara como la batería de un barco de guerra: tres proyectiles a la vez, cada 1,2 segundos
   (`espera-ortoedros`). Cada uno quita una cara (`dano-ortoedros`).
 - Sus cañones están fijos y no apuntan: los tres disparos salen en horizontal, a la par y derechos
   hacia fuera por uno de sus lados largos. Si está doblado, cada uno sale hacia donde mira su parte.
-- Para darte tiene que ponerse a tu altura y de costado, contigo enfrente, y gira despacio para
+- Para darte tiene que ponerse a tu altura y de costado, contigo enfrente, y gira para
   seguirte. Apártate de la línea de sus cañones, quédate en el hueco entre dos o atácalo por una punta.
 - Te busca por el suelo. Mide casi 4 huecos de largo, pero cabe por los pasillos de uno: se curva y el
   resto del cuerpo pasa por donde ha pasado la parte de delante.
@@ -319,7 +319,7 @@ Para hacerlo más fácil o más difícil, en `icosaedro.conf`:
 ### Qué ven y cómo reaccionan
 
 - Ven a 8 huecos si no hay un muro en medio (`vision-enemigos`), y los que disparan lo hacen una vez
-  cada 3 segundos (`espera-enemigos`); el ortoedro, cada 2. Cuanto más brillan, menos les falta para el siguiente disparo.
+  cada 3 segundos (`espera-enemigos`); el ortoedro, cada 1,2. Cuanto más brillan, menos les falta para el siguiente disparo.
 - Llevan encima una señal que dice lo que saben de ti:
 
 | Señal | Qué significa |

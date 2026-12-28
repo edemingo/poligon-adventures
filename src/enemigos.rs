@@ -177,6 +177,8 @@ const PROPIO: f32 = 1.2;
 const PIES_JUGADOR: f32 = 0.32;
 /// Segundos sin poder moverse hasta que se deja rozar.
 const TRABADO: f32 = 3.0;
+/// Segundos quieto en el suelo, sin camino, hasta que se eleva para enderezarse en otro sitio.
+const SIN_SALIDA: f32 = 6.0;
 /// Lo que se separa de su propio cuerpo al dar la vuelta.
 const GIRO: f32 = 1.0;
 
@@ -236,6 +238,8 @@ pub struct Enemigo {
     recalcular: f32,
     descanso: f32,
     atascado: f32,
+    /// Segundos que lleva un ortoedro en el suelo sin moverse ni estar colocado.
+    quieto: f32,
     /// Segundos que le quedan de buscar un sitio donde girarse, si es largo.
     encajado: f32,
     /// Segundos que le quedan de apartarse, para volver a colocarse de otra manera.
@@ -451,6 +455,7 @@ impl Enemigo {
             // Cada uno empieza su ronda en un momento, para no calcularlas todas a la vez.
             descanso: (sitio[0] * 0.37 + sitio[1] * 0.61).fract(),
             atascado: 0.0,
+            quieto: 0.0,
             encajado: 0.0,
             maniobra: 0.0,
             colocado: false,
@@ -587,7 +592,7 @@ impl Enemigo {
         let ataca = self.ve && !self.huyendo();
         self.sorprendido = self.atencion.avanzar(segundos, ataca);
         self.hostigado &= self.huyendo();
-        if self.sorprendido {
+        if self.sorprendido && !self.cuerpo.tapado(otros) {
             self.cuerpo.brincar(BRINCO);
         }
         if self.tipo.es_largo() {
@@ -691,6 +696,7 @@ impl Enemigo {
                 let gira = self.ofrecer_costado(j, altura, segundos, tablero, otros);
                 self.se_mueve = sube || gira;
                 self.colocado = true;
+                self.quieto = 0.0;
                 return;
             }
             if self.colocado {
@@ -745,6 +751,10 @@ impl Enemigo {
                 self.rondar(tablero, azar);
             }
         }
+        if self.quieto >= SIN_SALIDA && self.vuelo.is_none() {
+            // Doblado en un rincón, ninguna de sus puntas encuentra por dónde salir.
+            self.vuelo = aterrizaje(tablero, self.cuerpo.sitio);
+        }
         if self.vuelo.is_some() {
             self.volar(segundos, tablero, otros);
         } else if self.nivel > RASO || self.asomado {
@@ -761,7 +771,10 @@ impl Enemigo {
             }
         } else {
             self.nivel = 0.0;
-            self.avanzar_barra(segundos, tablero, otros);
+            // En dos veces: con pasos largos, al ir deprisa, se plegaría en las curvas.
+            for _ in 0..2 {
+                self.avanzar_barra(segundos / 2.0, tablero, otros);
+            }
             if let (true, Some(i)) = (self.ruta.is_empty(), self.azotea) {
                 self.asomado = self.lejos_de(tablero.azoteas()[i]) < JUNTO;
                 if !self.asomado {
@@ -769,6 +782,8 @@ impl Enemigo {
                 }
             }
         }
+        let espera = self.nivel <= RASO && !self.se_mueve;
+        self.quieto = if espera { self.quieto + segundos } else { 0.0 };
     }
 
     /// Lo que le falta para llegar a un bloque.
@@ -848,7 +863,7 @@ impl Enemigo {
             return;
         }
         // Lo mismo que mira al bajar.
-        let cabe = |b: &Barra| b.linea().all(|p| tablero.cabe_a(p, 0.0, -0.02));
+        let cabe = |b: &Barra| (b.linea().chain(b.rastro())).all(|p| tablero.cabe_a(p, 0.0, -0.02));
         self.vuelo = if self.cuerpo.barra.as_ref().is_some_and(cabe) {
             None
         } else {
