@@ -23,7 +23,7 @@ impl Arma {
         match self {
             Self::Normal => "Blaster",
             Self::Rapida => "Rapid fire",
-            Self::Tridente => "Spread",
+            Self::Tridente => "triGun",
             Self::Canon => "Cannon",
         }
     }

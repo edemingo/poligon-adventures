@@ -120,9 +120,9 @@ Durante cada nivel van apareciendo dianas en sitios al azar, del color de lo que
 Se rompen de un disparo, y lo que daban queda flotando: se recoge al pasar por encima. También
 vale rodar hasta la diana sin romperla. En el radar son rombos.
 
-![De izquierda a derecha: salud, Rapid fire, Spread y una diana con el Cannon sin romper](capturas/ayudas.jpg)
+![De izquierda a derecha: salud, Rapid fire, triGun y una diana con el Cannon sin romper](capturas/ayudas.jpg)
 
-De izquierda a derecha: salud, Rapid fire, Spread y una diana sin romper, la del Cannon.
+De izquierda a derecha: salud, Rapid fire, triGun y una diana sin romper, la del Cannon.
 
 - Salen cuatro por nivel (`ayudas`), una de cada clase y en orden al azar, y nunca hay más de dos
   a la vez (`ayudas-a-la-vez`), contando las que están sin recoger. Entre una y otra pasan unos
@@ -134,18 +134,18 @@ De izquierda a derecha: salud, Rapid fire, Spread y una diana sin romper, la del
 |---|---|---|---|---|---|
 | 1 | Blaster | Verde | Sin límite | 3 | La de siempre, con la barra de energía |
 | 2 | Rapid fire | Turquesa | 100 | 10 | Dispara muy rápido mientras se aprieta |
-| 3 | Spread | Lima | 50 | 3 | Tres proyectiles juntos, en triángulo alrededor de la mira |
+| 3 | triGun | Lima | 50 | 3 | Tres proyectiles juntos, en triángulo alrededor de la mira |
 | 4 | Cannon | Blanco | 10 | 1 | Cada disparo vale por 10 normales |
 
 - Los cuatro huecos de abajo enseñan las que se tienen y lo que les queda; el del borde grueso es
   el arma que se lleva. Recoger un arma no cambia a ella, y repetida suma sus disparos.
 - Solo la primera gasta energía: con las demás, la barra se va llenando.
-- Un disparo de Spread gasta uno de los 50, aunque salgan tres. Cada proyectil hace el mismo daño que
+- Un disparo de triGun gasta uno de los 50, aunque salgan tres. Cada proyectil hace el mismo daño que
   uno normal. Van tan juntos que, bien apuntados, aciertan los tres, de cerca o de lejos.
 - Cada arma tiene su punto de mira, de su color. El del Blaster es blanco. Todos se ponen rojos cuando
   no se puede disparar.
 
-![Los puntos de mira de Blaster, Rapid fire, Spread y Cannon](capturas/miras.jpg)
+![Los puntos de mira de Blaster, Rapid fire, triGun y Cannon](capturas/miras.jpg)
 
 - El cañón elimina de un disparo a cualquier enemigo que esté activado.
 - Al acabarse un arma se vuelve a la primera. Al perder una vida no se pierden las armas.
@@ -285,7 +285,7 @@ bloques y te busca, dando vueltas cerca de donde estás.
   muros también paran sus disparos.
 - Al perderte de vista vigila ese sitio unos 5 segundos. Si le aciertas, se vuelve hacia donde
   estabas al darle: conviene disparar y cambiar de sitio.
-- Aguanta 100 disparos normales (`vida-jefe`), o 10 del cañón. Cada proyectil de Spread cuenta
+- Aguanta 100 disparos normales (`vida-jefe`), o 10 del cañón. Cada proyectil de triGun cuenta
   por uno. Va perdiendo sus 32 puntas, y su vida se ve arriba a la izquierda. No se cura.
 - En la zona segura no te ve, pero desde ella tampoco se puede disparar.
 - En el radar es el punto grande, con el haz de su mirada.
@@ -373,7 +373,7 @@ También suenan las ayudas al recogerlas (las armas, tres notas que suben; la sa
 cada segundo de la cuenta atrás, el nivel superado y la victoria. Los dodecaedros estrellados se
 rompen con un estruendo de cristales.
 
-Cada arma tiene su disparo, de más agudo y corto a más grave y largo: Rapid fire, Blaster, Spread y
+Cada arma tiene su disparo, de más agudo y corto a más grave y largo: Rapid fire, Blaster, triGun y
 Cannon. Los de los enemigos son más ásperos, y más graves cuanto mayor es el que dispara. Se oye más
 fuerte lo que está cerca, y por el lado por el que está.
 

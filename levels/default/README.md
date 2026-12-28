@@ -14,7 +14,7 @@ enemigos y más duros, y el último, con el jefe final.
   las caras, y con las armas recogidas. Al perder, se repite.
 - En todos se sale del centro, dentro de una zona segura: en ella no te ven, pero tampoco puedes
   disparar.
-- En todos salen cuatro ayudas: salud, Rapid fire, Spread y Cannon.
+- En todos salen cuatro ayudas: salud, Rapid fire, triGun y Cannon.
 
 ## Características
 
