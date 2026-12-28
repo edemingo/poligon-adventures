@@ -283,6 +283,9 @@ de los que ruedan y dos tetraedros:
 | Dodecaedro | Un golpe grave, de piedra |
 | Dodecaedros estrellados | Dos puntas de metal seguidas |
 
+El jefe final zumba sin parar, grave y más fuerte, como un motor grande: por el oído se sabe por dónde
+va y si se acerca.
+
 También suenan las ayudas al recogerlas (las armas, tres notas que suben; la salud, dos más suaves),
 cada segundo de la cuenta atrás, el nivel superado y la victoria. Los dodecaedros estrellados se
 rompen con un estruendo de cristales.

@@ -56,12 +56,14 @@ pub enum Sonido {
     PasoOctaedro,
     PasoDodecaedro,
     PasoEstrellado,
+    /// El jefe, que vuela.
+    LevitaJefe,
 }
 
 use Sonido::*;
 
 /// En el mismo orden que el enumerado.
-pub const SONIDOS: [Sonido; 29] = [
+pub const SONIDOS: [Sonido; 30] = [
     TiroNormal,
     TiroRapido,
     TiroTridente,
@@ -91,6 +93,7 @@ pub const SONIDOS: [Sonido; 29] = [
     PasoOctaedro,
     PasoDodecaedro,
     PasoEstrellado,
+    LevitaJefe,
 ];
 
 /// Algo que ha sonado en el mundo.
@@ -353,6 +356,15 @@ fn fabricar(sonido: Sonido) -> Vec<f32> {
             .tono(0.0, 445.0, 445.0, 1e6, 0.2, 0.0)
             .ola()
             .acabada(0.032),
+        // Un motor grande y grave que late despacio. Es áspero para que tenga armónicos: en unos
+        // altavoces pequeños los graves solos no se oirían. También encaja con el siguiente.
+        LevitaJefe => Onda::new(1.2)
+            .tono(0.0, 70.0, 70.0, 1e6, 0.6, 0.35)
+            .tono(0.0, 215.0 / 3.0, 215.0 / 3.0, 1e6, 0.3, 0.35)
+            .tono(0.0, 105.0, 105.0, 1e6, 0.3, 0.2)
+            .tono(0.0, 210.0, 210.0, 1e6, 0.15, 0.1)
+            .ola()
+            .acabada(0.10),
         // Los pasos de los enemigos, más flojos que los propios. Un taco de madera que vuelca.
         PasoHexaedro => Onda::new(0.10)
             .tono(0.0, 430.0, 210.0, 0.016, 0.8, 0.1)
@@ -690,6 +702,28 @@ mod tests {
         for par in agudos.windows(2) {
             assert!(par[1] > par[0] * 1.3, "{agudos:?}");
         }
+    }
+
+    #[test]
+    fn el_jefe_zumba_mas_grave_y_fuerte_que_los_tetraedros_y_sin_cortes() {
+        let (jefe, tetraedro) = (fabricar(LevitaJefe), fabricar(Levita));
+        println!(
+            "{} {}",
+            fuerza(&jefe) / fuerza(&fabricar(Paso)),
+            agudeza(&jefe)
+        );
+        assert!(fuerza(&jefe) > fuerza(&tetraedro) * 2.0);
+        assert!(agudeza(&jefe) * 2.0 < agudeza(&tetraedro));
+        // Pero no tapa lo que importa.
+        assert!(fuerza(&jefe) < fuerza(&fabricar(TiroJefe)) * 0.4);
+        // Late, pero no llega a callarse entre uno y otro.
+        let medio = jefe.len() / 2;
+        let seguido: Vec<_> = (0..medio).map(|i| jefe[i] + jefe[i + medio]).collect();
+        let latidos = seguido.chunks(RITMO / 10).map(fuerza);
+        let (menos, mas) = latidos.fold((f32::MAX, 0.0), |(a, b): (f32, f32), f| {
+            (a.min(f), b.max(f))
+        });
+        assert!(mas < menos * 3.0, "{menos} {mas}");
     }
 
     #[test]

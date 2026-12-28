@@ -257,6 +257,8 @@ pub struct Mundo {
     pub jefe: Option<Jefe>,
     /// Segundos para el siguiente zumbido de los tetraedros.
     zumbido: f32,
+    /// Y para el del jefe.
+    zumbido_jefe: f32,
     /// Caras que quita cada disparo del jugador.
     dano: usize,
     pub disparos: Vec<Disparo>,
@@ -324,6 +326,7 @@ impl Mundo {
             total_enemigos: enemigos.len(),
             jefe: (config.jefe).then(|| Jefe::new(config, &tablero, &mut azar)),
             zumbido: 0.0,
+            zumbido_jefe: 0.0,
             dano: config.dano,
             enemigos,
             disparos: Vec::new(),
@@ -770,6 +773,13 @@ impl Mundo {
         if jefe.sorprendido {
             let sitio = jefe.centro;
             self.suena(Sonido::Alarma, sitio, 0.5);
+        }
+        // Zumba siempre, porque nunca se posa. De lejos se va perdiendo solo.
+        self.zumbido_jefe = (self.zumbido_jefe - segundos).max(0.0);
+        if let (true, Some(jefe)) = (self.zumbido_jefe == 0.0, &self.jefe) {
+            let sitio = jefe.centro;
+            self.zumbido_jefe = ENTRE_ZUMBIDOS;
+            self.suena(Sonido::LevitaJefe, sitio, 1.0);
         }
         let Some(jefe) = &self.jefe else { return };
         if let (true, Some(jugador)) = (dispara, jugador) {
@@ -2310,6 +2320,27 @@ mod tests {
         m.enemigos = vec![Enemigo::new(Tipo::Hexaedro, [0.5, 0.5], &m.config)];
         (0..21).for_each(|_| m.herir(1, [1.0, 0.0, 0.0]));
         assert!(!m.vivo() && m.frenado().is_none());
+    }
+
+    #[test]
+    fn el_jefe_zumba_sin_parar_hasta_que_lo_eliminan() {
+        let mut m = mundo("");
+        let config = Config {
+            jefe: true,
+            ..m.config.clone()
+        };
+        m.jefe = Some(Jefe::new(&config, &m.tablero, &mut m.azar));
+        m.config.sin_dano = true;
+        let zumbidos = |m: &mut Mundo| {
+            m.sucesos.clear();
+            pasar(m, 6.0, Ordenes::default());
+            let suyo = |s: &&Suceso| s.sonido == Sonido::LevitaJefe;
+            m.sucesos.iter().filter(suyo).count()
+        };
+        let suenan = zumbidos(&mut m);
+        assert!((9..=11).contains(&suenan), "{suenan}");
+        m.jefe = None;
+        assert_eq!(zumbidos(&mut m), 0);
     }
 
     #[test]
