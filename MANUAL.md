@@ -26,7 +26,7 @@ En la versión para repartir, se abre `ICO-Adventures.AppImage`.
 
 ## Niveles
 
-Hay once: diez con cada vez más enemigos, de 22 a 37, y el último, con el jefe final. Al superar uno
+Hay once: diez con cada vez más enemigos, de 22 a 41, y el último, con el jefe final. Al superar uno
 empieza una cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con
 todas las vidas y las caras. Las armas recogidas se conservan. Al perder, o con RESTART en la pausa,
 se repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la

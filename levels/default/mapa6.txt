@@ -3,10 +3,10 @@ horizontales = 59
 verticales = 59
 
 # Enemigos de este nivel
-tetraedros = 8
-hexaedros = 7
-octaedros = 6
-dodecaedros = 5
+tetraedros = 9
+hexaedros = 8
+octaedros = 7
+dodecaedros = 6
 
 # El icosaedro empieza en 30,30, que tiene que quedar libre.
 

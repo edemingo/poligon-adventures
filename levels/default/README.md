@@ -1,7 +1,7 @@
 # Default levels
 
 Los once niveles que trae ICO Adventures. Se juegan por orden de número: diez con cada vez más
-enemigos, o más duros, y el último, con el jefe final.
+enemigos y más duros, y el último, con el jefe final.
 
 ## Objetivos
 
@@ -43,11 +43,11 @@ El tamaño va en huecos. Cada bloque alto tiene dos rampas para subir a él.
 | 3 | 7 | 8 | 6 | 4 | 0 | 25 |
 | 4 | 8 | 8 | 6 | 4 | 0 | 26 |
 | 5 | 8 | 9 | 7 | 4 | 0 | 28 |
-| 6 | 8 | 7 | 6 | 5 | 0 | 26 |
-| 7 | 8 | 6 | 7 | 6 | 0 | 27 |
-| 8 | 8 | 6 | 8 | 7 | 1 | 30 |
-| 9 | 9 | 5 | 8 | 9 | 2 | 33 |
-| 10 | 9 | 5 | 9 | 11 | 3 | 37 |
+| 6 | 9 | 8 | 7 | 6 | 0 | 30 |
+| 7 | 9 | 7 | 8 | 7 | 0 | 31 |
+| 8 | 9 | 7 | 9 | 8 | 1 | 34 |
+| 9 | 10 | 6 | 9 | 10 | 2 | 37 |
+| 10 | 10 | 6 | 10 | 12 | 3 | 41 |
 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
 
 En el 11 solo está el jefe: aguanta 100 disparos normales, o 10 del cañón, y cada uno de los suyos
