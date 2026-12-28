@@ -271,6 +271,18 @@ sirven si solo llevan coordenadas: hay que quitarles los parámetros que este ju
 Suenan los disparos, los impactos, las explosiones y la alarma de los enemigos al descubrirte.
 Al rodar se oye un pasito cuando el icosaedro cambia de cara de apoyo, y otro al caer de un salto.
 
+Los enemigos también se oyen moverse a menos de 9 huecos, por el lado en el que están y siempre más
+flojo que tus pasitos. Cada tipo suena distinto, y con varios cerca solo se oyen los tres más próximos
+de los que ruedan y dos tetraedros:
+
+| Enemigo | Cómo suena |
+|---|---|
+| Tetraedro | Un zumbido suave: flota |
+| Hexaedro | Un taco de madera que vuelca |
+| Octaedro | Un toque seco y agudo, como de uña en un cristal |
+| Dodecaedro | Un golpe grave, de piedra |
+| Dodecaedros estrellados | Dos puntas de metal seguidas |
+
 También suenan las ayudas al recogerlas (las armas, tres notas que suben; la salud, dos más suaves),
 cada segundo de la cuenta atrás, el nivel superado y la victoria. Los dodecaedros estrellados se
 rompen con un estruendo de cristales.

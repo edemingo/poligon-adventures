@@ -51,12 +51,17 @@ pub enum Sonido {
     /// Un tetraedro que pasa flotando, y el disparo suyo que hace ir más despacio.
     Levita,
     Frena,
+    /// Los enemigos que ruedan, cada uno con su paso.
+    PasoHexaedro,
+    PasoOctaedro,
+    PasoDodecaedro,
+    PasoEstrellado,
 }
 
 use Sonido::*;
 
 /// En el mismo orden que el enumerado.
-pub const SONIDOS: [Sonido; 25] = [
+pub const SONIDOS: [Sonido; 29] = [
     TiroNormal,
     TiroRapido,
     TiroTridente,
@@ -82,6 +87,10 @@ pub const SONIDOS: [Sonido; 25] = [
     Victoria,
     Levita,
     Frena,
+    PasoHexaedro,
+    PasoOctaedro,
+    PasoDodecaedro,
+    PasoEstrellado,
 ];
 
 /// Algo que ha sonado en el mundo.
@@ -344,6 +353,28 @@ fn fabricar(sonido: Sonido) -> Vec<f32> {
             .tono(0.0, 445.0, 445.0, 1e6, 0.2, 0.0)
             .ola()
             .acabada(0.032),
+        // Los pasos de los enemigos, más flojos que los propios. Un taco de madera que vuelca.
+        PasoHexaedro => Onda::new(0.10)
+            .tono(0.0, 430.0, 210.0, 0.016, 0.8, 0.1)
+            .timbre(0.0, &[640.0, 1010.0], 0.010, 0.35)
+            .soplo(0.0, 1500.0, 500.0, 0.006, 0.12)
+            .acabada(0.060),
+        // Una uña sobre cristal, seca y aguda.
+        PasoOctaedro => Onda::new(0.07)
+            .timbre(0.0, &[2950.0, 4180.0, 5300.0], 0.011, 0.7)
+            .soplo(0.0, 9000.0, 4000.0, 0.004, 0.10)
+            .acabada(0.085),
+        // Una piedra pesada.
+        PasoDodecaedro => Onda::new(0.17)
+            .tono(0.0, 170.0, 72.0, 0.032, 0.9, 0.35)
+            .soplo(0.0, 900.0, 250.0, 0.018, 0.18)
+            .acabada(0.045),
+        // Dos puntas de metal, una detrás de otra.
+        PasoEstrellado => Onda::new(0.16)
+            .timbre(0.0, &METAL.map(|t| t * 3.1), 0.020, 0.6)
+            .timbre(0.032, &METAL.map(|t| t * 3.9), 0.024, 0.5)
+            .soplo(0.0, 6000.0, 2500.0, 0.008, 0.10)
+            .acabada(0.085),
         // Algo que se queda sin fuerza.
         Frena => Onda::new(0.7)
             .tono(0.0, 760.0, 150.0, 0.17, 0.7, 0.05)
@@ -630,14 +661,39 @@ mod tests {
         }
     }
 
+    /// Lo más fuerte que suena una onda, en trozos de 20 ms.
+    fn fuerza(onda: &[f32]) -> f32 {
+        let media = |t: &[f32]| (t.iter().map(|m| m * m).sum::<f32>() / t.len() as f32).sqrt();
+        onda.chunks(RITMO / 50).map(media).fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn los_pasos_de_los_enemigos_son_mas_flojos_que_los_propios_y_todos_distintos() {
+        let propio = fuerza(&fabricar(Paso));
+        let pasos = [
+            Paso,
+            PasoHexaedro,
+            PasoOctaedro,
+            PasoDodecaedro,
+            PasoEstrellado,
+        ];
+        let medidas = pasos.map(|p| {
+            let onda = fabricar(p);
+            (p, fuerza(&onda) / propio, agudeza(&onda))
+        });
+        println!("{medidas:?}");
+        for (p, parte, _) in &medidas[1..] {
+            assert!((0.45..0.9).contains(parte), "{p:?} {parte}");
+        }
+        let mut agudos = medidas.map(|m| m.2);
+        agudos.sort_by(f32::total_cmp);
+        for par in agudos.windows(2) {
+            assert!(par[1] > par[0] * 1.3, "{agudos:?}");
+        }
+    }
+
     #[test]
     fn los_tetraedros_se_oyen_menos_que_los_pasitos_y_sin_cortes() {
-        // Lo más fuerte que suena, en trozos de 20 ms.
-        let fuerza = |onda: &[f32]| {
-            let trozos = onda.chunks(RITMO / 50);
-            let media = |t: &[f32]| (t.iter().map(|m| m * m).sum::<f32>() / t.len() as f32).sqrt();
-            trozos.map(media).fold(0.0, f32::max)
-        };
         let (levita, paso) = (fabricar(Levita), fabricar(Paso));
         // Dos a la vez, que son los que suenan como mucho.
         let (dos, uno) = (fuerza(&levita) * 2f32.sqrt(), fuerza(&paso));

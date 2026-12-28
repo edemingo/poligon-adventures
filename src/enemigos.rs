@@ -5,6 +5,7 @@ use crate::config::Config;
 use crate::cuerpo::{Cuerpo, ESCALON, Obstaculos};
 use crate::mates::*;
 use crate::solido::{Forma, Solido};
+use crate::sonido::Sonido;
 use crate::tablero::{CUERPO, Tablero};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -60,6 +61,18 @@ impl Tipo {
             Self::Dodecaedro => 0.78,
             Self::Estrellado => 0.7,
             Self::GranEstrellado => 0.6,
+        }
+    }
+
+    /// Cómo suena al rodar; los que flotan no dan pasos. También, su tono.
+    pub fn paso(self) -> Option<(Sonido, f32)> {
+        match self {
+            Self::Tetraedro => None,
+            Self::Hexaedro => Some((Sonido::PasoHexaedro, 1.0)),
+            Self::Octaedro => Some((Sonido::PasoOctaedro, 1.0)),
+            Self::Dodecaedro => Some((Sonido::PasoDodecaedro, 1.0)),
+            Self::Estrellado => Some((Sonido::PasoEstrellado, 1.0)),
+            Self::GranEstrellado => Some((Sonido::PasoEstrellado, 0.8)),
         }
     }
 
@@ -127,6 +140,8 @@ pub struct Enemigo {
     espera: f32,
     /// Si en este instante se ha desplazado.
     pub se_mueve: bool,
+    /// Cuándo sonó su último paso.
+    pub paso: f32,
     recalcular: f32,
     descanso: f32,
     atascado: f32,
@@ -213,6 +228,7 @@ impl Enemigo {
             agredido: 0.0,
             espera: 0.0,
             se_mueve: false,
+            paso: 0.0,
             recalcular: 0.0,
             // Cada uno empieza su ronda en un momento, para no calcularlas todas a la vez.
             descanso: (sitio[0] * 0.37 + sitio[1] * 0.61).fract(),

@@ -45,6 +45,11 @@ const ENTRE_PASOS: f32 = 0.095;
 const PRIMER_PASO: f32 = 0.1;
 /// Huecos a los que tiene que pasar un disparo de un enemigo para que reaccione.
 const ROZA: f32 = 1.3;
+/// Segundos entre dos pasos de un enemigo como poco, los huecos a los que se oyen y de cuántos a la
+/// vez: los más cercanos.
+const ENTRE_PISADAS: f32 = 0.14;
+const PISADAS: f32 = 9.0;
+const PISAN: usize = 3;
 /// Segundos entre un zumbido de los tetraedros y el siguiente, que se funde con él, los huecos a los
 /// que se oyen y cuántos a la vez: los más cercanos.
 const ENTRE_ZUMBIDOS: f32 = 0.6;
@@ -223,9 +228,6 @@ pub struct Mundo {
     pub tablero: Tablero,
     pub cuerpo: Cuerpo,
     color: u32,
-    /// La cara en la que se apoya, y si estaba en el aire.
-    apoyo: usize,
-    volaba: bool,
     /// Cuándo sonó el último pasito.
     paso: f32,
     quiere_saltar: f32,
@@ -302,8 +304,6 @@ impl Mundo {
         Self {
             cuerpo: icosaedro(tablero.inicio()),
             color: config.color,
-            apoyo: 0,
-            volaba: true,
             paso: 0.0,
             quiere_saltar: 0.0,
             quiere_disparar: 0.0,
@@ -500,18 +500,39 @@ impl Mundo {
 
     /// Suena un pasito cada vez que cambia la cara en la que se apoya, y al caer.
     fn pisar(&mut self) {
-        let (vuela, apoyo) = (
-            self.cuerpo.en_el_aire(),
-            self.cuerpo.solido.apoyo(self.apoyo),
-        );
-        let cambia = !vuela && (self.volaba || apoyo != self.apoyo);
-        if cambia && self.reloj > PRIMER_PASO && self.reloj - self.paso >= ENTRE_PASOS {
+        let Some(apoyo) = self.cuerpo.pisa() else {
+            return;
+        };
+        if self.reloj > PRIMER_PASO && self.reloj - self.paso >= ENTRE_PASOS {
             self.paso = self.reloj;
             // Cada cara suena algo distinta.
             let tono = 0.88 + 0.06 * (apoyo % 5) as f32;
             self.suena(Sonido::Paso, self.centro(), tono);
         }
-        (self.volaba, self.apoyo) = (vuela, apoyo);
+    }
+
+    /// Lo mismo con los enemigos que ruedan. Solo suenan los más cercanos, y cada tipo a lo suyo.
+    fn pisar_enemigos(&mut self) {
+        let yo = self.centro();
+        let mut cerca = Vec::new();
+        for (i, e) in self.enemigos.iter_mut().enumerate() {
+            let (pisa, lejos) = (e.cuerpo.pisa(), largo(resta(e.cuerpo.centro(), yo)));
+            if e.tipo.paso().is_some() && lejos < PISADAS {
+                cerca.push((lejos, i, pisa));
+            }
+        }
+        cerca.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, i, pisa) in cerca.into_iter().take(PISAN) {
+            let e = &mut self.enemigos[i];
+            let (Some(apoyo), Some((sonido, tono))) = (pisa, e.tipo.paso()) else {
+                continue;
+            };
+            if self.reloj > PRIMER_PASO && self.reloj - e.paso >= ENTRE_PISADAS {
+                e.paso = self.reloj;
+                let centro = e.cuerpo.centro();
+                self.suena(sonido, centro, tono * (0.92 + 0.05 * (apoyo % 4) as f32));
+            }
+        }
     }
 
     fn disparar(&mut self, segundos: f32, ordenes: &Ordenes) {
@@ -713,6 +734,7 @@ impl Mundo {
             }
         }
         self.enemigos = enemigos;
+        self.pisar_enemigos();
         self.zumbar(segundos);
     }
 
@@ -2043,7 +2065,9 @@ mod tests {
         // Los de un enemigo.
         let mut m = con_enemigo("", Tipo::Hexaedro, [5.5, 2.5]);
         pasar(&mut m, 1.5, Ordenes::default());
-        assert_eq!(oido(&mut m), [Sonido::TiroEnemigo, Sonido::HierePropio]);
+        let mut suenan = oido(&mut m);
+        suenan.retain(|s| *s != Sonido::PasoHexaedro);
+        assert_eq!(suenan, [Sonido::TiroEnemigo, Sonido::HierePropio]);
     }
 
     #[test]
@@ -2286,6 +2310,56 @@ mod tests {
         m.enemigos = vec![Enemigo::new(Tipo::Hexaedro, [0.5, 0.5], &m.config)];
         (0..21).for_each(|_| m.herir(1, [1.0, 0.0, 0.0]));
         assert!(!m.vivo() && m.frenado().is_none());
+    }
+
+    #[test]
+    fn cada_enemigo_que_rueda_suena_a_su_manera_solo_si_esta_cerca() {
+        let pasos = |m: &mut Mundo, segundos: f32| {
+            m.sucesos.clear();
+            pasar(m, segundos, Ordenes::default());
+            let paso = |s: &&Suceso| {
+                TIPOS
+                    .iter()
+                    .any(|t| t.paso().is_some_and(|p| p.0 == s.sonido))
+            };
+            m.sucesos.iter().filter(paso).copied().collect::<Vec<_>>()
+        };
+        for tipo in TIPOS {
+            let mut m = con_enemigo("", tipo, [5.5, 0.8]);
+            m.config.sin_dano = true;
+            m.enemigos[0] = Enemigo::new(
+                tipo,
+                [5.5, 0.8],
+                &Config {
+                    zona_hexaedros: 20.0,
+                    ..Config::default()
+                },
+            );
+            let suenan = pasos(&mut m, 1.0);
+            let Some((sonido, _)) = tipo.paso() else {
+                assert!(suenan.is_empty());
+                continue;
+            };
+            assert!((2..=8).contains(&suenan.len()), "{tipo:?} {}", suenan.len());
+            assert!(suenan.iter().all(|s| s.sonido == sonido), "{tipo:?}");
+            // Al llegar se para, y ya no suena.
+            pasar(&mut m, 4.0, Ordenes::default());
+            assert!(pasos(&mut m, 2.0).is_empty(), "{tipo:?}");
+        }
+        // De lejos no se oyen, y de muchos, solo tres.
+        let mut m = mundo("");
+        m.cuerpo.sitio = [0.5, 0.5];
+        m.enemigos = vec![Enemigo::new(Tipo::Estrellado, [10.5, 10.5], &m.config)];
+        assert!(pasos(&mut m, 0.5).is_empty());
+        m.cuerpo.sitio = [5.5, 5.5];
+        m.config.sin_dano = true;
+        m.enemigos = [[0.5, 1.0], [10.0, 1.5], [1.0, 9.5], [9.5, 9.8], [5.5, 0.5]]
+            .map(|sitio| Enemigo::new(Tipo::Estrellado, sitio, &m.config))
+            .into();
+        for _ in 0..60 {
+            let ahora = pasos(&mut m, DT);
+            assert!(ahora.len() <= PISAN);
+        }
     }
 
     #[test]

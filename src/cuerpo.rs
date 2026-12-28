@@ -32,6 +32,9 @@ pub struct Cuerpo {
     en_el_aire: bool,
     /// Si flota sobre una punta en vez de rodar: por dónde va su vaivén.
     flota: Option<f32>,
+    /// La cara en la que se apoya, y si estaba en el aire.
+    apoyo: usize,
+    volaba: bool,
 }
 
 impl Cuerpo {
@@ -43,6 +46,8 @@ impl Cuerpo {
             subida: 0.0,
             en_el_aire: false,
             flota: None,
+            apoyo: 0,
+            volaba: true,
         }
     }
 
@@ -64,6 +69,17 @@ impl Cuerpo {
         }
     }
 
+    /// La cara en la que se acaba de apoyar, si ha cambiado o si acaba de caer.
+    pub fn pisa(&mut self) -> Option<usize> {
+        if self.flota.is_some() {
+            return None;
+        }
+        let (vuela, apoyo) = (self.en_el_aire, self.solido.apoyo(self.apoyo));
+        let cambia = !vuela && (self.volaba || apoyo != self.apoyo);
+        (self.volaba, self.apoyo) = (vuela, apoyo);
+        cambia.then_some(apoyo)
+    }
+
     /// Al pararse cae sobre una cara, si no flota.
     pub fn asentar(&mut self, segundos: f32) {
         if self.flota.is_none() {
@@ -82,6 +98,7 @@ impl Cuerpo {
         [x, self.pies + self.altura(), z]
     }
 
+    #[cfg(test)]
     pub fn en_el_aire(&self) -> bool {
         self.en_el_aire
     }
