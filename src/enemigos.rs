@@ -1,7 +1,7 @@
 //! Los enemigos: qué tipos hay, qué ven y qué deciden hacer.
 
 use crate::atencion::{Atencion, DUDA};
-use crate::barra::{Barra, LARGO, MEDIO_ANCHO, PARTES, SEPARADO, Vuelta};
+use crate::barra::{Barra, LARGO, MEDIO_ALTO, MEDIO_ANCHO, PARTES, SEPARADO, Vuelta};
 use crate::config::Config;
 use crate::cuerpo::{Cuerpo, ESCALON, HOLGURA, Obstaculos, TERCIOS};
 use crate::mates::*;
@@ -148,17 +148,35 @@ const RESPUESTA: f32 = 5.0;
 /// sitio si donde está no puede girarse.
 const ALCANCE: f32 = 6.0;
 const DESENCAJARSE: f32 = 3.0;
-/// Lo de lado que tiene que tener al jugador un cañón para dispararle: el coseno del ángulo que forma
-/// con el cuerpo, como mucho.
-const COSTADO: f32 = 0.77;
+/// Lo que se puede desviar el jugador de la línea de un cañón para que dispare: así cubren entre los
+/// tres todo el costado. Y lo que puede estar más arriba o más abajo.
+const DESVIO: f32 = LARGO / 6.0;
+const DESNIVEL: f32 = 0.35;
+/// Lo que sube por encima del edificio más alto: lo que mide él.
+const SOBREVOLAR: f32 = 2.0 * MEDIO_ALTO;
+/// Segundos entre dos búsquedas de un sitio desde el que disparar.
+const BUSCAR: f32 = 1.0;
 /// Huecos de más que tiene que ahorrar para ponerse a andar hacia atrás.
 const CAMBIAR: f32 = 1.0;
 /// A cuántos huecos de la punta su propio cuerpo empieza a estorbarle.
 const PROPIO: f32 = 1.2;
+/// Altura del centro del jugador cuando está en el suelo.
+const PIES_JUGADOR: f32 = 0.32;
 /// Segundos sin poder moverse hasta que se deja rozar.
 const TRABADO: f32 = 3.0;
 /// Lo que se separa de su propio cuerpo al dar la vuelta.
 const GIRO: f32 = 1.0;
+
+/// Un sitio al que va por el aire un ortoedro, y cómo se posa en él.
+#[derive(Clone, Copy)]
+struct Vuelo {
+    sitio: [f32; 2],
+    angulo: f32,
+    altura: f32,
+    /// Si está llegando, y si ya está encima.
+    cerca: bool,
+    encima: bool,
+}
 
 /// Lo que los enemigos saben del jugador; no hay si está eliminado o en la zona segura.
 #[derive(Clone, Copy)]
@@ -211,6 +229,13 @@ pub struct Enemigo {
     retrocede: bool,
     /// Segundos que lleva sin poder dar un paso.
     trabado: f32,
+    /// A qué altura va, si es largo, y adónde vuela.
+    nivel: f32,
+    vuelo: Option<Vuelo>,
+    /// Si tiene cerca al jugador.
+    a_tiro: bool,
+    /// Si ve al jugador, pero no hay desde dónde dispararle: no gasta turno.
+    sin_puesto: bool,
 }
 
 /// Si dos puntos se ven, sin muros de por medio.
@@ -237,6 +262,61 @@ fn pasa_por([x, z]: [f32; 2], hasta: [f32; 2], estorban: &[([f32; 2], f32)]) -> 
     })
 }
 
+/// Las bocas de los tres cañones de un ortoedro, por el costado que da a un punto, y hacia dónde miran.
+fn canones(barra: &Barra, alto: f32, blanco: V3) -> impl Iterator<Item = (V3, [f32; 2])> {
+    let ([x, z], parte) = barra.mas_cerca([blanco[0], blanco[2]]);
+    let [dx, dz] = barra.punto(parte).1;
+    let lado = 1f32.copysign(dx * (blanco[2] - z) - dz * (blanco[0] - x));
+    TERCIOS.iter().map(move |t| {
+        let ([x, z], [dx, dz]) = barra.punto(*t);
+        let normal = [-dz * lado, dx * lado];
+        let boca = [
+            x + normal[0] * MEDIO_ANCHO,
+            alto,
+            z + normal[1] * MEDIO_ANCHO,
+        ];
+        (boca, normal)
+    })
+}
+
+/// Si el jugador está enfrente de alguno de los cañones, a su altura y sin nada en medio.
+fn encara(barra: &Barra, alto: f32, tablero: &Tablero, jugador: Jugador) -> bool {
+    let [x, y, z] = jugador.centro;
+    (y - alto).abs() < DESNIVEL
+        && canones(barra, alto, jugador.centro).any(|(boca, [nx, nz])| {
+            let (hx, hz) = (x - boca[0], z - boca[2]);
+            let lejos = hx * nx + hz * nz;
+            lejos > 0.0
+                && (hx * nz - hz * nx).abs() < DESVIO
+                && se_ven(tablero, boca, suma(boca, [nx * lejos, 0.0, nz * lejos]))
+        })
+}
+
+/// Un sitio cualquiera del suelo en el que quepa un ortoedro.
+fn aterrizaje(tablero: &Tablero, azar: &mut Azar) -> Option<Vuelo> {
+    use std::f32::consts::FRAC_PI_4;
+    (0..INTENTOS * 4).find_map(|_| {
+        // Por el centro de los huecos, que es por donde van los pasillos.
+        let sitio = [tablero.columnas, tablero.filas]
+            .map(|t| (azar.parte() * t as f32).floor().min(t as f32 - 1.0) + 0.5);
+        let angulo = [0.0, 2.0, 1.0, 3.0]
+            .map(|i| i * FRAC_PI_4)
+            .into_iter()
+            .find(|a| {
+                Barra::new(sitio, *a)
+                    .linea()
+                    .all(|p| tablero.cabe_a(p, 0.0, 0.02))
+            })?;
+        Some(Vuelo {
+            sitio,
+            angulo,
+            altura: 0.0,
+            cerca: false,
+            encima: false,
+        })
+    })
+}
+
 /// Si un punto de un ortoedro, al pasar de un sitio a otro, choca con alguien. De quien ya tiene pegado
 /// se puede alejar.
 fn choca_barra(antes: [f32; 2], ahora: [f32; 2], pies: f32, otros: &Obstaculos) -> bool {
@@ -252,9 +332,12 @@ fn choca_barra(antes: [f32; 2], ahora: [f32; 2], pies: f32, otros: &Obstaculos) 
 /// Los tetraedros tienen los suyos aparte, que son los segundos de `atacantes`. Los que embisten no
 /// los necesitan.
 pub fn repartir_turnos(enemigos: &mut [Enemigo], atacantes: [usize; 2], jugador: Option<Jugador>) {
+    for e in enemigos.iter_mut().filter(|e| e.sin_puesto) {
+        e.turno = false;
+    }
     for (frenan, atacantes) in [false, true].into_iter().zip(atacantes) {
         let mut suyos: Vec<_> = (enemigos.iter_mut())
-            .filter(|e| e.tipo.frena() == frenan && !e.tipo.embiste())
+            .filter(|e| e.tipo.frena() == frenan && !e.tipo.embiste() && !e.sin_puesto)
             .collect();
         repartir(&mut suyos, atacantes, jugador);
     }
@@ -340,6 +423,10 @@ impl Enemigo {
             encajado: 0.0,
             retrocede: false,
             trabado: 0.0,
+            nivel: 0.0,
+            vuelo: None,
+            a_tiro: false,
+            sin_puesto: false,
         }
     }
 
@@ -464,8 +551,12 @@ impl Enemigo {
         if self.sorprendido {
             self.cuerpo.brincar(BRINCO);
         }
-        self.cuerpo
-            .caer(segundos, tablero.tope(self.cuerpo.sitio, CUERPO));
+        if self.tipo.es_largo() {
+            self.cuerpo.posar(segundos, self.nivel);
+        } else {
+            self.cuerpo
+                .caer(segundos, tablero.tope(self.cuerpo.sitio, CUERPO));
+        }
 
         self.cuerpo.flotar(segundos);
 
@@ -485,38 +576,28 @@ impl Enemigo {
         dispara
     }
 
-    /// De dónde salen sus disparos hacia un punto: del centro, o de los tres cañones del costado que da
-    /// hacia él.
-    pub fn bocas(&self, blanco: V3) -> Vec<V3> {
+    /// Sus disparos contra un punto: de dónde salen y hacia dónde van. Los largos no apuntan: sus tres
+    /// cañones están fijos, y disparan en horizontal, derechos hacia fuera por el costado que da al
+    /// jugador.
+    pub fn tiros(&self, blanco: V3) -> Vec<(V3, V3)> {
         let centro = self.cuerpo.centro();
         let Some(barra) = &self.cuerpo.barra else {
-            return vec![centro];
+            return vec![(centro, blanco)];
         };
-        (TERCIOS.iter())
-            .map(|t| {
-                let ([x, z], [dx, dz]) = barra.punto(*t);
-                let lado = dx * (blanco[2] - z) - dz * (blanco[0] - x);
-                let fuera = MEDIO_ANCHO.copysign(lado);
-                [x - dz * fuera, centro[1], z + dx * fuera]
-            })
+        canones(barra, centro[1], blanco)
+            .map(|(boca, [nx, nz])| (boca, suma(boca, [nx * 10.0, 0.0, nz * 10.0])))
             .collect()
     }
 
-    /// Si está en posición de disparar: los largos, con algún cañón que vea al jugador de costado.
+    /// Si está en posición de disparar: los largos, con el jugador enfrente de algún cañón.
     fn apunta(&self, tablero: &Tablero, jugador: Jugador) -> bool {
-        let Some(barra) = &self.cuerpo.barra else {
-            return true;
-        };
-        (TERCIOS.iter().zip(self.bocas(jugador.centro))).any(|(t, boca)| {
-            let ([x, z], [dx, dz]) = barra.punto(*t);
-            let (hx, hz) = (jugador.sitio[0] - x, jugador.sitio[1] - z);
-            (hx * dx + hz * dz).abs() < COSTADO * hx.hypot(hz)
-                && se_ven(tablero, boca, jugador.centro)
-        })
+        (self.cuerpo.barra.as_ref())
+            .is_none_or(|b| encara(b, self.cuerpo.centro()[1], tablero, jugador))
     }
 
-    /// Lo que hace el ortoedro: patrulla y persigue como los demás, pero cuando tiene cerca al
-    /// jugador se planta y le ofrece el costado.
+    /// Lo que hace el ortoedro. Patrulla a ras de suelo, doblándose por los pasillos, o por el aire.
+    /// Si busca al jugador, se eleva por encima de los edificios y va derecho. Para atacarlo baja a su
+    /// altura, donde quepa, y le ofrece el costado.
     fn navegar(
         &mut self,
         segundos: f32,
@@ -526,69 +607,274 @@ impl Enemigo {
         azar: &mut Azar,
     ) {
         let sitio = self.cuerpo.sitio;
-        self.se_mueve = false;
+        let techo = tablero.techo() + SOBREVOLAR;
+        (self.se_mueve, self.sin_puesto) = (false, false);
         self.recalcular -= segundos;
         self.encajado = (self.encajado - segundos).max(0.0);
+        // Un poco más si ya lo tenía, para no dudar en el borde.
+        let alcance = ALCANCE + if self.a_tiro { 1.0 } else { 0.0 };
         let a_tiro =
-            (jugador.filter(|_| self.ve)).filter(|j| separacion(j.sitio, sitio) <= ALCANCE);
-        if let (Some(j), true) = (a_tiro, self.encajado == 0.0) {
-            self.ruta.clear();
-            match self.ofrecer_costado(j, segundos, tablero, otros) {
-                Vuelta::Lista => return,
-                Vuelta::Girando => {
-                    self.se_mueve = true;
-                    return;
-                }
-                // Si ya puede disparar, le vale como está. Si no, sigue su marcha hasta otro sitio.
-                Vuelta::Choca if self.apunta(tablero, j) => return,
-                Vuelta::Choca => self.encajado = DESENCAJARSE,
-            }
+            (jugador.filter(|_| self.ve)).filter(|j| separacion(j.sitio, sitio) <= alcance);
+        if a_tiro.is_some() && !self.a_tiro {
+            self.recalcular = 0.0;
         }
-        let blanco = match self.peligro {
-            // Se le acerca por si gira al llegar a una esquina, pero no hasta quedarse pegado a él.
-            _ if a_tiro.is_some() => {
-                (a_tiro.map(|j| j.sitio)).filter(|j| separacion(*j, sitio) > CERCA + LARGO / 2.0)
-            }
+        self.a_tiro = a_tiro.is_some();
+        let busca = match self.peligro {
             Some([x, _, z]) if self.atencion.en_alerta() && !self.ve => Some([x, z]),
             _ => self.visto,
         };
-        if let Some(blanco) = blanco {
-            if self.recalcular <= 0.0 {
-                self.recalcular = 2.0 * RECALCULAR;
-                self.trazar(tablero, blanco);
+        if let Some(j) = a_tiro {
+            self.ruta.clear();
+            let altura = (j.centro[1] - PIES_JUGADOR).max(0.0);
+            if self.sirve(tablero, j, altura) {
+                self.vuelo = None;
+                let sube = self.elevar(altura, segundos, tablero, otros);
+                let gira = self.ofrecer_costado(j, altura, segundos, tablero, otros);
+                self.se_mueve = sube || gira;
+                return;
             }
-        } else if self.ruta.is_empty() {
+            let vale = self.vuelo.is_some_and(|v| {
+                let barra = Barra::new(v.sitio, v.angulo);
+                (v.altura - altura).abs() < DESNIVEL
+                    && encara(&barra, altura + self.cuerpo.altura(), tablero, j)
+            });
+            if !vale && self.recalcular <= 0.0 {
+                self.recalcular = BUSCAR;
+                self.vuelo = self.puesto(tablero, j, altura, otros);
+            }
+            // Si no hay desde dónde, lo vigila desde arriba.
+            self.sin_puesto = self.vuelo.is_none();
+            if self.sin_puesto {
+                self.se_mueve = self.elevar(techo, segundos, tablero, otros);
+                return;
+            }
+        } else if let Some([x, z]) = busca {
+            self.ruta.clear();
+            if self.recalcular <= 0.0 {
+                self.recalcular = BUSCAR;
+                self.vuelo = Some(Vuelo {
+                    sitio: [
+                        x.clamp(1.0, tablero.columnas as f32 - 1.0),
+                        z.clamp(1.0, tablero.filas as f32 - 1.0),
+                    ],
+                    angulo: (z - sitio[1]).atan2(x - sitio[0]),
+                    altura: techo,
+                    cerca: false,
+                    encima: false,
+                });
+            }
+        } else if self.vuelo.is_none() && self.ruta.is_empty() {
             self.descanso -= segundos;
-            if self.descanso <= 0.0 || a_tiro.is_some() {
+            if self.descanso <= 0.0 {
                 self.descanso = 0.4 + azar.parte();
-                let destino = [tablero.columnas, tablero.filas].map(|t| azar.parte() * t as f32);
-                self.trazar(tablero, destino);
+                // La mitad de las veces, por el suelo.
+                if self.nivel == 0.0 && azar.parte() < 0.5 {
+                    let destino =
+                        [tablero.columnas, tablero.filas].map(|t| azar.parte() * t as f32);
+                    self.trazar(tablero, destino);
+                } else {
+                    self.vuelo = aterrizaje(tablero, azar);
+                }
             }
         }
-        self.avanzar_barra(segundos, tablero, otros);
+        if self.vuelo.is_some() {
+            self.volar(techo, segundos, tablero, otros);
+        } else if self.nivel == 0.0 {
+            self.avanzar_barra(segundos, tablero, otros);
+        }
     }
 
-    /// Se gira para que el jugador le quede de lado.
-    fn ofrecer_costado(
-        &mut self,
+    /// Si donde está, a esa altura, puede disparar al jugador o ponerse de costado para hacerlo.
+    fn sirve(&self, tablero: &Tablero, jugador: Jugador, altura: f32) -> bool {
+        let Some(barra) = &self.cuerpo.barra else {
+            return false;
+        };
+        let [x, z] = self.cuerpo.sitio;
+        let alto = altura + self.cuerpo.altura();
+        let cabe = |b: &Barra| b.linea().all(|p| tablero.cabe_a(p, altura, 0.0));
+        if !cabe(barra) {
+            return false;
+        }
+        let de_lado = (jugador.sitio[0] - x).atan2(z - jugador.sitio[1]);
+        let girada = Barra::new([x, z], de_lado);
+        encara(barra, alto, tablero, jugador)
+            || self.encajado == 0.0 && encara(&girada, alto, tablero, jugador) && cabe(&girada)
+    }
+
+    /// El sitio más a mano para posarse con el jugador enfrente de un cañón.
+    fn puesto(
+        &self,
+        tablero: &Tablero,
         jugador: Jugador,
+        altura: f32,
+        otros: &Obstaculos,
+    ) -> Option<Vuelo> {
+        use std::f32::consts::FRAC_PI_4;
+        let [x, z] = jugador.sitio;
+        let alto = altura + self.cuerpo.altura();
+        let mut mejor: Option<(f32, Vuelo)> = None;
+        for eje in 0..4 {
+            let angulo = eje as f32 * FRAC_PI_4;
+            let (s, c) = angulo.sin_cos();
+            for (lejos, canon) in (3..=12).flat_map(|k| [0.0, 1.0, -1.0].map(|n| (k, n))) {
+                for lado in [-1.0, 1.0] {
+                    let (d, o) = (lado * lejos as f32 / 2.0, canon * LARGO / 3.0);
+                    let mut sitio = [x - s * d - c * o, z + c * d - s * o];
+                    // Por el centro de los pasillos.
+                    if eje % 2 == 0 {
+                        let i = 1 - eje / 2;
+                        sitio[i] = sitio[i].floor() + 0.5;
+                    }
+                    let cuesta = separacion(sitio, self.cuerpo.sitio)
+                        + (separacion(sitio, jugador.sitio) - CERCA).abs() / 2.0;
+                    if mejor.is_some_and(|(menos, _)| cuesta >= menos) {
+                        continue;
+                    }
+                    let cabe = (-6..=6).all(|k| {
+                        let l = k as f32 / 12.0 * LARGO;
+                        let p = [sitio[0] + c * l, sitio[1] + s * l];
+                        tablero.cabe_a(p, altura, 0.02)
+                            && !(otros.iter()).any(|(otro, pies)| {
+                                (pies - altura).abs() < 1.0 && separacion(p, *otro) < HOLGURA + 0.2
+                            })
+                    });
+                    if cabe && encara(&Barra::new(sitio, angulo), alto, tablero, jugador) {
+                        let vuelo = Vuelo {
+                            sitio,
+                            angulo,
+                            altura,
+                            cerca: false,
+                            encima: false,
+                        };
+                        mejor = Some((cuesta, vuelo));
+                    }
+                }
+            }
+        }
+        mejor.map(|(_, vuelo)| vuelo)
+    }
+
+    /// Sube o baja despacio hacia una altura, sin meterse en lo que tenga debajo. Devuelve si se mueve.
+    fn elevar(
+        &mut self,
+        altura: f32,
         segundos: f32,
         tablero: &Tablero,
         otros: &Obstaculos,
-    ) -> Vuelta {
+    ) -> bool {
+        let Some(barra) = &self.cuerpo.barra else {
+            return false;
+        };
+        let suelo = (barra.linea())
+            .map(|p| tablero.tope(p, MEDIO_ANCHO - 0.02))
+            .filter(|tope| tope.is_finite())
+            .fold(0.0, f32::max);
+        let hasta = altura.max(suelo);
+        // Encima de nadie baja.
+        let pisa = hasta < self.nivel
+            && otros.iter().any(|(otro, pies)| {
+                (-0.3..1.0).contains(&(self.nivel - pies))
+                    && separacion(barra.mas_cerca(*otro).0, *otro) < HOLGURA + 0.14
+            });
+        if pisa {
+            self.trabado = (self.trabado + segundos).min(TRABADO + 1.0);
+            return false;
+        }
+        let paso = self.rapidez * segundos;
+        let antes = self.nivel;
+        self.nivel += (hasta - antes).clamp(-paso, paso);
+        self.nivel != antes
+    }
+
+    /// Va por el aire adonde vuela: sube, gira hacia allí, cruza por encima de todo, se coloca y baja.
+    fn volar(&mut self, techo: f32, segundos: f32, tablero: &Tablero, otros: &Obstaculos) {
+        let Some(mut vuelo) = self.vuelo else {
+            return;
+        };
+        let falta = separacion(vuelo.sitio, self.cuerpo.sitio);
+        // Al girar se le mueve un poco el centro: una vez cerca, ya no vuelve a encararse.
+        vuelo.cerca |= falta < 0.5;
+        vuelo.encima |= falta < 0.01;
+        self.vuelo = Some(vuelo);
+        if !vuelo.encima && self.nivel < techo - 0.01 {
+            self.se_mueve = self.elevar(techo, segundos, tablero, otros);
+            return;
+        }
+        let paso = self.rapidez * segundos;
+        let pies = self.cuerpo.pies;
+        let Some(barra) = &mut self.cuerpo.barra else {
+            return;
+        };
+        let hacia = [0, 1].map(|i| vuelo.sitio[i] - barra.centro()[i]);
+        let angulo = if vuelo.cerca {
+            vuelo.angulo
+        } else {
+            hacia[1].atan2(hacia[0])
+        };
+        // Ahí arriba no hay nada con lo que chocar.
+        let gira = barra.girar(angulo, paso / (LARGO / 2.0), |_| true, |_, _| true);
+        self.cuerpo.sitio = barra.centro();
+        if gira == Vuelta::Girando {
+            self.se_mueve = true;
+            return;
+        }
+        if vuelo.encima {
+            let antes = self.trabado;
+            self.se_mueve = self.elevar(vuelo.altura, segundos, tablero, otros);
+            // Ya ha llegado, o hay alguien debajo que no se quita.
+            if !self.se_mueve && (self.trabado == antes || self.trabado >= TRABADO) {
+                (self.vuelo, self.trabado) = (None, 0.0);
+            }
+            return;
+        }
+        let parte = (paso / falta).min(1.0);
+        let paso = hacia.map(|h| h * parte);
+        let choca = self.trabado < TRABADO
+            && (barra.linea())
+                .any(|p| choca_barra(p, [p[0] + paso[0], p[1] + paso[1]], pies, otros));
+        if choca {
+            self.trabado = (self.trabado + segundos).min(TRABADO + 1.0);
+            return;
+        }
+        barra.trasladar(paso);
+        self.cuerpo.sitio = barra.centro();
+        self.se_mueve = true;
+        self.trabado = (self.trabado - segundos / 2.0).max(0.0);
+    }
+
+    /// Se gira para que el jugador le quede enfrente del costado. Devuelve si se mueve.
+    fn ofrecer_costado(
+        &mut self,
+        jugador: Jugador,
+        altura: f32,
+        segundos: f32,
+        tablero: &Tablero,
+        otros: &Obstaculos,
+    ) -> bool {
         let [x, z] = self.cuerpo.sitio;
         let (dx, dz) = (jugador.sitio[0] - x, jugador.sitio[1] - z);
         let pies = self.cuerpo.pies;
-        let cabe =
-            |antes, ahora| tablero.cabe_ancho(ahora) && !choca_barra(antes, ahora, pies, otros);
+        let alto = altura + self.cuerpo.altura();
         // Las puntas van tan deprisa como cuando avanza.
         let paso = self.rapidez * segundos / (LARGO / 2.0);
         let Some(barra) = &mut self.cuerpo.barra else {
-            return Vuelta::Lista;
+            return false;
         };
-        let vuelta = barra.girar(dx.atan2(-dz), paso, |p| tablero.pasa_ancho(p), cabe);
+        let encarado = encara(barra, alto, tablero, jugador);
+        // Si solo lo ve un cañón de una punta, al girar lo perdería.
+        if encarado && !se_ven(tablero, [x, alto, z], jugador.centro) {
+            return false;
+        }
+        let cabe = |antes, ahora| {
+            tablero.cabe_a(ahora, altura, 0.0) && !choca_barra(antes, ahora, pies, otros)
+        };
+        let libre = |p| tablero.tope(p, MEDIO_ANCHO) <= altura + 0.05;
+        let vuelta = barra.girar(dx.atan2(-dz), paso, libre, cabe);
         self.cuerpo.sitio = barra.centro();
-        vuelta
+        if vuelta == Vuelta::Choca && !encarado {
+            self.encajado = DESENCAJARSE;
+        }
+        vuelta == Vuelta::Girando
     }
 
     /// Busca el camino a un sitio, por delante o por detrás: lo que esté más cerca.

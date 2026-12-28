@@ -193,7 +193,7 @@ ortoedro.
 | Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
-| Ortoedro | Gris azulado | 14 | −65 % | 1 por disparo, y lanza tres | Largo y el más lento de todos. Flota, se curva para doblar las esquinas y dispara de costado |
+| Ortoedro | Gris azulado | 14 | −65 % | 1 por disparo, y lanza tres | Largo y el más lento de todos. Flota, se curva en las esquinas, vuela por encima de los edificios y dispara de costado, sin apuntar |
 
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
 cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
@@ -249,12 +249,15 @@ cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
 
 - Dispara como la batería de un barco de guerra: tres proyectiles a la vez, cada 2 segundos
   (`espera-ortoedros`). Cada uno quita una cara (`dano-ortoedros`).
-- Solo dispara por sus lados largos. Cuando te tiene a menos de 6 huecos se para y gira hasta
-  ponerse de costado. De frente no puede: el mejor sitio para atacarlo es una de sus puntas.
-- Mide casi 4 huecos de largo, pero cabe por los pasillos de uno: se curva y el resto del cuerpo pasa
-  por donde ha pasado la parte de delante. Doblado también dispara, si alguno de sus tres cañones te
-  ve de lado. En un pasillo donde no puede girar, se te acerca o busca otro sitio.
-- Anda igual hacia delante que hacia atrás. No sube a los bloques ni salta.
+- Sus cañones están fijos y no apuntan: los tres disparos salen en horizontal, a la par y derechos
+  hacia fuera por uno de sus lados largos. Si está doblado, cada uno sale hacia donde mira su parte.
+- Para darte tiene que ponerse a tu altura y de costado, contigo enfrente, y gira despacio para
+  seguirte. Apártate de la línea de sus cañones, quédate en el hueco entre dos o atácalo por una punta.
+- Para buscarte no necesita rampas: se eleva por encima de muros y bloques, hasta lo que mide él más
+  arriba que el edificio más alto, va derecho y baja donde quepa. También baja a dispararte encima de
+  un bloque. Si no hay sitio para ponerse, como en un pasillo estrecho, te vigila desde arriba.
+- Cuando patrulla va unas veces volando y otras a ras de suelo. Mide casi 4 huecos de largo, pero cabe
+  por los pasillos de uno: se curva y el resto del cuerpo pasa por donde ha pasado la parte de delante.
 - No se cubre: si le disparas sin que te vea, va hacia donde salió el disparo.
 - Cada impacto le quita las caras que tiene más cerca: cada lado largo tiene tres.
 
@@ -329,7 +332,7 @@ mapas, pero solo aparecen con `con-obstaculos = 1`.
 Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el icosaedro
 (`altura-bloques`). Se sube a ellos rodando por sus rampas, y se puede uno dejar caer desde
 arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
-una zona que no llegue y menos los ortoedros, que no salen del suelo.
+una zona que no llegue. Los ortoedros no usan las rampas: pasan volando por encima.
 
 En los mapas del juego, cada bloque tiene dos rampas.
 

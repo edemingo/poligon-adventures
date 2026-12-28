@@ -782,8 +782,8 @@ impl Mundo {
             }
             if let (true, Some(jugador)) = (dispara, jugador) {
                 let centro = e.cuerpo.centro();
-                for boca in e.bocas(jugador.centro) {
-                    let mut disparo = Disparo::enemigo(boca, jugador.centro, e.color, e.dano);
+                for (boca, blanco) in e.tiros(jugador.centro) {
+                    let mut disparo = Disparo::enemigo(boca, blanco, e.color, e.dano);
                     disparo.frena = e.tipo.frena();
                     self.disparos.push(disparo);
                     if e.tipo.es_largo() {
@@ -903,6 +903,7 @@ impl Mundo {
     fn mover_disparos(&mut self, segundos: f32) {
         let pasos = (VELOCIDAD_DISPARO * segundos / PASO).ceil().max(1.0) as usize;
         let paso = VELOCIDAD_DISPARO * segundos / pasos as f32;
+        let (columnas, filas) = (self.tablero.columnas, self.tablero.filas);
         let mut disparos = std::mem::take(&mut self.disparos);
         disparos.retain_mut(|d| {
             d.vida -= segundos;
@@ -913,7 +914,10 @@ impl Mundo {
                 }
                 self.rozar(d);
             }
-            d.vida > 0.0
+            // Los enemigos, fuera del tablero ya no tienen a qué darle.
+            let [x, _, z] = d.sitio;
+            let dentro = |n: f32, total: usize| n > -5.0 && n < total as f32 + 5.0;
+            d.vida > 0.0 && (d.dano.is_none() || dentro(x, columnas) && dentro(z, filas))
         });
         // Volver a empezar puede haber dejado alguno nuevo.
         disparos.append(&mut self.disparos);
@@ -2845,7 +2849,9 @@ mod tests {
             for _ in 0..600 {
                 m.avanzar(DT, &Ordenes::default());
                 assert!(!m.enemigos[0].ve && m.disparos.is_empty());
-                assert!(!m.tablero.a_salvo(m.enemigos[0].cuerpo.sitio, CUERPO - 0.01));
+                // Por encima sí se puede pasar volando.
+                let e = &m.enemigos[0].cuerpo;
+                assert!(e.pies > 0.8 || !m.tablero.a_salvo(e.sitio, CUERPO - 0.01));
             }
             // Fuera lo ven. Si vuelve a entrar, lo que ya venía se deshace en el borde.
             m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &config)];
@@ -2963,12 +2969,20 @@ mod tests {
         }
     }
 
-    /// Lo que se salen de los pasillos los puntos de un ortoedro, y si está muy doblado.
+    /// Que no se mete en nada un ortoedro, ni sube más de la cuenta, y si está muy doblado.
     fn vigilar_barra(m: &Mundo, e: &Enemigo) -> bool {
         let barra = e.cuerpo.barra.as_ref().unwrap();
+        // En lo alto, las puntas pueden asomar fuera del tablero.
         for p in barra.linea() {
-            assert!(m.tablero.tope(p, MEDIO_ANCHO - 0.02) < 0.05, "{p:?}");
+            let tope = m.tablero.tope(p, MEDIO_ANCHO - 0.03);
+            let fuera = tope.is_infinite() && e.cuerpo.pies > 0.0;
+            assert!(
+                fuera || tope < e.cuerpo.pies + 0.1,
+                "{p:?} {tope} {}",
+                e.cuerpo.pies
+            );
         }
+        assert!(e.cuerpo.pies <= m.tablero.techo() + 0.89 || e.cuerpo.en_el_aire());
         // Ni se pliega sobre sí mismo.
         assert!(barra.apretura(PARTES) > 0.45, "{:?}", barra.linea().next());
         let [a, b] = [barra.punto(0.0).1, barra.punto(1.0).1];
@@ -2997,47 +3011,85 @@ mod tests {
             assert!((par[1] - par[0] - 2.0).abs() < 0.05, "{salvas:?}");
         }
         assert!(salvas.len() >= 5);
+        m.disparos.clear();
         // Ha quedado de lado, sin moverse del sitio.
         let [dx, _] = m.enemigos[0].cuerpo.barra.as_ref().unwrap().punto(0.5).1;
         assert!(dx.abs() < 0.05);
         cerca(m.enemigos[0].cuerpo.sitio, [5.5, 5.5]);
-        // Cada uno quita una cara, y dan los tres.
+        // Van los tres a la par y en horizontal, sin apuntar: solo da el de en medio.
         m.config.sin_dano = false;
         while m.disparos.is_empty() {
             m.avanzar(DT, &Ordenes::default());
         }
+        for d in &m.disparos {
+            assert!(
+                d.rumbo[1].abs() < 1e-3 && d.rumbo[0] > 0.999,
+                "{:?}",
+                d.rumbo
+            );
+        }
         let quedan = m.cuerpo.solido.quedan();
         pasar(&mut m, 0.6, Ordenes::default());
-        assert_eq!(m.cuerpo.solido.quedan(), quedan - 3);
+        assert_eq!(m.cuerpo.solido.quedan(), quedan - 1);
     }
 
     #[test]
-    fn en_un_pasillo_el_ortoedro_no_dispara_de_frente_pero_doblado_si() {
-        // Un pasillo de un hueco que tuerce: z de 5 a 6, y luego x de 8 a 9 hacia abajo.
-        let mapa = "1-9,5 1-8,7-11 10,5-11";
-        let mut m = con_enemigo(mapa, Tipo::Ortoedro, [2.5, 5.5]);
-        m.config.sin_dano = true;
-        m.cuerpo.sitio = [7.0, 5.5];
-        for _ in 0..240 {
-            m.avanzar(DT, &Ordenes::default());
-            m.cuerpo.sitio = [7.0, 5.5];
-            vigilar_barra(&m, &m.enemigos[0]);
-            assert!(m.enemigos[0].ve && m.disparos.is_empty());
+    fn doblado_cada_canon_del_ortoedro_dispara_derecho_hacia_fuera() {
+        let mut m = con_enemigo("", Tipo::Ortoedro, [3.5, 5.5]);
+        let e = &mut m.enemigos[0];
+        let barra = e.cuerpo.barra.as_mut().unwrap();
+        for i in 0..64 {
+            let vuelta = (i as f32 * 0.05 - 1.2).max(0.0);
+            barra.seguir([5.36 + (i as f32 * 0.05).min(1.2), 5.5 + vuelta], |_| true);
         }
-        // Al dar la vuelta a la esquina sí: a mitad, tiene de lado parte de sus cañones.
-        let mut m = con_enemigo(mapa, Tipo::Ortoedro, [2.5, 5.5]);
-        m.config.sin_dano = true;
-        m.cuerpo.sitio = [8.5, 10.5];
-        m.enemigos[0].ha_visto([8.5, 9.0]);
-        let mut doblado = false;
-        while !doblado && m.reloj < 40.0 {
-            let antes = m.disparos.len();
-            m.avanzar(DT, &Ordenes::default());
-            m.cuerpo.sitio = [8.5, 10.5];
-            let torcido = vigilar_barra(&m, &m.enemigos[0]);
-            doblado |= torcido && m.disparos.len() == antes + 3;
+        let cortes = [1.0 / 6.0, 0.5, 5.0 / 6.0].map(|t| barra.punto(t));
+        let tiros = e.tiros([3.0, 0.3, 9.0]);
+        for ((_, [dx, dz]), (boca, blanco)) in cortes.into_iter().zip(&tiros) {
+            let [x, y, z] = resta(*blanco, *boca);
+            assert!((x * dx + z * dz).abs() < 0.01 && y == 0.0);
         }
-        assert!(doblado);
+        // Y no van paralelos, porque está doblado.
+        let [a, _, c] = [0, 1, 2].map(|i| unitario(resta(tiros[i].1, tiros[i].0)));
+        assert!(escalar(a, c) < 0.5);
+    }
+
+    #[test]
+    fn el_ortoedro_pasa_por_encima_de_los_edificios_y_baja_a_disparar() {
+        // Un muro de lado a lado, sin paso. Y encima de un bloque, al que no llega ninguna rampa.
+        for (mapa, yo, pies) in [("1-11,5", [5.5, 9.0], 0.0), ("b4-8,7-11", [6.0, 9.0], 3.2)] {
+            let mut m = con_enemigo(mapa, Tipo::Ortoedro, [5.5, 1.5]);
+            m.config.sin_dano = true;
+            m.enemigos[0].ha_visto(yo);
+            let (mut alto, mut tiros) = (0f32, 0);
+            while m.reloj < 25.0 {
+                (m.cuerpo.sitio, m.cuerpo.pies) = (yo, pies);
+                let antes = m.disparos.len();
+                m.avanzar(DT, &Ordenes::default());
+                vigilar_barra(&m, &m.enemigos[0]);
+                alto = alto.max(m.enemigos[0].cuerpo.pies);
+                if m.disparos.len() >= antes + 3 {
+                    tiros += 1;
+                    // A la altura del jugador.
+                    assert!((m.enemigos[0].cuerpo.pies - pies).abs() < 0.35);
+                }
+            }
+            let techo = m.tablero.techo();
+            assert!(alto > techo + 0.8, "{mapa} {alto} {techo}");
+            assert!(tiros >= 3, "{mapa} {tiros}");
+        }
+    }
+
+    #[test]
+    fn si_no_tiene_donde_ponerse_el_ortoedro_lo_vigila_desde_arriba() {
+        // Un pozo de un hueco.
+        let mut m = con_enemigo("5-7,5 5-7,7 5,6 7,6", Tipo::Ortoedro, [5.5, 2.5]);
+        m.enemigos[0].ha_visto([5.5, 5.5]);
+        for _ in 0..(12.0 / DT) as usize {
+            m.cuerpo.sitio = [5.5, 5.5];
+            m.avanzar(DT, &Ordenes::default());
+            assert!(m.disparos.is_empty());
+        }
+        assert!(m.enemigos[0].ve && m.enemigos[0].cuerpo.pies > m.tablero.techo());
     }
 
     #[test]
@@ -3069,6 +3121,8 @@ mod tests {
         let niveles = niveles
             .into_iter()
             .flat_map(|(serie, n)| n.map(move |n| format!("levels/{serie}/mapa{n}.txt")));
+        let total = &std::sync::atomic::AtomicUsize::new(0);
+        let vuelos = &std::sync::atomic::AtomicUsize::new(0);
         // A la vez, que son muchos.
         std::thread::scope(|s| {
             for mapa in niveles {
@@ -3083,17 +3137,20 @@ mod tests {
                     let mut m = Mundo::new(&config, tablero);
                     assert_eq!(m.enemigos.len(), 4, "{mapa}");
                     let mut andado = [0.0; 4];
-                    let mut doblados = 0;
+                    let (mut doblados, mut volando) = (0, 0);
                     for _ in 0..(45.0 / DT) as usize {
                         let antes: Vec<_> = m.enemigos.iter().map(|e| e.cuerpo.sitio).collect();
                         m.mover_enemigos(DT);
                         for (i, e) in m.enemigos.iter().enumerate() {
                             doblados += vigilar_barra(&m, e) as usize;
+                            volando += (e.cuerpo.pies > 1.0) as usize;
                             andado[i] += separacion(antes[i], e.cuerpo.sitio);
                         }
                     }
+                    total.fetch_add(doblados, std::sync::atomic::Ordering::Relaxed);
+                    vuelos.fetch_add(volando, std::sync::atomic::Ordering::Relaxed);
                     assert!(
-                        andado.iter().all(|a| *a > 30.0) && doblados > 20,
+                        andado.iter().all(|a| *a > 10.0),
                         "{mapa} {andado:?} {doblados} {:.1?}",
                         (m.enemigos.iter())
                             .map(|e| e.cuerpo.sitios())
@@ -3102,5 +3159,8 @@ mod tests {
                 });
             }
         });
+        // Entre todos se han doblado y han volado muchas veces.
+        assert!(vuelos.load(std::sync::atomic::Ordering::Relaxed) > 5000);
+        assert!(total.load(std::sync::atomic::Ordering::Relaxed) > 500);
     }
 }

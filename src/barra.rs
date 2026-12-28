@@ -175,6 +175,13 @@ impl Barra {
         self.curvar(libre);
     }
 
+    /// La lleva entera a otro lado, sin girarla.
+    pub fn trasladar(&mut self, paso: Sitio) {
+        let mueve = |p: &mut Sitio| *p = [p[0] + paso[0], p[1] + paso[1]];
+        self.rastro.iter_mut().for_each(mueve);
+        self.curva.iter_mut().for_each(|(p, _)| mueve(p));
+    }
+
     /// Quita del rastro lo que ya no ocupa.
     fn recortar(&mut self) {
         let mut falta = LARGO;

@@ -76,6 +76,7 @@ pub struct Tablero {
     apoyos: Vec<f32>,
     /// Si en cada cuadro, a ras de suelo, cabe a lo ancho un ortoedro.
     anchos: Vec<bool>,
+    techo: f32,
 }
 
 /// Lo que ocupa el icosaedro alrededor de su centro, en huecos.
@@ -101,6 +102,7 @@ impl Tablero {
             medio_seguro: RADIO * config.zona_segura,
             apoyos: Vec::new(),
             anchos: Vec::new(),
+            techo: 0.0,
         };
         match mapa {
             Some(texto) => tablero
@@ -128,6 +130,10 @@ impl Tablero {
         tablero.apoyos = (0..tablero.cuadros.len())
             .map(|i| tablero.apoyo(tablero.centro_de(i % ancho, i / ancho)))
             .collect();
+        tablero.techo = (tablero.cuadros.iter())
+            .filter(|c| matches!(c, Cuadro::Muro | Cuadro::Bloque))
+            .map(|c| tablero.altura_de(*c, [0.0; 2]))
+            .fold(0.0, f32::max);
         tablero.anchos = (0..tablero.cuadros.len())
             .map(|i| tablero.tope(tablero.centro_de(i % ancho, i / ancho), SEPARADO) == 0.0)
             .collect();
@@ -440,6 +446,16 @@ impl Tablero {
         let mut dentro = vec![false; total];
         mejor.into_iter().for_each(|i| dentro[i] = true);
         dentro
+    }
+
+    /// La altura del edificio más alto que hay: muros y bloques.
+    pub fn techo(&self) -> f32 {
+        self.techo
+    }
+
+    /// Si un punto de un ortoedro cabe a una altura, con algo de holgura.
+    pub fn cabe_a(&self, sitio: [f32; 2], altura: f32, holgura: f32) -> bool {
+        self.tope(sitio, MEDIO_ANCHO + holgura) <= altura + 0.05 && !self.a_salvo(sitio, SEPARADO)
     }
 
     /// Si un punto de un ortoedro no toca nada con los lados.

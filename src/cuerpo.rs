@@ -214,6 +214,15 @@ impl Cuerpo {
         }
     }
 
+    /// Lo deja a una altura, salvo que esté dando un saltito.
+    pub fn posar(&mut self, segundos: f32, altura: f32) {
+        if self.en_el_aire {
+            self.caer(segundos, altura);
+        } else {
+            self.pies = altura;
+        }
+    }
+
     /// Sube o cae hasta lo que tenga debajo.
     pub fn caer(&mut self, segundos: f32, suelo: f32) {
         if !self.en_el_aire && suelo < self.pies {
