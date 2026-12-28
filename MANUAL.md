@@ -29,7 +29,7 @@ En la versión para repartir, se abre `ICO-Adventures.AppImage`.
 El icosaedro enciende con su color los cuadros del suelo que tiene justo alrededor, con menos fuerza
 cuanto más lejos. Al irse se van apagando en poco más de un segundo y dejan una estela. Es solo un adorno: los enemigos no la siguen.
 
-- Los enemigos también lo encienden, cada uno con su color, a 1 hueco y más flojo. Su estela tarda en
+- Los enemigos también lo encienden, cada uno con su color, igual de lejos y más flojo. Su estela tarda en
   borrarse algo menos de dos segundos: por ella se sabe quién acaba de pasar. El jefe, que vuela, no.
 - En el aire se alumbra menos, y la luz no pasa a través de los muros.
 - El tamaño de los cuadros se cambia con `cuadritos`: cuantos más por hueco, más pequeños.

@@ -46,10 +46,9 @@ const ENTRE_PASOS: f32 = 0.095;
 const PRIMER_PASO: f32 = 0.1;
 /// Huecos a los que tiene que pasar un disparo de un enemigo para que reaccione.
 const ROZA: f32 = 1.3;
-/// Huecos a los que llega la luz del icosaedro en el suelo y la de un enemigo, y lo lejos que tiene
-/// que estar este para que no se dibuje.
+/// Huecos a los que llega la luz del icosaedro o de un enemigo en el suelo, y lo lejos que tiene que
+/// estar este para que no se dibuje.
 const HUELLA: f32 = 0.66;
-const HUELLA_ENEMIGOS: f32 = 1.15;
 const HUELLAS_LEJOS: f32 = 18.0;
 /// Segundos entre dos pasos de un enemigo como poco, los huecos a los que se oyen y de cuántos a la
 /// vez: los más cercanos.
@@ -317,7 +316,7 @@ impl Mundo {
             color: config.color,
             paso: 0.0,
             huella: Huella::new(&tablero, config.cuadritos, HUELLA, 1.3),
-            huella_enemigos: Huella::new(&tablero, config.cuadritos, HUELLA_ENEMIGOS, 1.8),
+            huella_enemigos: Huella::new(&tablero, config.cuadritos, HUELLA, 1.8),
             quiere_saltar: 0.0,
             quiere_disparar: 0.0,
             velocidad: config.velocidad,
