@@ -516,7 +516,11 @@ impl Mundo {
             self.quiere_saltar = 0.0;
         }
         let suelo = self.tablero.tope(self.cuerpo.sitio, CUERPO);
-        self.cuerpo.caer(segundos, suelo);
+        let otros: Vec<_> = (self.enemigos.iter())
+            .flat_map(|e| e.cuerpo.estorbos())
+            .collect();
+        self.cuerpo
+            .caer(segundos, self.cuerpo.debajo(suelo, &otros));
     }
 
     fn mover(&mut self, segundos: f32, ordenes: &Ordenes) {
@@ -1393,9 +1397,10 @@ mod tests {
     }
 
     #[test]
-    fn salta_los_obstaculos_pero_no_los_muros() {
+    fn pasa_los_obstaculos_deprisa_y_los_muros_no() {
         for (mapa, saltando, pasa) in [
-            ("o1-11,4.3", false, false),
+            // También se sube a ellos sin saltar.
+            ("o1-11,4.3", false, true),
             ("o1-11,4.3", true, true),
             ("1-11,4.3", true, false),
         ] {
@@ -2473,15 +2478,79 @@ mod tests {
         pasar(&mut m, 0.8, anda(-1.0));
         let suelo = m.tablero.tope(m.cuerpo.sitio, CUERPO);
         assert!(m.cuerpo.pies == suelo && suelo > 0.5 && suelo < 3.0);
-        // Por la pared no se sube; desde arriba, se cae.
-        m.cuerpo.sitio = [5.0, 9.0];
-        pasar(&mut m, 2.0, Ordenes::default());
-        pasar(&mut m, 1.0, anda(1.0));
-        assert!(m.cuerpo.pies == 0.0 && (m.cuerpo.sitio[0] - 6.7).abs() < 0.02);
+        // Desde arriba, se cae.
         (m.cuerpo.sitio, m.cuerpo.pies) = ([8.5, 9.0], 3.2);
         pasar(&mut m, 2.0, anda(-1.0));
         assert_eq!(m.cuerpo.pies, 0.0);
         assert!(m.cuerpo.sitio[0] < 7.0);
+    }
+
+    #[test]
+    fn el_jugador_trepa_por_las_paredes_y_se_cae_si_no_avanza() {
+        let anda = |x: f32, z: f32| Ordenes {
+            mover: [x, z],
+            ..Default::default()
+        };
+        // Un muro y un bloque.
+        for (mapa, alto) in [("7,1-11", 2.4), ("b7-11,1-11", 3.2)] {
+            let mut m = mundo(mapa);
+            m.cuerpo.sitio = [5.0, 9.0];
+            pasar(&mut m, 0.6, anda(1.0, 0.0));
+            let (sitio, pies) = (m.cuerpo.sitio, m.cuerpo.pies);
+            assert!(
+                pies > 0.2 && pies < alto && sitio[0] < 5.72,
+                "{pies} {sitio:?}"
+            );
+            // Sin avanzar no se queda pegado, ni al ir de lado.
+            pasar(&mut m, 1.0, Ordenes::default());
+            assert_eq!(m.cuerpo.pies, 0.0);
+            pasar(&mut m, 0.4, anda(0.3, 1.0));
+            assert_eq!(m.cuerpo.pies, 0.0);
+            // Saltando no se trepa más deprisa.
+            m.cuerpo.sitio = [5.69, 6.0];
+            let salta = Ordenes {
+                saltar: true,
+                ..anda(1.0, 0.0)
+            };
+            for _ in 0..(0.5 / DT) as usize {
+                m.avanzar(DT, &salta);
+            }
+            assert!(m.cuerpo.pies < 1.6, "{}", m.cuerpo.pies);
+            // Hasta arriba.
+            let mut arriba = false;
+            for _ in 0..(4.0 / DT) as usize {
+                m.avanzar(DT, &anda(1.0, 0.0));
+                arriba |= m.cuerpo.pies == alto && m.cuerpo.sitio[0] > 6.0;
+            }
+            assert!(arriba, "{mapa} {:?} {}", m.cuerpo.sitio, m.cuerpo.pies);
+        }
+        // Del tablero no se sale.
+        let mut m = mundo("");
+        m.cuerpo.sitio = [10.0, 9.0];
+        pasar(&mut m, 2.0, anda(1.0, 0.0));
+        assert_eq!(m.cuerpo.pies, 0.0);
+    }
+
+    #[test]
+    fn los_que_ruedan_trepan_y_los_que_flotan_no() {
+        for tipo in TIPOS {
+            // Un muro de lado a lado, y el jugador detrás.
+            let mut m = con_enemigo("1-11,5", tipo, [5.5, 2.5]);
+            m.config.sin_dano = true;
+            let (mut pasa, mut alto) = (false, 0f32);
+            for _ in 0..(20.0 / DT) as usize {
+                (m.cuerpo.sitio, m.cuerpo.pies) = ([5.5, 9.5], 0.0);
+                m.enemigos[0].ha_visto([5.5, 9.5]);
+                m.avanzar(DT, &Ordenes::default());
+                pasa |= m.enemigos[0].cuerpo.sitio[1] > 4.0;
+                alto = alto.max(m.enemigos[0].cuerpo.pies);
+            }
+            assert_eq!(
+                pasa && alto > 2.3,
+                m.enemigos[0].cuerpo.trepa(),
+                "{tipo:?} {alto}"
+            );
+        }
     }
 
     #[test]
@@ -2538,7 +2607,12 @@ mod tests {
         let mut m = con_enemigo(mapa, Tipo::GranEstrellado, [9.5, 1.5]);
         m.cuerpo.sitio = [9.5, 9.5];
         pasar(&mut m, 8.0, Ordenes::default());
-        assert!(m.enemigos[0].cuerpo.sitio[1] > 4.0);
+        // Se ha subido al muro, y desde ahí ya lo ve.
+        assert!(
+            m.enemigos[0].cuerpo.sitio[1] > 3.0,
+            "{:?}",
+            m.enemigos[0].cuerpo.sitio
+        );
         // Un octaedro que no lo ha visto no sabe dónde está.
         let m = con_enemigo(mapa, Tipo::Octaedro, [9.5, 1.5]);
         assert!(!m.enemigos[0].ve);
@@ -2960,7 +3034,14 @@ mod tests {
             m.avanzar(DT, &ordenes);
             for (n, e) in m.enemigos.iter().enumerate() {
                 let c = &e.cuerpo;
-                assert!(m.tablero.tope(c.sitio, CUERPO) <= c.pies + 1e-3);
+                let tope = m.tablero.tope(c.sitio, CUERPO);
+                assert!(
+                    tope <= c.pies + 1e-3,
+                    "{:?} {tope} {} {:?}",
+                    e.tipo,
+                    c.pies,
+                    c.sitio
+                );
                 for otro in &m.enemigos[..n] {
                     // El largo es siempre el primero.
                     let suyo = otro.cuerpo.mas_cerca(c.centro());

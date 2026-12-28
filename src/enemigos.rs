@@ -593,8 +593,8 @@ impl Enemigo {
         if self.tipo.es_largo() {
             self.cuerpo.posar(segundos, self.nivel);
         } else {
-            self.cuerpo
-                .caer(segundos, tablero.tope(self.cuerpo.sitio, CUERPO));
+            let suelo = tablero.tope(self.cuerpo.sitio, CUERPO);
+            self.cuerpo.caer(segundos, self.cuerpo.debajo(suelo, otros));
         }
 
         self.cuerpo.flotar(segundos);
@@ -798,9 +798,16 @@ impl Enemigo {
         else {
             return self.trazar(tablero, blanco);
         };
+        // En lo alto de un muro: va a por él donde está.
+        let en_muro = lejos(azotea) > 0.5;
+        let (azotea, i) = if en_muro {
+            (&[blanco; 2], None)
+        } else {
+            (azotea, Some(i))
+        };
         if self.nivel <= RASO && self.lejos_de(*azotea) >= JUNTO {
-            if self.azotea != Some(i) || self.ruta.is_empty() {
-                self.azotea = Some(i);
+            if self.azotea != i || self.ruta.is_empty() {
+                self.azotea = i;
                 self.trazar(tablero, en_azotea(*azotea, self.cuerpo.sitio));
             }
             return;
@@ -830,7 +837,7 @@ impl Enemigo {
             self.recalcular = REINTENTAR;
         } else if self.vuelo.is_none() {
             // No hay dónde ponerse: solo se asoma.
-            (self.azotea, self.asomado) = (Some(i), true);
+            (self.azotea, self.asomado) = (i, true);
             self.recalcular = REINTENTAR;
         }
     }
@@ -840,7 +847,8 @@ impl Enemigo {
         if self.vuelo.is_some_and(|v| v.altura == 0.0) {
             return;
         }
-        let cabe = |b: &Barra| b.linea().all(|p| tablero.cabe_a(p, 0.0, 0.0));
+        // Lo mismo que mira al bajar.
+        let cabe = |b: &Barra| b.linea().all(|p| tablero.cabe_a(p, 0.0, -0.02));
         self.vuelo = if self.cuerpo.barra.as_ref().is_some_and(cabe) {
             None
         } else {
@@ -1032,7 +1040,8 @@ impl Enemigo {
         let techo = tablero.techo().max(vuelo.altura);
         // Al girar se le mueve un poco el centro: una vez cerca, ya no vuelve a encararse.
         vuelo.cerca |= falta < 0.5;
-        vuelo.encima |= falta < 0.01;
+        // Y encima, solo desde lo alto: más abajo, al girar se metería en un muro.
+        vuelo.encima |= falta < 0.01 && self.nivel >= techo - 0.01;
         self.vuelo = Some(vuelo);
         if !vuelo.encima && self.nivel < techo - 0.01 {
             self.se_mueve = self.elevar(techo, segundos, tablero, otros);
@@ -1116,10 +1125,12 @@ impl Enemigo {
         if encarado && !se_ven(tablero, [x, alto, z], jugador.centro) {
             return false;
         }
+        // Si aún está subiendo, solo por donde quepa a la altura que lleva.
+        let base = altura.min(pies);
         let cabe = |antes, ahora| {
-            tablero.cabe_a(ahora, altura, 0.0) && !choca_barra(antes, ahora, pies, otros)
+            tablero.cabe_a(ahora, base, 0.0) && !choca_barra(antes, ahora, pies, otros)
         };
-        let libre = |p| tablero.tope(p, MEDIO_ANCHO) <= altura + 0.05;
+        let libre = |p| tablero.tope(p, MEDIO_ANCHO) <= base + 0.05;
         let vuelta = barra.girar(dx.atan2(-dz), paso, libre, cabe);
         self.cuerpo.sitio = barra.centro();
         // No cabe girado, o desde ahí una esquina se lo tapa: tendrá que ponerse en otro sitio.
@@ -1283,7 +1294,8 @@ impl Enemigo {
             self.cuerpo.asentar(segundos);
         }
         // Si algo no lo deja avanzar un rato, busca otro camino.
-        self.se_mueve = separacion(antes, self.cuerpo.sitio) > 0.3 * self.rapidez() * segundos;
+        self.se_mueve = self.cuerpo.trepando()
+            || separacion(antes, self.cuerpo.sitio) > 0.3 * self.rapidez() * segundos;
         self.atascado = if destino.is_none() || self.se_mueve {
             0.0
         } else {
@@ -1359,16 +1371,18 @@ impl Enemigo {
             self.visto
         };
         if let Some(blanco) = blanco {
-            if self.ve && !self.tipo.embiste() && separacion(blanco, sitio) <= CERCA {
+            // A media pared no se para: se caería.
+            let para = !self.tipo.embiste() && !self.cuerpo.trepando();
+            if self.ve && para && separacion(blanco, sitio) <= CERCA {
                 return None;
             }
-            if tablero.recto(sitio, blanco) {
+            if tablero.recto(sitio, blanco, self.cuerpo.trepa()) {
                 self.ruta.clear();
                 return (separacion(blanco, sitio) > 0.1).then_some(blanco);
             }
             if self.recalcular <= 0.0 || self.ruta.is_empty() {
                 self.recalcular = RECALCULAR;
-                self.ruta = tablero.camino(sitio, blanco, |_| true);
+                self.ruta = self.camino(tablero, blanco);
             }
             return self.siguiente(tablero, &[]);
         }
@@ -1411,7 +1425,7 @@ impl Enemigo {
             los_demas.retain(|(otro, _)| *otro != j.sitio);
             if separacion(j.sitio, sitio) > CERCA
                 && separacion(borde, sitio) > 0.2
-                && tablero.recto(sitio, borde)
+                && tablero.recto(sitio, borde, false)
                 && !pasa_por(sitio, borde, &los_demas)
             {
                 return Some(borde);
@@ -1461,7 +1475,7 @@ impl Enemigo {
                     && oculto(p, pies, CUERPO + MARGEN)
                     && oculto(p, pies + MARGEN, CUERPO)
             };
-            self.ruta = tablero.refugio(sitio, de, REFUGIO, vale);
+            self.ruta = tablero.refugio(sitio, de, REFUGIO, self.cuerpo.trepa(), vale);
         }
         let estorba = self
             .huyendo()
@@ -1469,12 +1483,21 @@ impl Enemigo {
         self.siguiente(tablero, estorba.as_slice())
     }
 
+    /// El camino a un sitio: los que ruedan, trepando por las paredes si así llegan antes.
+    fn camino(&self, tablero: &Tablero, destino: [f32; 2]) -> Vec<[f32; 2]> {
+        if self.cuerpo.trepa() {
+            tablero.camino_trepando(self.cuerpo.sitio, destino)
+        } else {
+            tablero.camino(self.cuerpo.sitio, destino, |_| true)
+        }
+    }
+
     fn ronda(&self, tablero: &Tablero, azar: &mut Azar) -> Vec<[f32; 2]> {
         // Si no encuentra adónde ir, lo intenta otra vez al rato: buscar camino es lento.
         for _ in 0..INTENTOS {
             let destino = [tablero.columnas, tablero.filas].map(|t| azar.parte() * t as f32);
             if tablero.cabe_en(destino) {
-                let ruta = tablero.camino(self.cuerpo.sitio, destino, |_| true);
+                let ruta = self.camino(tablero, destino);
                 if !ruta.is_empty() {
                     return ruta;
                 }
@@ -1489,7 +1512,8 @@ impl Enemigo {
         let sitio = self.cuerpo.sitio;
         let vista = self.ruta.len().min(12);
         let directo = (0..vista).rev().find(|i| {
-            !pasa_por(sitio, self.ruta[*i], estorban) && tablero.recto(sitio, self.ruta[*i])
+            !pasa_por(sitio, self.ruta[*i], estorban)
+                && tablero.recto(sitio, self.ruta[*i], self.cuerpo.trepa())
         });
         self.ruta.drain(..directo.unwrap_or(0));
         // Al último hay que llegar de verdad: un escondite puede no tapar desde un poco antes.

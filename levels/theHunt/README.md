@@ -20,7 +20,7 @@ niveles. Se cambian en [serie.conf](serie.conf), la configuración propia de est
 
 ## Características
 
-El tamaño va en huecos. Cada bloque alto tiene dos rampas para subir a él.
+El tamaño va en huecos. Cada bloque alto tiene una rampa para subir a él, de 3 huecos de ancho.
 
 | Nivel | Nombre | Tamaño | Bloques | Inspirado en el | Cómo es |
 |---|---|---|---|---|---|

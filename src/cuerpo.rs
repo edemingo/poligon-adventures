@@ -12,6 +12,12 @@ const GRAVEDAD: f32 = 8.0 * ALTURA_SALTO / (TIEMPO_SALTO * TIEMPO_SALTO);
 const PASO: f32 = 0.05;
 /// Lo que sube o baja como mucho en cada paso sin saltar ni caer: así se sigue una cuesta.
 pub const ESCALON: f32 = 0.04;
+/// Lo que sube por una pared por cada hueco que andaría.
+pub const TREPAR: f32 = 0.5;
+/// La parte de su paso que tiene que ir contra la pared: de refilón, resbala a lo largo de ella.
+const DE_FRENTE: f32 = 0.75;
+/// Lo que queda por encima de otro cuerpo el que se le apoya encima.
+const ENCIMA: f32 = 0.62;
 /// Lo más cerca que están los centros de dos cuerpos.
 pub const HOLGURA: f32 = 0.64;
 /// Los que flotan: lo que se separa su punta del suelo, lo que sube y baja, y los radianes por
@@ -41,6 +47,9 @@ pub struct Cuerpo {
     /// La cara en la que se apoya, y si estaba en el aire.
     apoyo: usize,
     volaba: bool,
+    /// Si está subiendo por una pared: en cuanto deja de avanzar, cae.
+    trepando: bool,
+    agarrado: bool,
 }
 
 impl Cuerpo {
@@ -55,6 +64,8 @@ impl Cuerpo {
             barra: None,
             apoyo: 0,
             volaba: true,
+            trepando: false,
+            agarrado: false,
         }
     }
 
@@ -197,9 +208,18 @@ impl Cuerpo {
         self.en_el_aire
     }
 
+    /// Los que ruedan suben por las paredes; los que flotan, no.
+    pub fn trepa(&self) -> bool {
+        self.flota.is_none()
+    }
+
+    pub fn trepando(&self) -> bool {
+        self.trepando
+    }
+
     /// Salta si está en el suelo.
     pub fn saltar(&mut self) -> bool {
-        let puede = !self.en_el_aire;
+        let puede = !self.en_el_aire && !self.trepando;
         if puede {
             self.en_el_aire = true;
             self.subida = GRAVEDAD * TIEMPO_SALTO / 2.0;
@@ -223,8 +243,29 @@ impl Cuerpo {
         }
     }
 
+    /// La altura de lo que tiene debajo: el suelo, u otro cuerpo si le ha caído encima.
+    pub fn debajo(&self, suelo: f32, otros: &Obstaculos) -> f32 {
+        let [x, z] = self.sitio;
+        (otros.iter())
+            .filter(|(sitio, pies)| {
+                self.pies > pies + ENCIMA - 0.12
+                    && (sitio[0] - x).hypot(sitio[1] - z) < HOLGURA - 0.02
+            })
+            .map(|(_, pies)| pies + ENCIMA)
+            .fold(suelo, f32::max)
+    }
+
     /// Sube o cae hasta lo que tenga debajo.
     pub fn caer(&mut self, segundos: f32, suelo: f32) {
+        if std::mem::take(&mut self.trepando) && suelo < self.pies {
+            // Sigue agarrado hasta ver si avanza.
+            self.agarrado = true;
+            return;
+        }
+        if !self.en_el_aire && (self.pies..self.pies + 0.2).contains(&suelo) {
+            // Quien tiene debajo se levanta.
+            self.pies = suelo;
+        }
         if !self.en_el_aire && suelo < self.pies {
             // Se ha salido de encima de algo.
             self.en_el_aire = true;
@@ -253,6 +294,9 @@ impl Cuerpo {
         let antes = self.sitio;
         let largo = paso[0].hypot(paso[1]);
         let veces = (largo / PASO).ceil().max(1.0);
+        let agarrado = std::mem::take(&mut self.agarrado);
+        // Lo que ha empujado contra una pared, y lo alta que es.
+        let (mut empuje, mut pared) = ([0.0; 2], 0f32);
         let lejos = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
         for _ in 0..veces as usize {
             // Cada eje por su lado: contra una pared, resbala a lo largo de ella.
@@ -267,13 +311,30 @@ impl Cuerpo {
                 let altura = tope(nuevo);
                 if !choca && altura <= self.pies + ESCALON {
                     self.sitio = nuevo;
-                    if altura > self.pies || !self.en_el_aire && altura >= self.pies - ESCALON {
+                    let sigue = !self.en_el_aire && !agarrado && altura >= self.pies - ESCALON;
+                    if altura > self.pies || sigue {
                         self.pies = altura;
                     }
+                } else if !choca && altura.is_finite() && paso[eje].abs() > DE_FRENTE * largo {
+                    empuje[eje] += paso[eje] / veces;
+                    pared = pared.max(altura);
                 }
             }
         }
         if self.flota.is_some() {
+            return;
+        }
+        let trepado = self.trepar(empuje, pared, otros);
+        if agarrado && !self.trepando && self.pies > tope(self.sitio) {
+            // Ha dejado de avanzar: se suelta.
+            self.en_el_aire = true;
+            self.subida = 0.0;
+        }
+        if trepado > 0.0 {
+            // Rueda pared arriba.
+            let fuerza = empuje[0].hypot(empuje[1]);
+            self.solido
+                .rodar(empuje[0] / fuerza * trepado, empuje[1] / fuerza * trepado);
             return;
         }
         let (dx, dz) = (self.sitio[0] - antes[0], self.sitio[1] - antes[1]);
@@ -282,5 +343,27 @@ impl Cuerpo {
         } else {
             self.solido.asentar(segundos);
         }
+    }
+
+    /// Sube por la pared contra la que empuja. Devuelve cuánto.
+    fn trepar(&mut self, empuje: [f32; 2], pared: f32, otros: &Obstaculos) -> f32 {
+        let fuerza = empuje[0].hypot(empuje[1]);
+        // Mientras sube de un salto no se agarra.
+        if fuerza == 0.0 || self.en_el_aire && self.subida > 0.0 {
+            return 0.0;
+        }
+        let antes = self.pies;
+        let nuevo = (antes + fuerza * TREPAR).min(pared);
+        // Ni se mete en quien tenga encima.
+        let choca = otros.iter().any(|(sitio, pies)| {
+            let d = (self.sitio[0] - sitio[0]).hypot(self.sitio[1] - sitio[1]);
+            d < HOLGURA && (0.0..0.8).contains(&(pies - nuevo))
+        });
+        if choca {
+            return 0.0;
+        }
+        (self.trepando, self.en_el_aire, self.subida) = (true, false, 0.0);
+        self.pies = nuevo;
+        self.pies - antes
     }
 }

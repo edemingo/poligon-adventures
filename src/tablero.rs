@@ -4,6 +4,7 @@
 
 use crate::barra::{MEDIO_ANCHO, SEPARADO};
 use crate::config::Config;
+use crate::cuerpo::TREPAR;
 use crate::mates::Azar;
 use crate::mundo::RADIO;
 use std::ops::RangeInclusive;
@@ -69,6 +70,8 @@ pub struct Tablero {
     pub altura_obstaculo: f32,
     altura_bloque: f32,
     rampas: Vec<Rampa>,
+    /// Por cada cuadro, a qué altura se está encima de lo que haya, muros incluidos.
+    cimas: Vec<f32>,
     /// Medio lado de la zona segura que hay en la salida.
     pub medio_seguro: f32,
     cuadros: Vec<Cuadro>,
@@ -103,6 +106,7 @@ impl Tablero {
             cuadros: vec![Cuadro::Libre; config.columnas * config.filas * d * d],
             medio_seguro: RADIO * config.zona_segura,
             apoyos: Vec::new(),
+            cimas: Vec::new(),
             anchos: Vec::new(),
             techo: 0.0,
             azoteas: Vec::new(),
@@ -132,6 +136,9 @@ impl Tablero {
         let ancho = tablero.ancho();
         tablero.apoyos = (0..tablero.cuadros.len())
             .map(|i| tablero.apoyo(tablero.centro_de(i % ancho, i / ancho)))
+            .collect();
+        tablero.cimas = (0..tablero.cuadros.len())
+            .map(|i| tablero.tope(tablero.centro_de(i % ancho, i / ancho), CUERPO))
             .collect();
         tablero.techo = (tablero.cuadros.iter())
             .filter(|c| matches!(c, Cuadro::Muro | Cuadro::Bloque))
@@ -376,6 +383,11 @@ impl Tablero {
         self.apoyos[z * self.ancho() + x]
     }
 
+    /// Las alturas de los cuadros en los que puede estar uno: los que trepan, también en los muros.
+    fn apoyos_de(&self, trepa: bool) -> &[f32] {
+        if trepa { &self.cimas } else { &self.apoyos }
+    }
+
     fn cabe(&self, x: usize, z: usize) -> bool {
         self.apoyo_en(x, z).is_finite()
     }
@@ -408,8 +420,9 @@ impl Tablero {
         }
     }
 
-    fn cabe_enemigo(&self, x: usize, z: usize) -> bool {
-        self.cabe(x, z) && !self.a_salvo(self.centro_de(x, z), CUERPO)
+    fn cabe_enemigo(&self, x: usize, z: usize, trepa: bool) -> bool {
+        self.apoyos_de(trepa)[z * self.ancho() + x].is_finite()
+            && !self.a_salvo(self.centro_de(x, z), CUERPO)
     }
 
     /// Si un punto de un ortoedro puede estar en un sitio. No sube a los bloques ni salta.
@@ -543,31 +556,42 @@ impl Tablero {
         }
     }
 
-    /// Si un enemigo puede ir de un sitio a otro en línea recta.
-    pub fn recto(&self, a: [f32; 2], b: [f32; 2]) -> bool {
+    /// Si un enemigo puede ir de un sitio a otro en línea recta, sin trepar por el camino. Los que
+    /// trepan pueden ir por encima de los muros.
+    pub fn recto(&self, a: [f32; 2], b: [f32; 2], trepa: bool) -> bool {
         let pasos = ((a[0] - b[0]).hypot(a[1] - b[1]) / 0.1).ceil().max(1.0);
         let mut altura = self.tope(a, CUERPO);
         (1..=pasos as usize).all(|i| {
             let parte = i as f32 / pasos;
             let sitio = [0, 1].map(|e| a[e] + (b[e] - a[e]) * parte);
-            let antes = std::mem::replace(&mut altura, self.apoyo(sitio));
+            let ahora = if trepa {
+                self.tope(sitio, CUERPO)
+            } else {
+                self.apoyo(sitio)
+            };
+            let antes = std::mem::replace(&mut altura, ahora);
             altura - antes <= self.altura_obstaculo + 1e-4 && !self.a_salvo(sitio, CUERPO)
         })
     }
 
     /// El cuadro más cercano a un sitio en el que puede estar un enemigo, a ser posible a la
     /// misma altura.
-    fn cuadro_cerca(&self, sitio: [f32; 2]) -> Option<(usize, usize)> {
+    fn cuadro_cerca(&self, sitio: [f32; 2], trepa: bool) -> Option<(usize, usize)> {
+        // Al que está en lo alto de un muro, los que no trepan se le acercan lo que pueden.
+        (self.cuadro_a(sitio, 2, trepa)).or_else(|| self.cuadro_a(sitio, 6, trepa))
+    }
+
+    fn cuadro_a(&self, sitio: [f32; 2], radio: isize, trepa: bool) -> Option<(usize, usize)> {
         let [x, z] = sitio.map(|c| (c * self.divisiones as f32) as isize);
         let mut mejor: Option<(f32, (usize, usize))> = None;
         let altura = self.tope(sitio, CUERPO).min(self.altura_bloque);
-        for f in (z - 2).max(0)..=(z + 2).min(self.largo() as isize - 1) {
-            for c in (x - 2).max(0)..=(x + 2).min(self.ancho() as isize - 1) {
+        for f in (z - radio).max(0)..=(z + radio).min(self.largo() as isize - 1) {
+            for c in (x - radio).max(0)..=(x + radio).min(self.ancho() as isize - 1) {
                 let (c, f) = (c as usize, f as usize);
                 let [a, b] = self.centro_de(c, f);
-                let lejos =
-                    (a - sitio[0]).hypot(b - sitio[1]) + (self.apoyo_en(c, f) - altura).abs();
-                if self.cabe_enemigo(c, f) && mejor.is_none_or(|(d, _)| lejos < d) {
+                let lejos = (a - sitio[0]).hypot(b - sitio[1])
+                    + (self.apoyos_de(trepa)[f * self.ancho() + c] - altura).abs();
+                if self.cabe_enemigo(c, f, trepa) && mejor.is_none_or(|(d, _)| lejos < d) {
                     mejor = Some((lejos, (c, f)));
                 }
             }
@@ -583,8 +607,8 @@ impl Tablero {
         hasta: [f32; 2],
         permitido: impl Fn([f32; 2]) -> bool,
     ) -> Vec<[f32; 2]> {
-        let (Some(desde), Some(hasta)) = (self.cuadro_cerca(desde), self.cuadro_cerca(hasta))
-        else {
+        let cerca = |sitio| self.cuadro_cerca(sitio, false);
+        let (Some(desde), Some(hasta)) = (cerca(desde), cerca(hasta)) else {
             return Vec::new();
         };
         // Se busca desde el final, y así cada cuadro sabe cuál es el siguiente.
@@ -607,7 +631,7 @@ impl Tablero {
                 if c < ancho
                     && f < largo
                     && siguiente[indice(vecino)] == usize::MAX
-                    && self.cabe_enemigo(c, f)
+                    && self.cabe_enemigo(c, f, false)
                     && self.sube(vecino, (x, z))
                     && permitido(self.centro_de(c, f))
                 {
@@ -628,6 +652,77 @@ impl Tablero {
         Vec::new()
     }
 
+    /// El camino más rápido de uno que trepa: puede pasar por encima de todo, pero subir por una pared
+    /// le cuesta lo que tarda. Vacío si no lo hay.
+    pub fn camino_trepando(&self, desde: [f32; 2], hasta: [f32; 2]) -> Vec<[f32; 2]> {
+        let cerca = |sitio| self.cuadro_cerca(sitio, true);
+        let (Some(desde), Some(hasta)) = (cerca(desde), cerca(hasta)) else {
+            return Vec::new();
+        };
+        let (ancho, largo) = (self.ancho(), self.largo());
+        let indice = |(x, z): (usize, usize)| z * ancho + x;
+        // Lo que cuesta subir una altura, en cuadros.
+        let cuesta = |sube: f32| {
+            if sube <= self.altura_obstaculo + 1e-4 {
+                1
+            } else {
+                1 + (sube * self.divisiones as f32 / TREPAR).ceil() as usize
+            }
+        };
+        // Lo que como poco falta para llegar: así se mira primero hacia donde está.
+        let lejos = |(x, z): (usize, usize)| x.abs_diff(desde.0) + z.abs_diff(desde.1);
+        // Se busca desde el final. Los pendientes van por turnos, según lo que costaría en total.
+        let turnos = cuesta(self.techo) + 2;
+        let mut pendientes = vec![Vec::new(); turnos];
+        let mut falta = vec![usize::MAX; ancho * largo];
+        let mut siguiente = vec![usize::MAX; ancho * largo];
+        (falta[indice(hasta)], siguiente[indice(hasta)]) = (0, indice(hasta));
+        let (mut turno, mut quedan) = (lejos(hasta), 1);
+        pendientes[turno % turnos].push(hasta);
+        'busca: while quedan > 0 {
+            // Los que se añaden a este turno también se miran en él.
+            while let Some((x, z)) = pendientes[turno % turnos].pop() {
+                quedan -= 1;
+                let hecho = falta[indice((x, z))];
+                if hecho + lejos((x, z)) != turno {
+                    continue;
+                }
+                if (x, z) == desde {
+                    break 'busca;
+                }
+                for vecino in [
+                    (x.wrapping_sub(1), z),
+                    (x + 1, z),
+                    (x, z.wrapping_sub(1)),
+                    (x, z + 1),
+                ] {
+                    let (c, f) = vecino;
+                    if c >= ancho || f >= largo || !self.cabe_enemigo(c, f, true) {
+                        continue;
+                    }
+                    let i = indice(vecino);
+                    let nueva = hecho + cuesta(self.cimas[indice((x, z))] - self.cimas[i]);
+                    if nueva < falta[i] {
+                        (falta[i], siguiente[i]) = (nueva, indice((x, z)));
+                        pendientes[(nueva + lejos(vecino)) % turnos].push(vecino);
+                        quedan += 1;
+                    }
+                }
+            }
+            turno += 1;
+        }
+        let mut camino = Vec::new();
+        let mut i = indice(desde);
+        while siguiente[i] != usize::MAX {
+            camino.push(self.centro_de(i % ancho, i / ancho));
+            if i == indice(hasta) {
+                return camino;
+            }
+            i = siguiente[i];
+        }
+        Vec::new()
+    }
+
     /// El camino de un enemigo al sitio más cercano que lo oculte de un peligro, sin acercarse
     /// mucho a él si puede evitarlo. Si no hay ninguno, al más alejado del peligro.
     pub fn refugio(
@@ -635,9 +730,11 @@ impl Tablero {
         desde: [f32; 2],
         peligro: [f32; 2],
         alcance: f32,
+        trepa: bool,
         oculto: impl Fn([f32; 2]) -> bool,
     ) -> Vec<[f32; 2]> {
-        let Some(desde) = self.cuadro_cerca(desde) else {
+        let apoyos = self.apoyos_de(trepa);
+        let Some(desde) = self.cuadro_cerca(desde, trepa) else {
             return Vec::new();
         };
         let (ancho, largo) = (self.ancho(), self.largo());
@@ -680,8 +777,9 @@ impl Tablero {
                 if c < ancho
                     && f < largo
                     && anterior[indice(vecino)] == usize::MAX
-                    && self.cabe_enemigo(c, f)
-                    && self.sube((x, z), vecino)
+                    && self.cabe_enemigo(c, f, trepa)
+                    && apoyos[indice(vecino)] - apoyos[indice((x, z))]
+                        <= self.altura_obstaculo + 1e-4
                     && (lejos(vecino) > PEGADO || lejos(vecino) > lejos((x, z)))
                 {
                     anterior[indice(vecino)] = indice((x, z));
@@ -709,7 +807,7 @@ impl Tablero {
         azar: &mut Azar,
         permitido: impl Fn([f32; 2]) -> bool,
     ) -> Vec<[f32; 2]> {
-        let Some(desde) = self.cuadro_cerca(desde) else {
+        let Some(desde) = self.cuadro_cerca(desde, false) else {
             return Vec::new();
         };
         let (ancho, largo) = (self.ancho(), self.largo());
@@ -729,7 +827,7 @@ impl Tablero {
                 if c < ancho
                     && f < largo
                     && !anterior.contains_key(&vecino)
-                    && self.cabe_enemigo(c, f)
+                    && self.cabe_enemigo(c, f, false)
                     && self.sube((x, z), vecino)
                     && permitido(self.centro_de(c, f))
                 {
@@ -883,10 +981,12 @@ mod tests {
                 assert!(altura >= antes && altura - antes < 0.04, "{mapa} {x}");
                 antes = altura;
             }
-            assert!(t.recto(desde, hasta) && !t.aislados());
+            assert!(t.recto(desde, hasta, false) && !t.aislados());
             // Por la pared del bloque no se sube, pero sí se puede uno dejar caer.
             let abajo = [desde[0], 6.0];
-            assert!(!t.recto(abajo, [hasta[0], 6.0]) && t.recto([hasta[0], 6.0], abajo));
+            assert!(
+                !t.recto(abajo, [hasta[0], 6.0], false) && t.recto([hasta[0], 6.0], abajo, false)
+            );
             let camino = t.camino(abajo, [hasta[0], 6.0], |_| true);
             assert!(
                 camino
@@ -900,7 +1000,7 @@ mod tests {
     }
 
     #[test]
-    fn se_llega_a_todas_partes_en_todos_los_niveles_y_cada_bloque_tiene_dos_rampas() {
+    fn se_llega_a_todas_partes_en_todos_los_niveles_y_cada_bloque_tiene_una_rampa() {
         // Las pruebas se ejecutan en la carpeta del proyecto, donde están los mapas.
         for (serie, total) in [("levels/default", 11), ("levels/theHunt", 6)] {
             let args = ["--plantilla".to_owned(), serie.to_owned()];
@@ -966,6 +1066,11 @@ mod tests {
             .filter_map(|(c, f)| Some((leer_tramo(c, 1)?, leer_tramo(f, 1)?)))
             .collect();
         assert!(bloques.len() >= 3, "{mapa}");
+        // Miden 3 huecos de ancho.
+        for r in t.rampas() {
+            assert_eq!(r.max[1 - r.eje] - r.min[1 - r.eje], 3.0, "{mapa}");
+        }
+        assert_eq!(t.rampas().len(), bloques.len());
         for (cols, fils) in bloques {
             let suyas = t.rampas().iter().filter(|r| {
                 let mut fin = [0, 1].map(|i| (r.min[i] + r.max[i]) / 2.0);
@@ -976,7 +1081,7 @@ mod tests {
                 };
                 cols.contains(&(fin[0] as usize)) && fils.contains(&(fin[1] as usize))
             });
-            assert_eq!(suyas.count(), 2, "{mapa} {cols:?} {fils:?}");
+            assert_eq!(suyas.count(), 1, "{mapa} {cols:?} {fils:?}");
         }
     }
 
@@ -1011,7 +1116,7 @@ mod tests {
     fn encuentra_el_camino_rodeando_los_muros() {
         let t = con("4,2-7").unwrap();
         let (a, b) = ([1.5, 5.5], [7.5, 5.5]);
-        assert!(!t.recto(a, b) && t.recto(a, [1.5, 0.5]));
+        assert!(!t.recto(a, b, false) && t.recto(a, [1.5, 0.5], false));
         let camino = t.camino(a, b, |_| true);
         assert!(camino.iter().any(|[x, z]| *x > 3.0 && *x < 4.0 && *z < 1.0));
         assert!(camino.iter().all(|p| t.cabe_en(*p)));
@@ -1021,12 +1126,33 @@ mod tests {
     }
 
     #[test]
+    fn el_que_trepa_pasa_por_encima_si_le_compensa() {
+        // Rodear el muro cuesta más que subirlo.
+        let t = con("3,1-7").unwrap();
+        let (a, b) = ([1.5, 3.5], [7.5, 3.5]);
+        assert!(!t.recto(a, b, true));
+        let camino = t.camino_trepando(a, b);
+        assert!(camino.iter().any(|p| t.tope(*p, CUERPO) > 2.0));
+        // Encima del muro puede andar, y bajar por el otro lado.
+        assert!(t.recto([2.5, 1.5], [2.5, 5.5], true) && t.recto([2.5, 1.5], [7.5, 1.5], true));
+        assert!(!t.recto([2.5, 1.5], [2.5, 5.5], false));
+        // Si rodearlo es corto, lo rodea.
+        let t = con("4,2-7").unwrap();
+        let camino = t.camino_trepando([2.5, 1.5], [5.5, 1.5]);
+        assert!(!camino.is_empty() && camino.iter().all(|p| t.tope(*p, CUERPO) == 0.0));
+        // En la zona segura tampoco entra trepando.
+        let t = con("").unwrap();
+        let camino = t.camino_trepando(a, b);
+        assert!(!camino.is_empty() && camino.iter().all(|p| !t.a_salvo(*p, CUERPO)));
+    }
+
+    #[test]
     fn los_enemigos_rodean_la_zona_segura() {
         let t = con("").unwrap();
         // Mide lo que el icosaedro y la mitad más, y un 30 % sobre eso: 0,8 x 1,5 x 1,3.
         assert!(t.a_salvo([5.27, 4.27], 0.0) && !t.a_salvo([5.29, 3.5], 0.0));
         let (a, b) = ([1.5, 3.5], [7.5, 3.5]);
-        assert!(!t.recto(a, b));
+        assert!(!t.recto(a, b, false));
         let camino = t.camino(a, b, |_| true);
         assert!(!camino.is_empty() && camino.iter().all(|p| !t.a_salvo(*p, CUERPO)));
         // Para el icosaedro no hay nada.

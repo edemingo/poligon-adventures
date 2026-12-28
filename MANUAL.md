@@ -194,7 +194,7 @@ ortoedro.
 | Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
-| Ortoedro | Gris azulado | 14 | −65 % | 1 por disparo, y lanza tres | Largo y el más lento de todos. Flota, se curva en las esquinas, se asoma a lo alto de los bloques y dispara de costado, sin apuntar |
+| Ortoedro | Gris azulado | 14 | −55 % | 1 por disparo, y lanza tres | Largo, y de los más lentos. Flota, se curva en las esquinas, se asoma a lo alto de los bloques y dispara de costado, sin apuntar |
 
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
 cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
@@ -328,17 +328,23 @@ los muros ni la altura. El ortoedro se ve con su forma.
 
 ## Muros, obstáculos y bloques
 
-Los muros rosados paran al icosaedro y a los disparos.
+Los muros rosados paran los disparos, pero se puede trepar por ellos y por los bloques: avanza de
+frente contra la pared y el icosaedro sube rodando, a la mitad de lo que anda. En cuanto dejas de
+avanzar, cae. De refilón no sube: resbala a lo largo de la pared. Trepando no se puede saltar. Por
+encima de los muros también se anda, y del borde del tablero no se sale.
 
-Los obstáculos bajos se saltan, o se puede uno subir a ellos. Están desactivados: siguen en los
+Los enemigos que ruedan (octaedros, dodecaedros y estrellados) hacen lo mismo, y van por encima si
+así llegan antes. Los que flotan (tetraedros, hexaedros y ortoedros) no trepan.
+
+Los obstáculos bajos se saltan, o se sube uno a ellos rodando. Están desactivados: siguen en los
 mapas, pero solo aparecen con `con-obstaculos = 1`.
 
 Los bloques son del mismo color, pero más altos: cuatro veces lo que mide el icosaedro
-(`altura-bloques`). Se sube a ellos rodando por sus rampas, y se puede uno dejar caer desde
+(`altura-bloques`). Se sube a ellos por su rampa, que es lo más rápido, o trepando, y se puede uno dejar caer desde
 arriba sin hacerse daño. Los enemigos también suben, bajan y se dejan caer, salvo que vigilen
 una zona que no llegue. Los ortoedros no usan las rampas: se elevan junto al bloque.
 
-En los mapas del juego, cada bloque tiene dos rampas.
+En los mapas del juego, cada bloque tiene una rampa de 3 huecos de ancho.
 
 ![La ciudad del nivel 6, vista desde lo alto de un bloque](capturas/bloques.jpg)
 

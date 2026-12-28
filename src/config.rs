@@ -215,7 +215,7 @@ impl Default for Config {
                     Tipo::Octaedro => (4, 52.0, 1, 0xFFD92E),
                     Tipo::Dodecaedro => (2, 52.0, 2, 0xFF3B30),
                     Tipo::Estrellado | Tipo::GranEstrellado => (0, 49.0, 3, 0xB04DFF),
-                    Tipo::Ortoedro => (0, 65.0, 1, 0xA0A0BE),
+                    Tipo::Ortoedro => (0, 55.0, 1, 0xA0A0BE),
                 };
                 Clase {
                     cuantos,

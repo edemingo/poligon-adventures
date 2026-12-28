@@ -18,7 +18,7 @@ enemigos y más duros, y el último, con el jefe final.
 
 ## Características
 
-El tamaño va en huecos. Cada bloque alto tiene dos rampas para subir a él.
+El tamaño va en huecos. Cada bloque alto tiene una rampa para subir a él, de 3 huecos de ancho.
 
 | Nivel | Nombre | Tamaño | Bloques | Cómo es |
 |---|---|---|---|---|
