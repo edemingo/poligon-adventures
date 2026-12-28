@@ -8,7 +8,6 @@ hexaedros = 7
 octaedros = 9
 dodecaedros = 8
 estrellados = 1
-ortoedros = 4
 
 # El icosaedro empieza en 34,34, que tiene que quedar libre.
 

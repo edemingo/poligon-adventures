@@ -2,7 +2,7 @@
 horizontales = 83
 verticales = 83
 
-# En este nivel solo está el gran icosaedro estrellado
+# En este nivel solo están el gran icosaedro estrellado y las Torres
 jefe = 1
 tetraedros = 0
 hexaedros = 0

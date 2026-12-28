@@ -29,18 +29,18 @@ El tamaño va en huecos. Cada bloque alto tiene una rampa para subir a él, de 3
 | 3 | [La madriguera](mapa3.txt) | 75 x 75 | 5 | 8 | Laberinto cerrado de pasillos estrechos, mayor que el original, con dos plazas grandes. Tres estrellados vienen a por ti entre las esquinas |
 | 4 | [Coto de caza](mapa4.txt) | 83 x 83 | 24 | 9 | Ciudad enorme, de 49 manzanas, la mitad con bloque: hay que buscarlos a todos mientras cuatro te buscan a ti |
 | 5 | [Las atalayas](mapa5.txt) | 77 x 77 | 6 | 10 | Avenidas con cinco plazas fortificadas, cada una con su bloque y sus pilares. La que más enemigos tiene |
-| 6 | [La presa, con el jefe final](mapa6.txt) | 83 x 83 | 6 | 11 | Un laberinto enorme con cuatro plazas y el jefe final. Solo está él, y vuela por encima de los muros |
+| 6 | [La presa, con el jefe final](mapa6.txt) | 83 x 83 | 6 | 11 | Un laberinto enorme con cuatro plazas y el jefe final. Vuela por encima de los muros, y con él solo están las Torres |
 
 ## Enemigos
 
-| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Ortoedros | Total |
+| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Torres | Total |
 |---|---|---|---|---|---|---|---|
 | 1 | 8 | 6 | 7 | 6 | 1 | 4 | 32 |
 | 2 | 8 | 6 | 7 | 7 | 2 | 4 | 34 |
 | 3 | 8 | 5 | 8 | 8 | 3 | 4 | 36 |
 | 4 | 9 | 5 | 8 | 9 | 4 | 4 | 39 |
 | 5 | 9 | 4 | 9 | 11 | 5 | 4 | 42 |
-| 6 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 6 | 0 | 0 | 0 | 0 | 0 | 4 | 4 |
 
 Qué hace cada uno está en la [ficha de los niveles por defecto](../default/README.md#enemigos). Una
 prueba comprueba que esta tabla coincide con los mapas: si se cambian los enemigos en ellos, hay que

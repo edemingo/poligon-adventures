@@ -67,7 +67,7 @@ adorno: los enemigos no la siguen, y no depende de la energía.
 
 ## Niveles
 
-Hay once: diez con cada vez más enemigos, de 22 a 44, y el último, con el jefe final. Al superar uno
+Hay once: diez con cada vez más enemigos, de 26 a 45, y el último, con el jefe final. Al superar uno
 empieza una cuenta atrás de 5 segundos, en la que ya nada hace daño, y se pasa al siguiente con
 todas las vidas y las caras. Las armas recogidas se conservan. Al perder, o con RESTART en la pausa,
 se repite el nivel con las armas que se tenían al entrar en él. Después del último se gana la
@@ -211,7 +211,7 @@ De izquierda a derecha: salud, Rapid fire, triGun y una diana sin romper, la del
 ![Los enemigos que andan por el laberinto](capturas/enemigos.jpg)
 
 De izquierda a derecha: tetraedro, hexaedro, octaedro, dodecaedro y dodecaedro estrellado. El sexto, el
-ortoedro, no cabe: es una torre que está fuera del laberinto, y se ve más abajo.
+ortoedro o Torre, no cabe: es una torre que está fuera del laberinto, y se ve más abajo.
 
 | Enemigo | Color | Caras | Velocidad | Daño | Qué hace |
 |---|---|---|---|---|---|
@@ -221,16 +221,17 @@ ortoedro, no cabe: es una torre que está fuera del laberinto, y se ve más abaj
 | Dodecaedro | Rojo | 12 | −52 %; al embestir, −10 % | 2 | Patrulla todo el mapa. No dispara: en cuanto te ve intenta arrollarte |
 | Dodecaedro estrellado | Morado | 12 puntas | −49 % | 3 | Sabe dónde estás y va a por ti |
 | Gran dodecaedro estrellado | Morado | 20 puntas | −49 % | 3 | Lo mismo |
-| Ortoedro | Gris azulado | 14 | −30 % | 2 | Una torre que vigila desde fuera del laberinto, una por lado. Dispara desde lo alto a quien ve |
+| Ortoedro, o Torre | Gris azulado | 14 | −30 % | 2 | Una torre que vigila desde fuera del laberinto, una por lado. Dispara desde lo alto a quien ve |
 
 Cuántos hay en cada nivel está en [su ficha](levels/default/README.md). Se cambian en el fichero de
-cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan.
+cada mapa: los de `icosaedro.conf` solo valen para los mapas que no los digan. Las Torres, en cambio, se
+cambian en `icosaedro.conf`, para todos a la vez.
 
 - La velocidad es respecto a la tuya, y el daño, las caras que quita cada disparo o cada golpe.
 - Los dodecaedros estrellados salen en los niveles 8 a 10 y en toda la serie theHunt, menos en su
   último nivel. El gran dodecaedro estrellado está desactivado: `grandes-estrellados` vale 0 en todos.
-- Los ortoedros salen en los niveles 3 a 10 y en toda la serie theHunt, menos en su último nivel. Siempre
-  son cuatro, uno por lado; en un mapa propio puede haber menos.
+- Las Torres salen siempre, en todos los niveles y mapas, también en los del jefe. Son cuatro, una por lado:
+  se cambia con `ortoedros`, de 0 a 4.
 
 ### Cuáles trepan
 
@@ -295,9 +296,9 @@ más rápido. Un muro largo lo cruzan; una esquina la doblan.
 - Saben siempre dónde estás, aunque no te vean, y van a por ti por el camino más corto, también por encima de
   los muros. No se cubren.
 
-**Ortoedro**
+**Ortoedro, o Torre**
 
-- Es una torre de más de 11 huecos de alto que flota de pie, por fuera del laberinto y por encima de los
+- Es un bloque de más de 11 huecos de alto que flota de pie, por fuera del laberinto y por encima de los
   muros. Hay una en cada lado, y nunca entra: va y viene por el suyo, vigilando.
 - Dispara con el cañón rojo que lleva encima, que gira para apuntarte: se ve a quién mira. Lanza un
   proyectil cada 1,2 segundos (`espera-ortoedros`), y cada uno quita 2 caras (`dano-ortoedros`).
@@ -311,7 +312,7 @@ más rápido. Un muro largo lo cruzan; una esquina la doblan.
   Se le puede dar en cualquier parte, también en su cañón.
 - Sus caras no se apagan: es un bloque de una pieza y se agrieta entero. Cuantas más grietas naranjas tiene, y
   más anchas y brillantes, menos le queda.
-- Para superar el nivel hay que destruirlos todos.
+- Para superar el nivel hay que destruirlos todos, menos en los del jefe: allí caen con él.
 
 ![Un ortoedro dispara al icosaedro desde fuera del laberinto](capturas/andanada.jpg)
 
@@ -319,7 +320,8 @@ más rápido. Un muro largo lo cruzan; una esquina la doblan.
 
 Para hacerlo más fácil o más difícil, en `icosaedro.conf`:
 
-    # Los ortoedros ven menos, y pierden una cara con cada disparo
+    # Solo dos Torres, que ven menos y pierden una cara con cada disparo
+    ortoedros = 2
     vision-ortoedros = 15
     dureza-ortoedros = 1
 
@@ -354,7 +356,7 @@ Para hacerlo más fácil o más difícil, en `icosaedro.conf`:
 
 ## El jefe final
 
-En el nivel 11 no hay más enemigo que el gran icosaedro estrellado. Vuela por encima de muros y
+En el nivel 11 solo están el gran icosaedro estrellado y las Torres, que caen cuando él cae. Vuela por encima de muros y
 bloques y te busca, dando vueltas cerca de donde estás.
 
 ![El jefe final alumbra al icosaedro y le dispara](capturas/jefe.jpg)

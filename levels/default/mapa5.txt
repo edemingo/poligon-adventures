@@ -7,7 +7,6 @@ tetraedros = 8
 hexaedros = 9
 octaedros = 7
 dodecaedros = 4
-ortoedros = 4
 
 # El icosaedro empieza en 30,30, que tiene que quedar libre.
 

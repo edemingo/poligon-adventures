@@ -36,5 +36,5 @@ Escenas exactas de las capturas del manual (mejor de una en una: a la vez repite
 Para enseñar un efecto del icosaedro frenado sin combate: en la copia, que `Mundo::frenado` devuelva siempre `Some((1.5, 2.0))`.
 - zona (1280x720): `ESCENA="octa 0 -30"`, `$I;3 raton 0 60;3.4 foto a;3.5 tecla S 1;4.0 foto b;4.3 foto c;4.8 fin`, `I` a 2.4, 2.6 y 2.8; recorte `400x375+440+200`, a 318x300 y en fila. En ayudas, la foto a los 4.6: giran y antes salen de canto.
 
-- grietas (el ortoedro con daño): como andanada, con una línea añadida en la copia a `Enemigo::danado` que lea `DANO` (0, 0.25, 0.5, 0.97); recorte `240x560+640+165` de cada una. Dejar 0,75 s entre la última foto y `fin`: con menos, a veces no se guarda.
+- grietas (el ortoedro con daño; `herramientas/ico-grietas.sh`): como andanada, con una línea añadida en la copia a `Enemigo::danado` que lea `DANO` (0, 0.25, 0.5, 0.97); recorte `240x560+640+165` de cada una. Dejar 0,75 s entre la última foto y `fin`: con menos, a veces no se guarda.
 - `/tmp` es memoria RAM: las compilaciones de prueba llegaron a 20 GB y el enlazador caía con «Bus error». Borrar las que sobren y usar `CARGO_INCREMENTAL=0`.

@@ -920,6 +920,15 @@ impl Mundo {
         }
         if vida == 0 {
             self.jefe = None;
+            // Las torres caen con él.
+            let torres: Vec<_> = (self.enemigos)
+                .extract_if(.., |e| e.tipo.vigila())
+                .collect();
+            for torre in torres {
+                for parte in torre.cuerpo.centros() {
+                    self.reventar(parte, torre.color);
+                }
+            }
             // Revienta a lo grande.
             self.destello(centro, color, 6.0);
             self.suena(Sonido::EstallaJefe, self.centro(), 1.0);
@@ -1593,7 +1602,7 @@ mod tests {
         };
         let tablero = Tablero::new(&config, Some("")).unwrap();
         let mut m = Mundo::new(&config, tablero);
-        assert_eq!((m.enemigos.len(), m.dianas.len()), (18, 5));
+        assert_eq!((m.enemigos.len(), m.dianas.len()), (22, 5));
         while !m.enemigos.is_empty() {
             pasar(&mut m, 1.0, Ordenes::default());
             assert!(m.fin().is_none());
@@ -2226,6 +2235,10 @@ mod tests {
         (jefe.centro[0], jefe.centro[2]) = (5.5, 1.5);
         jefe.foco = unitario(resta(m.centro(), jefe.centro));
         m.jefe = Some(jefe);
+        // Sus torres caen con él: no hay que destruirlas.
+        m.config.vision_ortoedros = 1.0;
+        let torre = |lado| Enemigo::torre(lado, 0.5, &m.config, &m.tablero);
+        m.enemigos = (0..4).map(torre).collect();
         assert_eq!(m.fin(), None);
         // A los 0.9 segundos dispara, y el siguiente llega dos después.
         pasar(&mut m, 2.0, Ordenes::default());
@@ -2265,6 +2278,7 @@ mod tests {
             assert!(tiros <= 10);
         }
         assert_eq!(tiros, 10);
+        assert!(m.enemigos.is_empty());
         pasar(&mut m, 4.0, Ordenes::default());
         assert_eq!(m.fin(), Some(Final::Victoria));
     }

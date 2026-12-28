@@ -1,4 +1,4 @@
-- [Estado de ICO Adventures](icosaedro-estado.md) — lo último en marcha: dónde quedó, qué falta por probar; leer primero al retomar
+- [Estado de ICO Adventures](icosaedro-estado.md) — «Torre» = ortoedro; lo último en marcha: dónde quedó, qué falta por probar; leer primero al retomar
 - [Juego de laberinto](juego-laberinto.md) — estado, enlaces y lo que queda sin probar; leer al retomar
 - [Forma de trabajo en el juego](juego-forma-de-trabajo.md) — español, commits solo si se piden, ficheros intocables
 - [Herramientas del juego](juego-herramientas.md) — guiones de captura y comprobación, sus trampas y las escenas de las capturas del manual

@@ -885,11 +885,11 @@ mod tests {
                 assert!(ficha.contains(&fila), "{fila}");
                 // Cada nivel tiene más enemigos que el anterior, y caben todos. El 6 de la
                 // primera serie tiene menos, pero más duros: desde él hay hexaedros que pasan a
-                // ser dodecaedros. En el último solo está el jefe.
-                assert_eq!(config.jefe, i + 1 == total);
+                // ser dodecaedros. En el último solo está el jefe, con las torres, que salen en todos.
+                assert_eq!((config.jefe, f), (i + 1 == total, 4));
                 assert!(
                     if config.jefe {
-                        cuantos == 0
+                        cuantos == f
                     } else {
                         cuantos > antes || mapa == "levels/default/mapa6.txt"
                     },

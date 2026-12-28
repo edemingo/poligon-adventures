@@ -36,10 +36,10 @@ El tamaño va en huecos. Cada bloque alto tiene una rampa para subir a él, de 3
 
 ## Enemigos
 
-| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Ortoedros | Total |
+| Nivel | Tetraedros | Hexaedros | Octaedros | Dodecaedros | Dodecaedros estrellados | Torres | Total |
 |---|---|---|---|---|---|---|---|
-| 1 | 7 | 7 | 5 | 3 | 0 | 0 | 22 |
-| 2 | 7 | 7 | 6 | 3 | 0 | 0 | 23 |
+| 1 | 7 | 7 | 5 | 3 | 0 | 4 | 26 |
+| 2 | 7 | 7 | 6 | 3 | 0 | 4 | 27 |
 | 3 | 7 | 8 | 6 | 4 | 0 | 4 | 29 |
 | 4 | 8 | 8 | 6 | 4 | 0 | 4 | 30 |
 | 5 | 8 | 9 | 7 | 4 | 0 | 4 | 32 |
@@ -48,10 +48,13 @@ El tamaño va en huecos. Cada bloque alto tiene una rampa para subir a él, de 3
 | 8 | 9 | 7 | 9 | 8 | 1 | 4 | 38 |
 | 9 | 10 | 6 | 9 | 10 | 2 | 4 | 41 |
 | 10 | 10 | 6 | 10 | 12 | 3 | 4 | 45 |
-| 11 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 11 | 0 | 0 | 0 | 0 | 0 | 4 | 4 |
 
-En el 11 solo está el jefe: aguanta 100 disparos normales, o 10 del cañón, y cada uno de los suyos
-quita 5 caras.
+Las Torres, u ortoedros, salen siempre: son 4 en todos los niveles. No las dicen los mapas, sino
+`icosaedro.conf`, con `ortoedros` y `dureza-ortoedros`.
+
+En el 11 están el jefe y las Torres. El jefe aguanta 100 disparos normales, o 10 del cañón, y cada uno de
+los suyos quita 5 caras. Basta con destruirlo a él: las Torres que queden caen a la vez.
 
 | Enemigo | Color | Disparos para eliminarlo | Caras que quita | Qué hace |
 |---|---|---|---|---|
@@ -60,7 +63,7 @@ quita 5 caras.
 | Octaedro | Amarillo | 5 | 1 | Patrulla todo el mapa y persigue |
 | Dodecaedro | Rojo | 7 | 2 | Patrulla todo el mapa. No dispara: si te ve se lanza contra ti, y cada golpe te aparta |
 | Dodecaedro estrellado | Morado | 7 | 3 | Sabe siempre dónde estás y va a por ti |
-| Ortoedro | Gris azulado | 43 | 2 | Una torre enorme que vigila desde fuera del laberinto, una por lado. Va y viene, y cada 1,2 segundos dispara a quien ve con el cañón que lleva encima |
+| Ortoedro, o Torre | Gris azulado | 43 | 2 | Una torre enorme que vigila desde fuera del laberinto, una por lado. Va y viene, y cada 1,2 segundos dispara a quien ve con el cañón que lleva encima |
 
 Cómo reaccionan, y todo lo demás: [MANUAL.md](../../MANUAL.md).
 
