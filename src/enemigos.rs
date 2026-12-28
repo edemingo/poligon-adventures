@@ -497,6 +497,13 @@ impl Enemigo {
         Some(1)
     }
 
+    /// El daño que lleva, de 0 a 1: cuenta también los impactos que no han llegado a quitarle una cara.
+    pub fn danado(&self) -> f32 {
+        let (solido, dureza) = (&self.cuerpo.solido, self.dureza.unwrap_or(1));
+        let lleva = (solido.total() - solido.quedan()) * dureza + self.golpes;
+        (lleva as f32 / (solido.total() * dureza) as f32).min(1.0)
+    }
+
     /// Lo que hace una torre: va y viene por su lado, y si ve al jugador le apunta el cañón. Devuelve si
     /// dispara.
     fn vigilar(&mut self, segundos: f32, tablero: &Tablero, jugador: Option<Jugador>) -> bool {

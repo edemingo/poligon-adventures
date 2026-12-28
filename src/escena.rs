@@ -4,13 +4,13 @@ use crate::armas::{Arma, Premio};
 use crate::atencion::{Atencion, Senal};
 use crate::config::Config;
 use crate::cuerpo::Cuerpo;
-use crate::enemigos::se_ven;
+use crate::enemigos::{Enemigo, se_ven};
 use crate::huella::Ventana;
 use crate::jefe::Jefe;
 use crate::mates::*;
 use crate::mundo::{self, ALTURA_DIANA, Mira, Mundo, RADIO, RADIO_DIANA};
 use crate::tablero::{Cuadro, Tablero};
-use crate::torre::{CABEZA, CANON};
+use crate::torre::{CABEZA, CANON, Torre};
 use eframe::egui::{self, Pos2, Rect, vec2};
 use eframe::egui_glow::{CallbackFn, ShaderVersion};
 use eframe::glow::{self, HasContext};
@@ -211,6 +211,8 @@ struct Malla(Vec<f32>);
 
 const PARTES: [i32; 4] = [3, 3, 4, 3];
 const POR_VERTICE: usize = 13;
+/// Dónde va la opacidad de un vértice.
+const OPACIDAD: usize = 9;
 
 /// Qué tipo de superficie es, en el extra de la malla sólida.
 const LISA: V3 = [0.0; 3];
@@ -223,12 +225,13 @@ const FRANJA: f32 = 0.32;
 const ESQUINAS: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 /// Lo mismo, si solo es un borde el lado que no toca a la primera esquina.
 const BORDE: [V3; 3] = [[1.0; 3], [0.0, 1.0, 1.0], [0.0, 1.0, 1.0]];
-/// Y lo mismo, si no lo es ninguno.
-const SIN_BORDE: [V3; 3] = [[1.0; 3]; 3];
 /// El cañón de las torres, siempre rojo para que se vea a quién apunta.
 const COLOR_CANON: V3 = [0.95, 0.35, 0.25];
 /// Se suma al brillo de una cara que se ha perdido: se pinta oscura.
 const PERDIDA: f32 = 2.0;
+/// En las torres, en vez del daño: lo que es macizo, y los filos, que no tienen sombra.
+const MACIZO: f32 = 2.0;
+const FILOS: f32 = 3.0;
 
 fn rgb(color: u32) -> V3 {
     let [_, r, g, b] = color.to_be_bytes().map(|c| c as f32 / 255.0);
@@ -866,38 +869,55 @@ fn poner_cuerpo(malla: &mut Malla, cuerpo: &Cuerpo, color: V3, brillo: f32) {
         let brillo = if t.viva { brillo } else { brillo + PERDIDA };
         malla.triangulo(t.esquinas, color, brillo, bordes);
     }
-    if let Some(torre) = &cuerpo.torre {
-        poner_canon(malla, cuerpo.cabeza(), torre.canon, color, brillo);
-    }
 }
 
-/// La cabeza de una torre y su cañón, que apunta hacia donde sea.
-fn poner_canon(malla: &mut Malla, centro: V3, hacia: V3, color: V3, brillo: f32) {
-    const LADOS: usize = 12;
-    const GRUESO: f32 = 0.42;
-    let esquina = |signos: V3| suma(centro, [0, 1, 2].map(|i| CABEZA[i] * signos[i]));
-    let color = suma(por(color, 0.7), [0.3; 3]);
+/// Una torre: un bloque de una pieza, con la cabeza y el cañón, que apunta hacia donde sea.
+fn poner_torre(malla: &mut Malla, cuerpo: &Cuerpo, torre: &Torre, color: V3, dano: f32) {
+    poner_bloque(malla, cuerpo.centro(), torre.medios(), color, dano);
+    poner_bloque(malla, cuerpo.cabeza(), CABEZA, color, dano);
+    poner_canon(malla, cuerpo.cabeza(), torre.canon);
+}
+
+/// Una caja con los filos marcados. En el extra va cada punto respecto al centro, para las grietas.
+fn poner_bloque(malla: &mut Malla, centro: V3, medios: V3, color: V3, dano: f32) {
+    const FILO: f32 = 0.03;
+    let claro = suma(por(color, 0.5), [0.45; 3]);
     for eje in 0..3 {
+        let [a, b] = [(eje + 1) % 3, (eje + 2) % 3];
         for signo in [-1.0, 1.0] {
-            let punto = |a: f32, b: f32| {
-                let mut p = [signo; 3];
-                (p[(eje + 1) % 3], p[(eje + 2) % 3]) = (a * signo, b);
-                esquina(p)
-            };
-            let borde = [
-                punto(-1.0, -1.0),
-                punto(1.0, -1.0),
-                punto(1.0, 1.0),
-                punto(-1.0, 1.0),
-            ];
-            let mut medio = [0.0; 3];
-            medio[eje] = signo;
-            for i in 0..4 {
-                let cara = [esquina(medio), borde[i], borde[(i + 1) % 4]];
-                malla.triangulo(cara, color, brillo, BORDE);
+            let mut normal = [0.0; 3];
+            normal[eje] = signo;
+            for (u, v) in [(-1, -1), (1, -1), (1, 1), (-1, -1), (1, 1), (-1, 1)] {
+                let mut punto = [0.0; 3];
+                punto[eje] = signo * medios[eje];
+                punto[a] = signo * u as f32 * medios[a];
+                punto[b] = v as f32 * medios[b];
+                malla.vertice(suma(centro, punto), normal, color, dano, punto);
             }
         }
     }
+    // Después de las caras, que así tapan a los filos de detrás.
+    for eje in 0..3 {
+        let [a, b] = [(eje + 1) % 3, (eje + 2) % 3];
+        for (u, v) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            let mut filo = centro;
+            filo[a] += u * medios[a];
+            filo[b] += v * medios[b];
+            let mut medio = [FILO; 3];
+            medio[eje] += medios[eje];
+            let desde = malla.0.len();
+            malla.caja(resta(filo, medio), suma(filo, medio), claro, Some(LISA));
+            for vertice in malla.0[desde..].chunks_exact_mut(POR_VERTICE) {
+                vertice[OPACIDAD] = FILOS;
+            }
+        }
+    }
+}
+
+/// El cañón de una torre.
+fn poner_canon(malla: &mut Malla, centro: V3, hacia: V3) {
+    const LADOS: usize = 12;
+    const GRUESO: f32 = 0.42;
     let lado = unitario(vectorial([0.0, 1.0, 0.0], hacia));
     let alto = vectorial(hacia, lado);
     let aro = |lejos: f32, i: usize| {
@@ -914,9 +934,23 @@ fn poner_canon(malla: &mut Malla, centro: V3, hacia: V3, color: V3, brillo: f32)
             aro(CANON, i),
         ];
         for cara in [[a, b, c], [a, c, d], [punta, d, c]] {
-            malla.triangulo(cara, COLOR_CANON, brillo, SIN_BORDE);
+            malla.triangulo(cara, COLOR_CANON, MACIZO, [LISA; 3]);
         }
     }
+}
+
+/// Las torres. Lo más lejano va primero.
+fn malla_torres(mundo: &Mundo, camara: &Camara) -> Malla {
+    let lejos = |e: &Enemigo| largo(resta(e.cuerpo.centro(), camara.ojo));
+    let mut torres: Vec<_> = (mundo.enemigos.iter())
+        .filter_map(|e| Some((e, e.cuerpo.torre.as_ref()?)))
+        .collect();
+    torres.sort_by(|(a, _), (b, _)| lejos(b).total_cmp(&lejos(a)));
+    let mut malla = Malla::default();
+    for (e, torre) in torres {
+        poner_torre(&mut malla, &e.cuerpo, torre, rgb(e.color), e.danado());
+    }
+    malla
 }
 
 /// Todo lo que es de cristal: el icosaedro y los enemigos. Lo más lejano va primero.
@@ -932,7 +966,7 @@ fn malla_cristal(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
             poner_cuerpo(malla, &mundo.cuerpo, color, mundo.brillo());
         });
     }
-    for e in &mundo.enemigos {
+    for e in mundo.enemigos.iter().filter(|e| !e.tipo.vigila()) {
         let centro = e.cuerpo.centro();
         poner(centro, &|malla| {
             poner_cuerpo(malla, &e.cuerpo, rgb(e.color), e.brillo());
@@ -967,20 +1001,18 @@ fn malla_luz(mundo: &Mundo, camara: &Camara, color: V3) -> Malla {
     let (mut senales, mut bocas) = (Vec::new(), Vec::new());
     for e in &mundo.enemigos {
         // El resplandor se vería a través de los muros, y los delataría.
-        let centros = e.cuerpo.centros();
-        let (brillo, halo) = if e.tipo.vigila() {
-            // Se enciende según se acerca su disparo.
-            let boca = e.cuerpo.boca();
-            if se_ven(&mundo.tablero, camara.ojo, boca) {
-                bocas.push((boca, e.brillo()));
-            }
-            (0.35, 5.0)
+        let vigila = e.tipo.vigila();
+        let centro = if vigila {
+            e.cuerpo.boca()
         } else {
-            (0.7, 2.6)
+            e.cuerpo.centro()
         };
-        for centro in &centros {
-            if se_ven(&mundo.tablero, camara.ojo, *centro) {
-                cuerpo(*centro, rgb(e.color), brillo * e.brillo(), halo);
+        if se_ven(&mundo.tablero, camara.ojo, centro) {
+            if vigila {
+                // Se enciende según se acerca su disparo.
+                bocas.push((centro, e.brillo()));
+            } else {
+                cuerpo(centro, rgb(e.color), 0.7 * e.brillo(), 2.6);
             }
         }
         if se_ven(&mundo.tablero, camara.ojo, e.cuerpo.cabeza()) {
@@ -1147,6 +1179,39 @@ vec4 resplandor(highp sampler2D textura, ivec2 desde) {
     return vec4(luz.rgb / max(luz.a, 1e-4), luz.a);
 }
 
+// Las grietas de una torre en un punto de una cara: 1 en la raja, y menos en el resplandor de al lado.
+// Son los limites entre celdas al azar. Con mas dano hay mas, y son mas anchas y brillantes.
+float grieta(vec2 p, float dano) {
+    p += 0.18 * vec2(sin(p.y * 5.0), sin(p.x * 6.0));
+    vec2 celda = floor(p);
+    float cerca = 9.0;
+    float otra = 9.0;
+    float suerte = 0.0;
+    float la_otra = 0.0;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+        vec2 c = celda + vec2(i, j);
+        vec2 azar = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5);
+        float d = distance(p, c + azar);
+        if (d < cerca) {
+            otra = cerca;
+            la_otra = suerte;
+            cerca = d;
+            suerte = azar.x;
+        } else if (d < otra) {
+            otra = d;
+            la_otra = azar.x;
+        }
+    }
+    float hasta = otra - cerca;
+    // La misma para los dos lados de cada raja.
+    float media = 0.5 * (suerte + la_otra);
+    float sale = smoothstep(media - 0.08, media + 0.08, 0.15 + 1.1 * dano);
+    float ancho = 0.02 + 0.10 * dano;
+    float raja = 1.0 - smoothstep(ancho * 0.5, ancho + 0.01 + min(fwidth(hasta), 0.2), hasta);
+    float brilla = 0.55 * dano * exp(-hasta * 7.0);
+    return sale * max(raja * (0.75 + 0.25 * dano), brilla);
+}
+
 void main() {
     if (u_modo == 2) {
         float r = 1.0 - clamp(length(v_extra.xy), 0.0, 1.0);
@@ -1155,6 +1220,19 @@ void main() {
     }
     vec3 normal = normalize(v_normal);
     vec3 mirada = normalize(u_ojo - v_sitio);
+    if (u_modo == 3) {
+        // Las torres: los filos, el canon y el bloque, que se agrieta entero segun el dano.
+        float claro = 0.5 + 0.5 * dot(normal, normalize(vec3(0.35, 1.0, 0.55)));
+        if (v_color.a > 1.5) {
+            f_color = vec4(v_color.rgb * (v_color.a > 2.5 ? 1.0 : 0.45 + 0.6 * claro), 1.0);
+            return;
+        }
+        vec2 p = abs(normal.x) > 0.5 ? v_extra.zy : abs(normal.y) > 0.5 ? v_extra.xz : v_extra.xy;
+        float raja = grieta(p * 0.9 + normal.xz * 7.3, v_color.a) * step(0.001, v_color.a);
+        vec3 color = v_color.rgb * (0.5 + 0.2 * claro) * (1.0 - 0.35 * v_color.a);
+        f_color = vec4(mix(color, vec3(1.0, 0.45, 0.15), raja), max(0.62, raja));
+        return;
+    }
     if (u_modo == 1) {
         // Cristal: la luz de dentro sale por las caras segun la carga que queda.
         float frontal = abs(dot(normal, mirada));
@@ -1324,6 +1402,7 @@ struct Imagen {
     ojo: V3,
     dianas: Malla,
     descarga: Malla,
+    torres: Malla,
     cristal: Malla,
     luz: Malla,
     luces: [f32; LUCES * 4],
@@ -1485,10 +1564,21 @@ impl Pintor {
             self.movil.cargar(gl, &imagen.dianas);
             self.movil.dibujar(gl);
 
-            // Las caras de detrás del cristal, la luz de dentro y las caras de delante.
-            gl.depth_mask(false);
+            // Las torres: transparentes, pero de ellas solo se ve lo de delante.
+            modo(3);
             gl.enable(glow::BLEND);
             gl.blend_equation(glow::FUNC_ADD);
+            gl.blend_func_separate(
+                glow::SRC_ALPHA,
+                glow::ONE_MINUS_SRC_ALPHA,
+                glow::ZERO,
+                glow::ONE,
+            );
+            self.movil.cargar(gl, &imagen.torres);
+            self.movil.dibujar(gl);
+
+            // Las caras de detrás del cristal, la luz de dentro y las caras de delante.
+            gl.depth_mask(false);
             self.movil.cargar(gl, &imagen.cristal);
             let cristal = |caras| {
                 modo(1);
@@ -1622,6 +1712,7 @@ impl Escena {
             ojo: camara.ojo,
             dianas: malla_dianas(mundo, camara.ojo, self.color_dianas),
             descarga: malla_descarga(mundo, camara, self.color),
+            torres: malla_torres(mundo, camara),
             cristal: malla_cristal(mundo, camara, self.color),
             luz: malla_luz(mundo, camara, self.color),
             luces,
@@ -1652,20 +1743,38 @@ mod tests {
         max: pos2(1280.0, 720.0),
     };
 
+    /// El volumen que encierra una malla: solo es positivo si sus caras miran hacia fuera.
+    fn volumen(malla: &Malla) -> f32 {
+        let caras = malla.0.chunks_exact(POR_VERTICE * 3);
+        let trozo = |c: &[f32]| {
+            let [a, b, d] = [0, 1, 2].map(|i| {
+                let v = &c[i * POR_VERTICE..];
+                [v[0], v[1], v[2]]
+            });
+            escalar(a, vectorial(b, d)) / 6.0
+        };
+        caras.map(trozo).sum()
+    }
+
+    #[test]
+    fn el_bloque_de_una_torre_es_de_una_pieza_y_mira_hacia_fuera() {
+        for medios in [[1.32, 5.58, 1.14], CABEZA] {
+            let mut malla = Malla::default();
+            poner_bloque(&mut malla, [0.0; 3], medios, [1.0; 3], 0.5);
+            // Dos triángulos por cara, y nada más que los filos aparte.
+            let (bloque, filos) = malla.0.split_at(12 * 3 * POR_VERTICE);
+            let lleno = 8.0 * medios.iter().product::<f32>();
+            assert!((volumen(&Malla(bloque.to_vec())) / lleno - 1.0).abs() < 1e-3);
+            assert!(bloque.chunks(POR_VERTICE).all(|v| v[OPACIDAD] == 0.5));
+            assert!(filos.chunks(POR_VERTICE).all(|v| v[OPACIDAD] == FILOS));
+        }
+        let mut canon = Malla::default();
+        poner_canon(&mut canon, [0.0; 3], unitario([0.3, -0.5, 0.8]));
+        assert!(volumen(&canon) > 1.0);
+    }
+
     #[test]
     fn las_senales_miran_hacia_fuera_y_se_van() {
-        // El volumen que encierra una malla: solo es positivo si sus caras miran hacia fuera.
-        let volumen = |malla: &Malla| {
-            let caras = malla.0.chunks_exact(POR_VERTICE * 3);
-            let trozo = |c: &[f32]| {
-                let [a, b, d] = [0, 1, 2].map(|i| {
-                    let v = &c[i * POR_VERTICE..];
-                    [v[0], v[1], v[2]]
-                });
-                escalar(a, vectorial(b, d)) / 6.0
-            };
-            caras.map(trozo).sum::<f32>()
-        };
         let mut atencion = Atencion::NINGUNA;
         for (segundos, ve, se_ve) in [
             (0.5, true, true),

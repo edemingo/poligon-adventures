@@ -58,6 +58,15 @@ impl Torre {
         (torre, sitio)
     }
 
+    /// Lo que mide desde el centro hasta cada lado, según hacia dónde esté puesta.
+    pub fn medios(&self) -> V3 {
+        let mut medios = [MEDIO_ANCHO, ALTO / 2.0, MEDIO_FONDO];
+        if self.eje() == 1 {
+            medios.reverse();
+        }
+        medios
+    }
+
     /// El eje por el que va y viene.
     pub fn eje(&self) -> usize {
         self.lado / 2

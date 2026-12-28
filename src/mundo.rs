@@ -3302,6 +3302,12 @@ mod tests {
                 assert_eq!(m.enemigos.len(), 1, "{tiro}");
                 let quedan = m.enemigos[0].cuerpo.solido.quedan();
                 assert_eq!(quedan, 14 - tiro / 3);
+                // Cada impacto lo agrieta un poco más.
+                let danado = m.enemigos[0].danado();
+                assert!(
+                    (danado - tiro as f32 / 42.0).abs() < 1e-4,
+                    "{tiro} {danado}"
+                );
                 // De abajo arriba, y también al cañón.
                 let c = &m.enemigos[0].cuerpo;
                 let alto = ALTURA + 0.4 + (tiro % 8) as f32 * 1.6;

@@ -2,7 +2,7 @@
 
 use crate::mates::*;
 use crate::solido::{Solido, Triangulo};
-use crate::torre::{ALTO, ALTURA, CABEZA, CANON, MEDIO_ANCHO, MEDIO_FONDO, Torre};
+use crate::torre::{ALTO, ALTURA, CABEZA, CANON, Torre};
 
 /// Altura del salto, en huecos, y segundos que dura.
 const ALTURA_SALTO: f32 = 0.6;
@@ -136,11 +136,7 @@ impl Cuerpo {
             let d = resta(punto, centro);
             (0..3).all(|i| d[i].abs() < medios[i] + margen)
         };
-        let mut medios = [MEDIO_ANCHO, ALTO / 2.0, MEDIO_FONDO];
-        if torre.eje() == 1 {
-            medios.reverse();
-        }
-        dentro(self.centro(), medios) || dentro(self.cabeza(), CABEZA)
+        dentro(self.centro(), torre.medios()) || dentro(self.cabeza(), CABEZA)
     }
 
     /// Pierde la cara que recibe un impacto: viene de una dirección y le ha dado en un punto.

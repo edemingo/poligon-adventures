@@ -308,10 +308,14 @@ más rápido. Un muro largo lo cruzan; una esquina la doblan.
 - Si le das sin que te vea, se pone en alerta y ve mucho más lejos: te buscará aunque estés en el centro.
 - Es el más duro: hacen falta 3 disparos normales para quitarle cada cara (`dureza-ortoedros`), y no
   le afecta `dano`. Con sus 14 caras aguanta 42, y cae con uno más. Un disparo del cañón vale por 10.
-  Se le puede dar en cualquier parte, también en su cañón, y pierde la cara más cercana.
+  Se le puede dar en cualquier parte, también en su cañón.
+- Sus caras no se apagan: es un bloque de una pieza y se agrieta entero. Cuantas más grietas naranjas tiene, y
+  más anchas y brillantes, menos le queda.
 - Para superar el nivel hay que destruirlos todos.
 
 ![Un ortoedro dispara al icosaedro desde fuera del laberinto](capturas/andanada.jpg)
+
+![El mismo ortoedro entero, con un cuarto del daño, a la mitad y a punto de caer](capturas/grietas.jpg)
 
 Para hacerlo más fácil o más difícil, en `icosaedro.conf`:
 
