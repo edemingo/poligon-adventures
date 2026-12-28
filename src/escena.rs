@@ -943,17 +943,6 @@ vec4 cuadrito(highp sampler2D textura, ivec2 desde) {
     return texelFetch(textura, c, 0);
 }
 
-// Blanco en el centro, despues azul y al final naranja. Devuelve tambien cuanto se nota.
-vec4 huella() {
-    float luz = cuadrito(u_huella, u_huella_desde).a;
-    float azul = smoothstep(0.20, 0.36, luz);
-    vec3 color = mix(vec3(1.0, 0.50, 0.08), vec3(0.10, 0.42, 1.0), azul);
-    // A medias saldria gris: se aviva.
-    color += azul * (1.0 - azul) * vec3(0.45, 0.15, 0.10);
-    color = mix(color, vec3(1.0), smoothstep(0.46, 0.74, luz));
-    return vec4(color, smoothstep(0.0, 0.24, luz) * (0.74 + 0.18 * luz));
-}
-
 void main() {
     if (u_modo == 2) {
         float r = 1.0 - clamp(length(v_extra.xy), 0.0, 1.0);
@@ -1004,7 +993,7 @@ void main() {
         if (u_luces[i].w <= 0.0) continue;
         vec3 hasta = u_luces[i].xyz - v_sitio;
         float d2 = dot(hasta, hasta);
-        // En el suelo, la del icosaedro es la de su huella: la verde le cambiaria los colores.
+        // En el suelo, la del icosaedro es la de su huella.
         if (i == 0 && v_extra.x > 0.5) continue;
         float cara = 0.25 + 0.75 * max(dot(normal, hasta) / sqrt(d2 + 1e-4), 0.0);
         if (dot(normal, hasta) <= 0.0) cara = 0.0;
@@ -1012,13 +1001,14 @@ void main() {
     }
     if (v_extra.x > 0.5) {
         // Las lineas quedan algo mas oscuras, para que se distinga cada cuadro.
-        vec4 brilla = huella();
+        vec4 propia = cuadrito(u_huella, u_huella_desde);
         float linea = cuadricula(v_sitio.xz * u_cuadritos, 0.05);
         // La de los enemigos, mas floja y por debajo.
         vec4 suya = cuadrito(u_suya, u_suya_desde);
         float fuerza = 0.60 * smoothstep(0.0, 0.85, suya.a);
         total = mix(total, suya.rgb * (1.0 - 0.45 * linea), fuerza);
-        total = mix(total, brilla.rgb * (1.0 - 0.45 * linea), brilla.a);
+        fuerza = 0.85 * smoothstep(0.0, 0.85, propia.a);
+        total = mix(total, propia.rgb * (1.0 - 0.45 * linea), fuerza);
     }
     if (u_foco.w > 0.0) {
         vec3 hasta = u_foco.xyz - v_sitio;

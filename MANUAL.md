@@ -26,9 +26,8 @@ En la versión para repartir, se abre `ICO-Adventures.AppImage`.
 
 ## La luz del suelo
 
-El icosaedro enciende los cuadros del suelo que tiene alrededor, hasta a 2 huecos: blancos en el
-centro, luego azules y al final naranjas, cada vez con menos fuerza. Al irse se van apagando en poco más de
-un segundo y dejan una estela. Es solo un adorno: los enemigos no la siguen.
+El icosaedro enciende con su color los cuadros del suelo que tiene justo alrededor, con menos fuerza
+cuanto más lejos. Al irse se van apagando en poco más de un segundo y dejan una estela. Es solo un adorno: los enemigos no la siguen.
 
 - Los enemigos también lo encienden, cada uno con su color, a 1 hueco y más flojo. Su estela tarda en
   borrarse algo menos de dos segundos: por ella se sabe quién acaba de pasar. El jefe, que vuela, no.

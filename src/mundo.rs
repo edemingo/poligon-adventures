@@ -48,7 +48,7 @@ const PRIMER_PASO: f32 = 0.1;
 const ROZA: f32 = 1.3;
 /// Huecos a los que llega la luz del icosaedro en el suelo y la de un enemigo, y lo lejos que tiene
 /// que estar este para que no se dibuje.
-const HUELLA: f32 = 2.1;
+const HUELLA: f32 = 0.66;
 const HUELLA_ENEMIGOS: f32 = 1.15;
 const HUELLAS_LEJOS: f32 = 18.0;
 /// Segundos entre dos pasos de un enemigo como poco, los huecos a los que se oyen y de cuántos a la
