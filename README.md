@@ -5,6 +5,8 @@
 Juego en 3D para Linux, hecho en Rust con IA: un icosaedro de cristal que rueda sobre sus
 caras y dispara hacia el punto de mira.
 
+![Un combate: un octaedro y un hexaedro atacan al icosaedro](capturas/combate.jpg)
+
 Para jugar sin compilarlo, descarga el `.tar.gz` de la
 [última versión](https://github.com/edemingo/poligon-adventures/releases/latest), descomprímelo y abre
 `ICO-Adventures.AppImage`. Necesita Ubuntu 26.04 o un Linux de 64 bits igual de reciente (glibc 2.43).
