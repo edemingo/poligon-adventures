@@ -34,3 +34,4 @@ Escenas exactas de las capturas del manual (mejor de una en una: a la vez repite
 - miras: `QUIETOS=1 YO=0,-3.6 ESCENA="dode 0 -5.2"`, `--AllWeapons 1`, tecla 2 a 4; recorte `160x120+560+226`, al 200 %, montadas en fila.
 
 Para enseñar un efecto del icosaedro frenado sin combate: en la copia, que `Mundo::frenado` devuelva siempre `Some((1.5, 2.0))`.
+- zona (1280x720): `ESCENA="octa 0 -30"`, `$I;3 raton 0 60;3.4 foto a;3.5 tecla S 1;4.0 foto b;4.3 foto c;4.8 fin`, `I` a 2.4, 2.6 y 2.8; recorte `400x375+440+200`, a 318x300 y en fila. En ayudas, la foto a los 4.6: giran y antes salen de canto.

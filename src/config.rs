@@ -83,13 +83,14 @@ pub struct Config {
     pub color_obstaculos: u32,
     pub color_dianas: u32,
     pub color_zona: u32,
-    pub color_zona_trazos: u32,
     /// Veces que se puede volver a empezar, contando la primera.
     pub vidas: usize,
     /// Huecos que alcanza el radar; 0, sin él.
     pub radar: f32,
-    /// Lado de la zona segura de la salida, en veces lo que mide el icosaedro; 0, sin ella.
+    /// Ancho de la zona segura de la salida, en veces lo que mide el icosaedro; 0, sin ella. Y los
+    /// segundos que tarda en borrarse al abandonarla.
     pub zona_segura: f32,
+    pub borrado_zona: f32,
     /// Segundos quieto y sin recibir daño para empezar a recuperar caras, y los que tarda
     /// cada una.
     pub espera_curacion: f32,
@@ -190,7 +191,6 @@ impl Default for Config {
             color_obstaculos: 0xC79A5B,
             color_dianas: 0xF38B47,
             color_zona: 0xFDD835,
-            color_zona_trazos: 0xE53935,
             vidas: 3,
             radar: 20.0,
             ayudas: 4,
@@ -206,6 +206,7 @@ impl Default for Config {
             cadencia_canon: 1.0,
             potencia_canon: 10,
             zona_segura: 1.95,
+            borrado_zona: 1.0,
             espera_curacion: 5.0,
             ritmo_curacion: 2.0,
             clases: TIPOS.map(|tipo| {
@@ -318,8 +319,9 @@ impl Config {
             "zona-segura" => self.zona_segura = numero(nombre, valor, 0.0..=10.0)?,
             "espera-curacion" => self.espera_curacion = numero(nombre, valor, 0.0..=600.0)?,
             "ritmo-curacion" => self.ritmo_curacion = numero(nombre, valor, 0.1..=600.0)?,
+            "borrado-zona" => self.borrado_zona = numero(nombre, valor, 0.0..=10.0)?,
             "color-zona" => self.color_zona = color(valor)?,
-            "color-zona-trazos" => self.color_zona_trazos = color(valor)?,
+            "color-zona-trazos" => drop(color(valor)?),
             "radar" => self.radar = numero(nombre, valor, 0.0..=100.0)?,
             "vidas" => self.vidas = numero(nombre, valor, 1..=99)?,
             "atacantes" => self.atacantes = numero(nombre, valor, 0..=300)?,

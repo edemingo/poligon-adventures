@@ -250,6 +250,8 @@ pub struct Mundo {
     frenado: f32,
     /// Si lo han dejado parado y aún no se le ha pasado del todo: hasta entonces no lo frenan más.
     paralizado: bool,
+    /// Lo que se ve de la zona segura, de 0 a 1: al abandonarla se va borrando.
+    zona: f32,
     /// Hacia dónde lo está apartando un golpe, en huecos por segundo, y los segundos que le quedan.
     empujado: ([f32; 2], f32),
     /// Disparos que quedan, con decimales.
@@ -336,6 +338,7 @@ impl Mundo {
             freno: 0.0,
             frenado: 0.0,
             paralizado: false,
+            zona: 1.0,
             empujado: ([0.0; 2], 0.0),
             energia: capacidad,
             capacidad,
@@ -421,6 +424,12 @@ impl Mundo {
         self.eliminado.is_none()
     }
 
+    /// El centro de la zona segura, su radio y lo que se ve de ella, de 0 a 1.
+    pub fn zona(&self) -> [f32; 4] {
+        let [x, z] = self.tablero.inicio();
+        [x, z, RADIO * self.config.zona_segura, self.zona]
+    }
+
     /// Si está en la zona segura: ni lo ven ni lo alcanzan.
     pub fn a_salvo(&self) -> bool {
         self.tablero.a_salvo(self.cuerpo.sitio, 0.0)
@@ -463,11 +472,18 @@ impl Mundo {
         } else {
             self.saltar(segundos, ordenes.saltar);
             self.mover(segundos, ordenes);
+            if !self.a_salvo() {
+                // Al abandonar la zona segura, ya no protege: no se puede volver a ella.
+                self.tablero.radio_seguro = 0.0;
+            }
             self.pisar();
             self.recoger();
             self.cambiar_arma(ordenes);
             self.disparar(segundos, ordenes);
             self.curar(segundos, ordenes);
+        }
+        if self.tablero.radio_seguro == 0.0 {
+            self.zona = (self.zona - segundos / self.config.borrado_zona.max(1e-3)).max(0.0);
         }
         self.sacar_ayudas(segundos);
         self.mover_enemigos(segundos);
@@ -521,6 +537,16 @@ impl Mundo {
         self.quieto = 0.0;
         self.energia = self.capacidad;
         (self.espera, self.quiere_saltar, self.quiere_disparar) = (0.0, 0.0, 0.0);
+        // Vuelve a estar protegido, y quien estuviera ahí se aparta.
+        self.zona = 1.0;
+        self.tablero.radio_seguro = RADIO * self.config.zona_segura;
+        for i in 0..self.enemigos.len() {
+            let otros: Vec<_> = (self.enemigos.iter().enumerate())
+                .filter(|(j, _)| *j != i)
+                .flat_map(|(_, e)| e.cuerpo.estorbos())
+                .collect();
+            self.enemigos[i].despejar(&self.tablero, &otros);
+        }
     }
 
     fn saltar(&mut self, segundos: f32, pide: bool) {
@@ -2228,11 +2254,11 @@ mod tests {
         pasar(&mut m, 2.0, Ordenes::default());
         assert_eq!(m.cuerpo.solido.quedan(), 10);
         // En la zona segura no lo encuentra.
-        m.tablero.medio_seguro = 1.0;
+        m.tablero.radio_seguro = 1.0;
         pasar(&mut m, 5.0, Ordenes::default());
         assert!(m.cuerpo.solido.quedan() >= 10 && !m.jefe.as_ref().unwrap().ve);
         // El cañón le quita diez de vida, y nueve más lo dejan casi vencido.
-        m.tablero.medio_seguro = 0.0;
+        m.tablero.radio_seguro = 0.0;
         m.arsenal.recoger(Arma::Canon, 20);
         let mut tiros = 0;
         while let Some(jefe) = &m.jefe {
@@ -2395,7 +2421,7 @@ mod tests {
             assert_eq!(alarmas(&mut m), 0, "{tipo:?}");
             assert_eq!(senal(&m), Some(Senal::Ataca));
             // En la zona segura lo pierde: lo busca cinco segundos.
-            m.tablero.medio_seguro = 1.0;
+            m.tablero.radio_seguro = 1.0;
             pasar(&mut m, 1.0, Ordenes::default());
             assert_eq!(senal(&m), Some(Senal::Busca));
             pasar(&mut m, 3.9, Ordenes::default());
@@ -2403,7 +2429,7 @@ mod tests {
             pasar(&mut m, 0.3, Ordenes::default());
             assert_eq!(senal(&m), None);
             assert_eq!(alarmas(&mut m), 0);
-            m.tablero.medio_seguro = 0.0;
+            m.tablero.radio_seguro = 0.0;
             m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &m.config)];
             pasar(&mut m, 0.5, Ordenes::default());
             assert_eq!(alarmas(&mut m), 1);
@@ -3007,7 +3033,7 @@ mod tests {
                 let e = &m.enemigos[0].cuerpo;
                 assert!(e.pies > 0.8 || !m.tablero.a_salvo(e.sitio, CUERPO - 0.01));
             }
-            // Fuera lo ven. Si vuelve a entrar, lo que ya venía se deshace en el borde.
+            // Fuera lo ven. Si se elimina y vuelve, lo que ya venía se deshace en el borde.
             m.enemigos = vec![Enemigo::new(tipo, [5.5, 1.5], &config)];
             m.cuerpo.sitio = [5.5, 4.6];
             // El que embiste no dispara: basta con que vaya hacia él.
@@ -3021,11 +3047,64 @@ mod tests {
             }
             assert!(m.enemigos[0].ve, "{tipo:?}");
             assert!(m.reloj < 30.0, "{tipo:?}");
-            m.cuerpo.sitio = [5.5, 5.5];
+            m.volver();
             pasar(&mut m, 2.0, Ordenes::default());
             assert!(!m.enemigos[0].ve && m.disparos.is_empty());
             assert_eq!(m.cuerpo.solido.quedan(), 20, "{tipo:?}");
             assert!(m.frenado().is_none());
+        }
+    }
+
+    #[test]
+    fn la_zona_segura_se_borra_al_abandonarla_y_vuelve_al_reaparecer() {
+        let config = Config {
+            columnas: 15,
+            filas: 15,
+            ..Config::default()
+        }
+        .sin_enemigos();
+        let mut m = Mundo::new(&config, Tablero::new(&config, Some("")).unwrap());
+        // Mientras no salga, ahí sigue.
+        pasar(&mut m, 5.0, Ordenes::default());
+        assert!(m.a_salvo() && m.zona()[3] == 1.0);
+        let anda = Ordenes {
+            mover: [0.0, 1.0],
+            ..Default::default()
+        };
+        while m.a_salvo() {
+            m.avanzar(DT, &anda);
+        }
+        // Se borra poco a poco, pero ya no protege: ni volviendo.
+        assert!(m.zona()[3] > 0.9);
+        pasar(&mut m, 0.5, Ordenes::default());
+        assert!((0.4..0.6).contains(&m.zona()[3]));
+        m.cuerpo.sitio = m.tablero.inicio();
+        assert!(!m.a_salvo() && m.tablero.cabe_en(m.cuerpo.sitio));
+        pasar(&mut m, 0.6, Ordenes::default());
+        assert_eq!(m.zona()[3], 0.0);
+        // Al reaparecer está entera, y quien estuviera en medio se ha apartado.
+        for tipo in TIPOS {
+            for sitio in [[7.5, 7.5], [8.1, 7.3]] {
+                m.enemigos = vec![
+                    Enemigo::new(tipo, sitio, &config),
+                    Enemigo::new(Tipo::Octaedro, [7.0, 7.9], &config),
+                ];
+                m.tablero.radio_seguro = 0.0;
+                m.volver();
+                assert!(m.a_salvo() && m.zona()[3] == 1.0);
+                for e in &m.enemigos {
+                    let sitios = e.cuerpo.sitios();
+                    assert!((sitios.iter()).all(|s| !m.tablero.a_salvo(*s, CUERPO - 0.01)));
+                    assert!(separacion(e.cuerpo.sitio, sitio) < 4.0);
+                }
+                let [a, b] = [0, 1].map(|i| m.enemigos[i].cuerpo.centro());
+                let cerca = m.enemigos[0].cuerpo.mas_cerca(b);
+                assert!(
+                    separacion([cerca[0], cerca[2]], [b[0], b[2]]) > 0.6,
+                    "{a:?} {b:?}"
+                );
+                pasar(&mut m, 1.0, Ordenes::default());
+            }
         }
     }
 

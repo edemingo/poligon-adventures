@@ -215,6 +215,8 @@ const POR_VERTICE: usize = 13;
 const LISA: V3 = [0.0; 3];
 const SUELO: V3 = [1.0, 0.0, 0.0];
 const PROPIA: V3 = [0.0, 1.0, 0.0];
+/// Lo que miden de ancho las franjas de la zona segura, y los huecos que hay entre ellas.
+const FRANJA: f32 = 0.32;
 
 /// En el cristal, lo lejos que está cada esquina de los tres lados: los bordes se marcan.
 const ESQUINAS: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -334,39 +336,6 @@ fn malla_tablero(config: &Config, tablero: &Tablero) -> Malla {
         rgb(config.color_suelo),
         Some(SUELO),
     );
-
-    // El borde de la zona segura, que se ve aunque no haya luz.
-    let ([x, z], medio) = (tablero.inicio(), tablero.medio_seguro);
-    if medio > 0.0 {
-        const GROSOR: f32 = 0.05;
-        const TRAZOS: usize = 6;
-        for (dx, dz, a, b) in [
-            (-1.0, 0.0, 0.0, medio),
-            (1.0, 0.0, 0.0, medio),
-            (0.0, -1.0, medio, 0.0),
-            (0.0, 1.0, medio, 0.0),
-        ] {
-            let (cx, cz) = (x + dx * medio, z + dz * medio);
-            let (a, b) = (a + GROSOR / 2.0, b + GROSOR / 2.0);
-            let (min, max) = ([cx - a, 0.0, cz - b], [cx + a, 0.015, cz + b]);
-            malla.caja(min, max, rgb(config.color_zona), Some(PROPIA));
-            // Encima, una línea discontinua igual de gruesa. Los trazos miden lo mismo que los
-            // huecos, y sobresalen una pizca para que no se mezclen los colores.
-            let largo = 2.0 * medio + GROSOR;
-            let trazo = largo / (2 * TRAZOS) as f32;
-            for i in 0..TRAZOS {
-                let desde = -largo / 2.0 + trazo * (2.0 * i as f32 + 0.5);
-                let (min, max) = if dx == 0.0 {
-                    let (min, max) = (min[2] - 0.001, max[2] + 0.001);
-                    ([x + desde, 0.0, min], [x + desde + trazo, 0.02, max])
-                } else {
-                    let (min, max) = (min[0] - 0.001, max[0] + 0.001);
-                    ([min, 0.0, z + desde], [max, 0.02, z + desde + trazo])
-                };
-                malla.caja(min, max, rgb(config.color_zona_trazos), Some(PROPIA));
-            }
-        }
-    }
 
     // Junta los cuadros iguales en rectángulos: primero a lo ancho y luego hacia abajo.
     let (w, h) = (tablero.ancho(), tablero.largo());
@@ -1067,6 +1036,9 @@ uniform vec4 u_sombra;
 uniform vec4 u_foco;
 uniform vec4 u_foco_rumbo;
 uniform vec3 u_foco_color;
+// La zona segura: centro, radio y lo que se ve de ella; y el color de sus franjas.
+uniform vec4 u_zona;
+uniform vec3 u_zona_color;
 // Altura de cada cuadro del tablero, y la mayor de todas.
 uniform highp sampler2D u_alturas;
 uniform float u_alto;
@@ -1169,6 +1141,16 @@ void main() {
         vec4 suya = resplandor(u_suya, u_suya_desde);
         total = mix(total, suya.rgb, 0.60 * smoothstep(0.0, 0.85, suya.a));
         total = mix(total, propia.rgb, 0.85 * smoothstep(0.0, 0.85, propia.a));
+        vec2 d = v_sitio.xz - u_zona.xy;
+        if (u_zona.w > 0.0 && v_sitio.y < 0.01) {
+            // Franjas oblicuas sin nada entre medias, con una en el centro. Se ven aunque no haya luz.
+            float fino = fwidth(length(d));
+            float dentro = 1.0 - smoothstep(u_zona.z - fino, u_zona.z + fino, length(d));
+            float cruza = abs(mod((d.x + d.y) * 0.7071 / FRANJA + 1.0, 2.0) - 1.0) - 0.5;
+            float ancho = fwidth((d.x + d.y) * 0.7071 / FRANJA);
+            float franja = 1.0 - smoothstep(-ancho, ancho, cruza);
+            total = mix(total, u_zona_color * (luz + 0.45), dentro * franja * u_zona.w);
+        }
     }
     if (u_foco.w > 0.0) {
         vec3 hasta = u_foco.xyz - v_sitio;
@@ -1255,7 +1237,7 @@ fn compilar(gl: &glow::Context) -> Result<glow::Program, String> {
             let shader = gl.create_shader(tipo)?;
             gl.shader_source(
                 shader,
-                &format!("{cabecera}#define LUCES {LUCES}\n{codigo}"),
+                &format!("{cabecera}#define LUCES {LUCES}\n#define FRANJA {FRANJA:?}\n{codigo}"),
             );
             gl.compile_shader(shader);
             if !gl.get_shader_compile_status(shader) {
@@ -1288,6 +1270,8 @@ struct Imagen {
     foco: [f32; 4],
     foco_rumbo: [f32; 4],
     foco_color: V3,
+    zona: [f32; 4],
+    zona_color: V3,
     /// La luz del icosaedro en el suelo y la de los enemigos.
     huellas: [Ventana; 2],
 }
@@ -1404,6 +1388,8 @@ impl Pintor {
             gl.uniform_4_f32_slice(u("u_foco").as_ref(), &imagen.foco);
             gl.uniform_4_f32_slice(u("u_foco_rumbo").as_ref(), &imagen.foco_rumbo);
             gl.uniform_3_f32_slice(u("u_foco_color").as_ref(), &imagen.foco_color);
+            gl.uniform_4_f32_slice(u("u_zona").as_ref(), &imagen.zona);
+            gl.uniform_3_f32_slice(u("u_zona_color").as_ref(), &imagen.zona_color);
             gl.uniform_1_f32(u("u_alto").as_ref(), self.alto);
             gl.uniform_1_i32(u("u_alturas").as_ref(), 1);
             let nombres = [("u_huella", "u_huella_desde"), ("u_suya", "u_suya_desde")];
@@ -1476,6 +1462,7 @@ pub struct Escena {
     pintor: Arc<Mutex<Pintor>>,
     color: V3,
     color_dianas: V3,
+    color_zona: V3,
 }
 
 impl Escena {
@@ -1499,6 +1486,7 @@ impl Escena {
             pintor: Arc::new(Mutex::new(pintor)),
             color: rgb(config.color),
             color_dianas: rgb(config.color_dianas),
+            color_zona: rgb(config.color_zona),
         })
     }
 
@@ -1512,6 +1500,7 @@ impl Escena {
         pintor.cuadritos = config.cuadritos as f32;
         self.color = rgb(config.color);
         self.color_dianas = rgb(config.color_dianas);
+        self.color_zona = rgb(config.color_zona);
     }
 
     pub fn dibujar(&self, ui: &egui::Ui, zona: Rect, mundo: &Mundo, camara: &Camara) {
@@ -1562,6 +1551,8 @@ impl Escena {
             foco,
             foco_rumbo,
             foco_color,
+            zona: mundo.zona(),
+            zona_color: self.color_zona,
             huellas: [&mundo.huella, &mundo.huella_enemigos].map(|h| h.ventana()),
             matriz: camara.matriz(zona.aspect_ratio()),
             ojo: camara.ojo,

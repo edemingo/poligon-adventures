@@ -192,15 +192,19 @@ De izquierda a derecha: salud, Rapid fire, triGun y una diana sin romper, la del
   varias caras nunca elimina si quedaba alguna.
 - Hay tres vidas. Al perder una se vuelve entero al punto de partida, con los enemigos tal como
   estaban.
-- El cuadrado amarillo y rojo de la salida es una zona segura: dentro, los enemigos no te ven, no
+- El círculo a franjas amarillas de la salida es una zona segura: dentro, los enemigos no te ven, no
   entran ni te arrollan, y sus disparos se deshacen en el borde. Desde ella tampoco se puede
   disparar: la mira se pone roja.
+- En cuanto se sale de ella deja de proteger, y se borra en un segundo: no se puede volver a entrar.
+  Al perder una vida se reaparece en ella, otra vez entera, y los enemigos que hubiera se apartan.
 - Quieto 5 segundos y sin recibir daño, se empieza a recuperar una cara cada 2 segundos, hasta
   tener las 20. Moverse, saltar o recibir un impacto pone la cuenta a cero; disparar, no. Los
   enemigos no se curan.
 - Con los enemigos pasa lo mismo, pero cada disparo tuyo les quita dos caras (`dano`). Para
   eliminar a un tetraedro hacen falta 3 disparos; a un hexaedro, 4; a un octaedro, 5; a un
   dodecaedro, 7; y a un ortoedro, 43.
+
+![La zona segura: dentro, la mira roja; al salir se va borrando](capturas/zona.jpg)
 
 ## Enemigos
 
@@ -508,7 +512,8 @@ Los que más se suelen cambiar:
 | `vidas` | Las vidas de cada nivel | 3 |
 | `velocidad` | Los huecos por segundo que rueda el icosaedro. Los enemigos van en proporción; el jefe, no | 4 |
 | `espera-curacion` y `ritmo-curacion` | Los segundos quieto para empezar a curarse, y los que tarda cada cara | 5 y 2 |
-| `zona-segura` | El lado de la zona segura, en veces lo que mide el icosaedro. Con 0 no hay | 1.95 |
+| `zona-segura` | El ancho de la zona segura, en veces lo que mide el icosaedro. Con 0 no hay | 1.95 |
+| `borrado-zona` | Los segundos que tarda en borrarse la zona segura al salir de ella | 1 |
 | `color` | El color del icosaedro. Lo siguen su luz del suelo y los rayos de cuando va frenado | verde |
 
 Los colores se escriben por su nombre, como `verde` o `morado`, o con un código `RRGGBB`.
@@ -526,7 +531,8 @@ Se descomprime la versión nueva en otra carpeta y se copian a ella:
 Es mejor no copiar el `icosaedro.conf` antiguo: el juego arranca, pero mandan sus valores y se pierden
 los ajustes nuevos. Con uno anterior a la 1.6.0, por ejemplo, los hexaedros patrullan una zona más
 pequeña. Lo mejor es repetir en el nuevo lo que se hubiera cambiado. `color-lineas`, el color de la
-cuadrícula que tenía el suelo hasta la 1.7.2, ya no hace nada y se puede borrar.
+cuadrícula que tenía el suelo hasta la 1.7.2, ya no hace nada y se puede borrar. Lo mismo pasa con
+`color-zona-trazos`, el rojo del borde que tenía la zona segura hasta la 1.8.6.
 
 ## Versión para repartir
 

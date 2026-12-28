@@ -72,8 +72,8 @@ pub struct Tablero {
     rampas: Vec<Rampa>,
     /// Por cada cuadro, a qué altura se está encima de lo que haya, muros incluidos.
     cimas: Vec<f32>,
-    /// Medio lado de la zona segura que hay en la salida.
-    pub medio_seguro: f32,
+    /// Radio de la zona segura que hay en la salida; 0, si no hay o ya se ha abandonado.
+    pub radio_seguro: f32,
     cuadros: Vec<Cuadro>,
     /// Altura a la que se está en cada cuadro; infinita si un muro lo impide.
     apoyos: Vec<f32>,
@@ -104,7 +104,7 @@ impl Tablero {
             altura_bloque: 2.0 * RADIO * config.altura_bloques,
             rampas: Vec::new(),
             cuadros: vec![Cuadro::Libre; config.columnas * config.filas * d * d],
-            medio_seguro: RADIO * config.zona_segura,
+            radio_seguro: RADIO * config.zona_segura,
             apoyos: Vec::new(),
             cimas: Vec::new(),
             anchos: Vec::new(),
@@ -407,8 +407,8 @@ impl Tablero {
     /// Si un sitio está en la zona segura, o a menos de cierta distancia de ella.
     pub fn a_salvo(&self, sitio: [f32; 2], margen: f32) -> bool {
         let inicio = self.inicio();
-        self.medio_seguro > 0.0
-            && (0..2).all(|i| (sitio[i] - inicio[i]).abs() < self.medio_seguro + margen)
+        self.radio_seguro > 0.0
+            && (sitio[0] - inicio[0]).hypot(sitio[1] - inicio[1]) < self.radio_seguro + margen
     }
 
     /// Altura de lo que hay en un sitio para un enemigo, que no puede pisar la zona segura.
@@ -1150,7 +1150,9 @@ mod tests {
     fn los_enemigos_rodean_la_zona_segura() {
         let t = con("").unwrap();
         // Mide lo que el icosaedro y la mitad más, y un 30 % sobre eso: 0,8 x 1,5 x 1,3.
-        assert!(t.a_salvo([5.27, 4.27], 0.0) && !t.a_salvo([5.29, 3.5], 0.0));
+        assert!(t.a_salvo([5.27, 3.5], 0.0) && !t.a_salvo([5.29, 3.5], 0.0));
+        // Es redonda.
+        assert!(!t.a_salvo([5.1, 4.1], 0.0));
         let (a, b) = ([1.5, 3.5], [7.5, 3.5]);
         assert!(!t.recto(a, b, false));
         let camino = t.camino(a, b, |_| true);

@@ -4,3 +4,4 @@
 - [Herramientas del juego](juego-herramientas.md) — guiones de captura y comprobación, sus trampas y las escenas de las capturas del manual
 - [Icosaedro](icosaedro.md) — segundo juego: qué pidió, decisiones sin confirmar y cómo capturarlo
 - [Publicar ICO Adventures](icosaedro-publicar.md) — pasos para comprobar, subir y publicar una versión
+- [Progreso en vivo](icosaedro-progreso-en-vivo.md) — quiere ver en directo cómo van las comprobaciones: ventana con `progreso.txt`

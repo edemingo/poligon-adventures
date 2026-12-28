@@ -329,7 +329,11 @@ fn en_azotea([min, max]: [[f32; 2]; 2], p: [f32; 2]) -> [f32; 2] {
 }
 
 /// El sitio del suelo más cercano a otro en el que quepa un ortoedro.
-fn aterrizaje(tablero: &Tablero, desde: [f32; 2]) -> Option<Vuelo> {
+fn aterrizaje(
+    tablero: &Tablero,
+    desde: [f32; 2],
+    ocupado: impl Fn([f32; 2]) -> bool,
+) -> Option<Vuelo> {
     use std::f32::consts::FRAC_PI_4;
     let mut sitios: Vec<_> = (0..tablero.filas)
         .flat_map(|f| (0..tablero.columnas).map(move |c| [c as f32 + 0.5, f as f32 + 0.5]))
@@ -337,7 +341,8 @@ fn aterrizaje(tablero: &Tablero, desde: [f32; 2]) -> Option<Vuelo> {
         .collect();
     sitios.sort_by(|a, b| separacion(*a, desde).total_cmp(&separacion(*b, desde)));
     sitios.into_iter().find_map(|sitio| {
-        let cabe = |a: &f32| (Barra::new(sitio, *a).linea()).all(|p| tablero.cabe_a(p, 0.0, 0.02));
+        let vale = |p| tablero.cabe_a(p, 0.0, 0.02) && !ocupado(p);
+        let cabe = |a: &f32| Barra::new(sitio, *a).linea().all(vale);
         let angulo = [0.0, 2.0, 1.0, 3.0]
             .map(|i| i * FRAC_PI_4)
             .into_iter()
@@ -484,6 +489,39 @@ impl Enemigo {
         let mut nuevo = Self::new(Tipo::Ortoedro, sitio, config);
         nuevo.cuerpo.barra = Some(barra);
         Some(nuevo)
+    }
+
+    /// Si está en el suelo de la zona segura, que acaba de volver, se pone en el sitio más cercano.
+    pub fn despejar(&mut self, tablero: &Tablero, otros: &Obstaculos) {
+        let largo = self.tipo.es_largo();
+        let margen = if largo { SEPARADO } else { CUERPO };
+        let dentro = (self.cuerpo.sitios().iter()).any(|s| tablero.a_salvo(*s, margen));
+        // Por encima sí se puede pasar.
+        if !dentro || self.cuerpo.pies > 0.8 {
+            return;
+        }
+        let ocupado = |p: [f32; 2]| otros.iter().any(|(o, _)| separacion(*o, p) < HOLGURA + 0.2);
+        let sitio = self.cuerpo.sitio;
+        if largo {
+            let Some(vuelo) = aterrizaje(tablero, sitio, ocupado) else {
+                return;
+            };
+            let barra = Barra::new(vuelo.sitio, vuelo.angulo);
+            self.cuerpo.sitio = barra.centro();
+            self.cuerpo.barra = Some(barra);
+            (self.vuelo, self.azotea, self.asomado, self.nivel) = (None, None, false, 0.0);
+        } else {
+            let huecos = (0..tablero.filas)
+                .flat_map(|f| (0..tablero.columnas).map(move |c| [c as f32 + 0.5, f as f32 + 0.5]))
+                .filter(|s| tablero.cabe_en(*s) && !ocupado(*s));
+            let lejos = |s: &[f32; 2]| separacion(*s, sitio);
+            let Some(nuevo) = huecos.min_by(|a, b| lejos(a).total_cmp(&lejos(b))) else {
+                return;
+            };
+            self.cuerpo.sitio = nuevo;
+        }
+        self.cuerpo.pies = tablero.tope(self.cuerpo.sitio, CUERPO);
+        self.ruta.clear();
     }
 
     /// Descarga su disparo: tiene que volver a cargarlo entero. Si hay otros antes, espera un poco más
@@ -759,7 +797,7 @@ impl Enemigo {
         }
         if self.quieto >= SIN_SALIDA && self.vuelo.is_none() {
             // Doblado en un rincón, ninguna de sus puntas encuentra por dónde salir.
-            self.vuelo = aterrizaje(tablero, self.cuerpo.sitio);
+            self.vuelo = aterrizaje(tablero, self.cuerpo.sitio, |_| false);
         }
         if self.vuelo.is_some() {
             self.volar(segundos, tablero, otros);
@@ -873,7 +911,7 @@ impl Enemigo {
         self.vuelo = if self.cuerpo.barra.as_ref().is_some_and(cabe) {
             None
         } else {
-            aterrizaje(tablero, self.cuerpo.sitio)
+            aterrizaje(tablero, self.cuerpo.sitio, |_| false)
         };
     }
 
@@ -1275,9 +1313,13 @@ impl Enemigo {
                 let tope = if suelto { ROCE } else { 0.6 };
                 (suyos - pies).abs() < 0.6 && a(barra) < tope && a(barra) < a(&antes) - 1e-4
             });
-            // Ni se pliega sobre sí mismo.
-            let [ahora, previa] = [&*barra, &antes].map(|b| b.apretura(PARTES / 4));
-            let pliega = ahora < 0.6 && ahora < previa;
+            // Ni se pliega sobre sí mismo: ni por delante ni, al redondearse la curva, más atrás.
+            let pliega = [(PARTES / 4, 0.6), (PARTES, 0.55)]
+                .iter()
+                .any(|(hasta, tope)| {
+                    let ahora = barra.apretura(*hasta);
+                    ahora < *tope && ahora < antes.apretura(*hasta)
+                });
             if aprieta || pliega {
                 *barra = antes;
             } else {

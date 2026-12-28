@@ -13,7 +13,7 @@ enemigos y más duros, y el último, con el jefe final.
 - Al superar un nivel hay 5 segundos de cuenta atrás y se pasa al siguiente, con todas las vidas y
   las caras, y con las armas recogidas. Al perder, se repite.
 - En todos se sale del centro, dentro de una zona segura: en ella no te ven, pero tampoco puedes
-  disparar.
+  disparar. Al salir de ella desaparece, y vuelve si pierdes una vida.
 - En todos salen cuatro ayudas: salud, Rapid fire, triGun y Cannon.
 
 ## Características
