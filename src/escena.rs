@@ -889,9 +889,8 @@ in vec4 v_color;
 in vec3 v_extra;
 uniform highp int u_modo;
 uniform vec3 u_ojo;
-uniform vec3 u_lineas;
 uniform float u_divisiones;
-// Los del suelo, que son mas pequenos.
+// Los de la luz del suelo, que son mas pequenos.
 uniform float u_cuadritos;
 uniform vec4 u_luces[LUCES];
 uniform vec3 u_colores[LUCES];
@@ -925,22 +924,23 @@ bool alumbrado(vec3 desde, vec3 rumbo, float lejos) {
     return true;
 }
 
-// Parte del pixel que ocupan las lineas de una cuadricula.
-float cuadricula(vec2 p, float grosor) {
-    vec2 ancho = fwidth(p);
-    vec2 lejos = 0.5 - abs(fract(p) - 0.5);
-    vec2 linea = clamp((vec2(grosor) - lejos) / max(ancho, 1e-5) + 0.5, 0.0, 1.0);
-    // A lo lejos las lineas se juntan: se van borrando en vez de hacer aguas.
-    linea *= clamp(1.0 - ancho * 1.6, 0.0, 1.0);
-    return max(linea.x, linea.y);
-}
-
-// Lo que hay en una textura de cuadritos, que solo tiene un trozo del suelo.
-vec4 cuadrito(highp sampler2D textura, ivec2 desde) {
-    ivec2 c = ivec2(floor(v_sitio.xz * u_cuadritos)) - desde;
+// La luz de un cuadrito del suelo, si esta en la textura, que solo tiene un trozo.
+vec4 cuadrito(highp sampler2D textura, ivec2 c) {
     ivec2 lados = textureSize(textura, 0);
     if (c.x < 0 || c.y < 0 || c.x >= lados.x || c.y >= lados.y) return vec4(0.0);
-    return texelFetch(textura, c, 0);
+    vec4 luz = texelFetch(textura, c, 0);
+    return vec4(luz.rgb * luz.a, luz.a);
+}
+
+// La luz en un punto del suelo: pasa poco a poco de cada cuadrito a los de al lado, sin escalones.
+vec4 resplandor(highp sampler2D textura, ivec2 desde) {
+    vec2 p = v_sitio.xz * u_cuadritos - 0.5;
+    ivec2 c = ivec2(floor(p)) - desde;
+    vec2 parte = fract(p);
+    vec4 cerca = mix(cuadrito(textura, c), cuadrito(textura, c + ivec2(1, 0)), parte.x);
+    vec4 lejos = mix(cuadrito(textura, c + ivec2(0, 1)), cuadrito(textura, c + ivec2(1, 1)), parte.x);
+    vec4 luz = mix(cerca, lejos, parte.y);
+    return vec4(luz.rgb / max(luz.a, 1e-4), luz.a);
 }
 
 void main() {
@@ -978,10 +978,6 @@ void main() {
         return;
     }
     vec3 color = v_color.rgb;
-    if (v_extra.x > 0.5) {
-        // Todas las lineas iguales: las de los huecos no se distinguen de las de los cuadros.
-        color = mix(color, u_lineas, 0.35 * cuadricula(v_sitio.xz * u_cuadritos, 0.02));
-    }
     float alto = 0.5 + 0.5 * dot(normal, normalize(vec3(0.35, 1.0, 0.55)));
     float luz = 0.30 + 0.55 * alto;
     if (v_extra.y > 0.5) luz += 0.45;
@@ -1000,15 +996,11 @@ void main() {
         total += (color * 0.8 + 0.2) * u_colores[i] * u_luces[i].w * cara / (1.0 + 1.4 * d2);
     }
     if (v_extra.x > 0.5) {
-        // Las lineas quedan algo mas oscuras, para que se distinga cada cuadro.
-        vec4 propia = cuadrito(u_huella, u_huella_desde);
-        float linea = cuadricula(v_sitio.xz * u_cuadritos, 0.05);
+        vec4 propia = resplandor(u_huella, u_huella_desde);
         // La de los enemigos, mas floja y por debajo.
-        vec4 suya = cuadrito(u_suya, u_suya_desde);
-        float fuerza = 0.60 * smoothstep(0.0, 0.85, suya.a);
-        total = mix(total, suya.rgb * (1.0 - 0.45 * linea), fuerza);
-        fuerza = 0.85 * smoothstep(0.0, 0.85, propia.a);
-        total = mix(total, propia.rgb * (1.0 - 0.45 * linea), fuerza);
+        vec4 suya = resplandor(u_suya, u_suya_desde);
+        total = mix(total, suya.rgb, 0.60 * smoothstep(0.0, 0.85, suya.a));
+        total = mix(total, propia.rgb, 0.85 * smoothstep(0.0, 0.85, propia.a));
     }
     if (u_foco.w > 0.0) {
         vec3 hasta = u_foco.xyz - v_sitio;
@@ -1214,7 +1206,6 @@ struct Pintor {
     movil: Buffer,
     luz: Buffer,
     cielo: V3,
-    lineas: V3,
     divisiones: f32,
     cuadritos: f32,
 }
@@ -1236,7 +1227,6 @@ impl Pintor {
             gl.use_program(Some(self.programa));
             gl.uniform_matrix_4_f32_slice(u("u_matriz").as_ref(), false, &imagen.matriz);
             gl.uniform_3_f32_slice(u("u_ojo").as_ref(), &imagen.ojo);
-            gl.uniform_3_f32_slice(u("u_lineas").as_ref(), &self.lineas);
             gl.uniform_1_f32(u("u_divisiones").as_ref(), self.divisiones);
             gl.uniform_1_f32(u("u_cuadritos").as_ref(), self.cuadritos);
             gl.uniform_4_f32_slice(u("u_luces").as_ref(), &imagen.luces);
@@ -1328,7 +1318,6 @@ impl Escena {
             movil: Buffer::new(gl)?,
             luz: Buffer::new(gl)?,
             cielo: rgb(config.color_cielo),
-            lineas: rgb(config.color_lineas),
             divisiones: tablero.divisiones as f32,
             cuadritos: config.cuadritos as f32,
         };
@@ -1345,7 +1334,6 @@ impl Escena {
         pintor.nuevo = Some((malla_tablero(config, tablero), Alturas::new(tablero)));
         pintor.alto = config.altura_bloques.max(config.altura_muros);
         pintor.cielo = rgb(config.color_cielo);
-        pintor.lineas = rgb(config.color_lineas);
         pintor.divisiones = tablero.divisiones as f32;
         pintor.cuadritos = config.cuadritos as f32;
         self.color = rgb(config.color);

@@ -43,7 +43,7 @@ pub struct Config {
     pub columnas: usize,
     pub filas: usize,
     pub divisiones: usize,
-    /// Cuadritos que se dibujan en el suelo por cada hueco, a lo largo. No cambian nada más.
+    /// Cuadritos en los que se reparte la luz del suelo por cada hueco, a lo largo.
     pub cuadritos: usize,
     /// Fichero del mapa de cada nivel, por orden; vacío para hacerlo al azar.
     pub mapas: Vec<String>,
@@ -77,7 +77,6 @@ pub struct Config {
     pub alto: f32,
     pub color: u32,
     pub color_suelo: u32,
-    pub color_lineas: u32,
     pub color_cielo: u32,
     pub color_muros: u32,
     pub color_bloques: u32,
@@ -181,7 +180,6 @@ impl Default for Config {
             alto: 720.0,
             color: 0x35E07A,
             color_suelo: 0x9A9DA6,
-            color_lineas: 0x6C6F78,
             color_cielo: 0x000000,
             color_muros: 0xD9A3AE,
             color_bloques: 0xD9A3AE,
@@ -289,7 +287,8 @@ impl Config {
             "alto" => self.alto = numero(nombre, valor, 360.0..=4320.0)?,
             "color" => self.color = color(valor)?,
             "color-suelo" => self.color_suelo = color(valor)?,
-            "color-lineas" => self.color_lineas = color(valor)?,
+            // El suelo ya no tiene líneas, pero los ficheros de antes lo dicen: no es un error.
+            "color-lineas" => drop(color(valor)?),
             "color-cielo" => self.color_cielo = color(valor)?,
             "color-bloques" => self.color_bloques = color(valor)?,
             "color-muros" => self.color_muros = color(valor)?,
